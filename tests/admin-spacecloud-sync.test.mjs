@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {prepareBookings} from '../functions/_lib/booking.js';
 import {reconcileAdminReservations,adminReservationSyncStatus} from '../functions/_lib/admin-spacecloud-sync.js';
-import {claimSyncJob,finishSyncJob,getSync,bookingSegments} from '../functions/_lib/booking-spacecloud-sync.js';
+import {claimSyncJob,finishSyncJob,getSync,bookingSegments,enqueueSync} from '../functions/_lib/booking-spacecloud-sync.js';
 import {onRequestPost,onRequestPatch,onRequestDelete} from '../functions/api/admin/reservations.js';
 import {executeJob,planJob,memoFor} from '../integrations/spacecloud-worker/safety.mjs';
 import {SpacecloudUI} from '../integrations/spacecloud-worker/spacecloud-ui.mjs';
@@ -34,6 +34,7 @@ async function fixture() {
   return env;
 }
 const date=()=>new Date(Date.now()+20*86400000).toISOString().slice(0,10);
+const dateToOffset=(value,days)=>new Date(Date.parse(value+'T00:00:00Z')+days*86400000).toISOString().slice(0,10);
 function insert(env,extra={}) {
   const row={code:'RADMIN01',space:'r3',date:date(),start_min:600,end_min:720,channel:'phone',status:'confirmed',...extra};
   env.sqlite.prepare(`INSERT INTO reservations(code,space,date,start_min,end_min,channel,status,customer_name,amount,pay_method,pay_status)
@@ -175,6 +176,57 @@ test('a slow post-write result gets a bounded read-only check without recreating
   await ack(env,check);await reconcileAdminReservations(env);
   assert.equal(links(env).length,1);
   assert.equal(await claimSyncJob(env),null);
+});
+
+test('a review in one day does not stall another day in the same room',async()=>{
+  const env=await fixture(),row=insert(env);
+  await reconcileAdminReservations(env);
+  const first=await claimSyncJob(env);await ack(env,first,'review');
+  const later=dateToOffset(row.date,7);
+  insert(env,{code:'RADMIN02',date:later,start_min:630,end_min:810});
+  await reconcileAdminReservations(env);
+  const next=await claimSyncJob(env);
+  assert.equal(next.action,'verify');
+  assert.equal(next.code,first.code);
+  await ack(env,next,'review');
+  await enqueueSync(env,{code:'B202612-SAMEHOUR',room:row.space,date:row.date,start_min:600,end_min:720});
+  const following=await claimSyncJob(env);
+  assert.equal(following.date,later);
+  assert.deepEqual([following.start_min,following.end_min],[600,840]);
+  await ack(env,following);
+  assert.equal(await claimSyncJob(env),null);
+});
+
+test('a missing manual hold is reconciled once with its original marker after two read-only checks',async t=>{
+  let clock=Date.now();t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{start_min:630,end_min:810});
+  await reconcileAdminReservations(env);
+  const first=await claimSyncJob(env);await ack(env,first,'review');
+  for(let tries=0;tries<2;tries++){
+    await reconcileAdminReservations(env);
+    const check=await claimSyncJob(env);assert.equal(check.action,'verify');
+    const driver={async openRoom(){},async recordsFor(){return [];},async createSegment(){assert.fail('verify must not write');}};
+    const result=await executeJob(check,driver,async()=>{});
+    assert.equal(result.status,'review');
+    await finishSyncJob(env,{...result,job_id:check.id,lease_token:check.lease_token});
+  }
+  await reconcileAdminReservations(env);
+  const repair=await claimSyncJob(env);
+  assert.equal(repair.action,'block');assert.equal(repair.marker,first.marker);
+  await ack(env,repair,'review');await reconcileAdminReservations(env);
+  assert.equal(await claimSyncJob(env),null);
+});
+
+test('a transient prewrite failure retries the desired admin hold once before read-back recovery',async()=>{
+  const env=await fixture();insert(env);
+  await reconcileAdminReservations(env);
+  const first=await claimSyncJob(env);
+  const fail=job=>finishSyncJob(env,{job_id:job.id,lease_token:job.lease_token,status:'review',retryable_read:true});
+  assert.equal((await fail(first)).status,'retrying');
+  const retry=await claimSyncJob(env);assert.equal(retry.id,first.id);
+  assert.equal((await fail(retry)).status,'review');
+  await reconcileAdminReservations(env);
+  assert.equal((await claimSyncJob(env)).action,'verify');
 });
 test('cancellation after an uncertain creation queues an exact owned release and bounds repeated failures',async t=>{
   let clock=Date.now();t.mock.method(Date,'now',()=>++clock);

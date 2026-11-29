@@ -201,7 +201,11 @@ export async function claimSyncJob(env) {
     await env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='leased',lease_token=?1,lease_until=?2,attempts=attempts+1,updated_at=?3
       WHERE id=(SELECT j.id FROM spacecloud_sync_jobs j JOIN spacecloud_blocks b ON b.code=j.booking_code
         WHERE j.state='queued' AND b.state NOT IN ('review','released','conflict')
-        AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs l WHERE l.room=j.room AND l.state IN ('leased','review'))
+        AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs l
+          LEFT JOIN spacecloud_blocks uncertain ON uncertain.code=l.booking_code
+          WHERE l.room=j.room AND (l.state='leased' OR (l.state='review'
+            AND (uncertain.code IS NULL OR NOT EXISTS(SELECT 1 FROM spacecloud_admin_links a WHERE a.sync_code=uncertain.code)
+              OR (${overlaps('uncertain','b')})))))
         ORDER BY CASE j.action WHEN 'release' THEN 0 WHEN 'verify' THEN 1 ELSE 2 END,CASE WHEN j.booking_code LIKE 'BADM%' THEN 1 ELSE 0 END,j.created_at,j.id LIMIT 1)
         AND state='queued'`).bind(token,until,now).run();
   } catch(error) {
@@ -240,18 +244,21 @@ export async function heartbeatSyncJob(env,body) {
   return {ok:true,lease_until:until};
 }
 
-async function requeueTransientUnpaidBlock(env,job,now) {
+async function requeueTransientBlockRead(env,job,now) {
   const results=await env.DB.batch([
     env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='queued',lease_token=NULL,lease_until=NULL,updated_at=?3
       WHERE id=?1 AND lease_token=?2 AND state='leased' AND lease_until>?3
-        AND action='block' AND attempts=1 AND created_at>?3-300000
-        AND EXISTS (SELECT 1 FROM spacecloud_blocks s JOIN booking_requests b ON b.code=s.code
-          WHERE s.code=spacecloud_sync_jobs.booking_code AND s.state='blocking' AND s.cancel_requested=0
+        AND action='block' AND attempts=1
+        AND EXISTS (SELECT 1 FROM spacecloud_blocks s WHERE s.code=spacecloud_sync_jobs.booking_code
+          AND s.state='blocking' AND s.cancel_requested=0 AND (
+          (spacecloud_sync_jobs.created_at>?3-300000 AND EXISTS(SELECT 1 FROM booking_requests b WHERE b.code=s.code
             AND b.status='awaiting_payment' AND b.payment_status='sync_pending'
             AND b.payment_id IS NULL AND b.payment_url IS NULL AND b.paid_at IS NULL AND b.refund_amount=0
             AND b.room=s.room AND b.date=s.date AND b.start_min=s.start_min AND b.end_min=s.end_min
             AND (unixepoch(s.date)-32400+s.start_min*60)*1000>?3
-            AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code))`)
+            AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code)))
+          OR EXISTS(SELECT 1 FROM spacecloud_admin_links l WHERE l.sync_code=s.code AND l.desired=1
+            AND (unixepoch(l.date)-32400+l.original_end*60)*1000>?3)))`)
       .bind(job.id,job.lease_token,now),
     env.DB.prepare(`UPDATE spacecloud_blocks SET state='pending',verified_at=NULL,error=?4,updated_at=?3
       WHERE code=?1 AND state='blocking' AND cancel_requested=0 AND EXISTS (
@@ -269,7 +276,7 @@ export async function finishSyncJob(env,body) {
   let status=body.status;
   if (!['succeeded','conflict','review'].includes(status)) throw syncError('sync-result','연동 처리 결과를 확인해 주세요.',400);
   if (status==='review' && body.retryable_read===true && job.action==='block' && job.attempts===1
-    && await requeueTransientUnpaidBlock(env,job,now))
+    && await requeueTransientBlockRead(env,job,now))
     return {ok:true,code:block.code,status:'retrying',state:'pending'};
   // A conflict is safe to release only when the worker proves it created no block.
   if (status==='conflict' && !(job.action==='block' && body.receipt?.verified_released===true && validateReceipt(body.receipt,block,'release'))) status='review';
