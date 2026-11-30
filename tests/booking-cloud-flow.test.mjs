@@ -55,7 +55,7 @@ async function notify(env,code,state,extra={}) {
 }
 const requestCheckout=(env,code,t)=>checkout({request:post('/api/booking/payment-status',{code,t,consent:true}),env});
 const readyCloudStatus=()=>({ok:true,enabled:true,allow_writes:true,login_saved:true,public_login_saved:true,runner:{busy:false,review:false},budget:{utc_day:new Date().toISOString().slice(0,10),utc_month:new Date().toISOString().slice(0,7),daily_limit_ms:2700000,daily_reserved_ms:0,monthly_limit_ms:7200000,monthly_reserved_ms:0,rolling_32d_limit_ms:7200000,rolling_32d_reserved_ms:0}});
-async function withProvider(run,{mode='success',cloudStatus,sms,alimtalk,unapproved=false,checkoutRead}={}) {
+async function withProvider(run,{mode='success',cloudStatus,sms,alimtalk,unapproved=false,checkoutRead,onPayCancel}={}) {
   const previous=globalThis.fetch,calls=[];
   globalThis.fetch=async(url,options)=>{
     if(String(url)==='https://runner.example.workers.dev/status'){
@@ -86,6 +86,7 @@ async function withProvider(run,{mode='success',cloudStatus,sms,alimtalk,unappro
       return Response.json({result_code:1,msg_id:sms.length,success_cnt:1,error_cnt:0});
     }
     assert.equal(url,'https://api.payapp.kr/oapi/v2');const form=new URLSearchParams(options.body);calls.push(form);
+    if(form.get('cmd')==='paycancel' && onPayCancel){const result=await onPayCancel(form);if(result)return result;}
     if(mode==='unknown')throw new Error('network interruption');
     if(mode==='rejected')return new Response('state=0&errorMessage=denied');
     return new Response(form.get('cmd')==='paycancel'?'state=1':'state=1&mul_no=987654&payurl=https%3A%2F%2Fpayapp.kr%2Ftest-sync-payment');};
@@ -739,6 +740,64 @@ test('a review with a recorded payment cannot be requeued as a new block',async(
   assert.equal((await getSync(env,code)).state,'review');
   assert.equal(calls.filter(call=>call.get('cmd')==='payrequest').length,1);
 }));
+
+test('adding a laptop replaces only the unpaid invoice, tolerates its cancellation callbacks, and keeps the exact hold',async()=>{
+  const sms=[],alimtalk=[];
+  let env,code;
+  await withProvider(async calls=>{
+    env=enableLifecycleNotices(fixture());
+    const {data}=await create(env);
+    code=data.code;await done(env,await nextJob(env));
+    env.sqlite.prepare("UPDATE booking_payapp_requests SET mul_no='987653' WHERE code=?").run(code);
+    env.sqlite.prepare("UPDATE booking_requests SET payment_id='987653' WHERE code=?").run(code);
+    const old=paymentRow(env,code),hold=await getSync(env,code),notices=sms.length+alimtalk.length;
+    const add=(amount=data.amount)=>updateBooking({env,request:post('/api/admin/booking-requests',{code,action:'add-laptop',expected_amount:amount},env.ADMIN_KEY)});
+    assert.equal((await add(data.amount+1)).status,409);
+    assert.equal(calls.length,1);
+    const attempts=await Promise.all([add(),add()]);
+    const replaced=attempts.find(response=>response.status===200);
+    assert(replaced);assert(attempts.every(response=>[200,409].includes(response.status)));
+    const {item}=await replaced.json();
+    assert.equal(item.amount,data.amount+10000);assert.equal(item.laptop_fee,10000);
+    assert.equal(item.payment_status,'pending');assert.notEqual(new URL(item.payment_url).searchParams.get('t'),old.token);
+    assert.equal(calls.length,3);assert.equal(calls[1].get('cancelmode'),'ready');
+    assert.equal(calls[2].get('price'),String(data.amount+10000));assert.equal(calls[2].get('smsuse'),'n');
+    assert.match(calls[2].get('goodname'),/노트북 1대/);
+    assert.equal((await add()).status,200);assert.equal(calls.length,3);
+    assert.deepEqual(await getSync(env,code),hold);
+    assert.equal(await nextJob(env),null);
+    const archived=env.sqlite.prepare('SELECT * FROM booking_payapp_requests WHERE replaced_for=?').get(code);
+    assert.deepEqual([archived.status,archived.token,archived.amount],['cancelled',old.token,data.amount]);
+    const oldDetails=await paymentStatus({request:new Request(ORIGIN+'/api/booking/payment-status?code='+code+'&t='+old.token),env});
+    assert.equal((await oldDetails.json()).status,'replaced');
+    assert.equal((await requestCheckout(env,code,old.token)).status,409);
+    assert.equal((await cancel({env,request:post('/api/booking/cancel',{code,t:old.token})})).status,404);
+    const late=await notify(env,code,'8',{var2:old.token,mul_no:old.mul_no,price:String(old.amount),pay_date:''});
+    assert.equal(await late.text(),'SUCCESS');
+    assert.equal((await getBooking(env,code)).payment_status,'pending');
+    assert.equal((await requestCheckout(env,code,paymentRow(env,code).token)).status,200);
+    assert.equal(sms.length+alimtalk.length,notices);
+    assert.equal((await notify(env,code,'4')).status,200);
+    const verify=await nextJob(env);assert.equal(verify.action,'verify');
+    await done(env,verify);
+    const rows=env.sqlite.prepare('SELECT code,amount,memo FROM reservations WHERE code=?').all(code);
+    assert.equal(rows.length,1);assert.equal(rows[0].amount,data.amount+10000);assert.match(rows[0].memo,/노트북 1대/);
+  },{sms,alimtalk,onPayCancel:async()=>{
+    assert.equal((await getBooking(env,code)).payment_status,'replacing');
+    assert.equal(await (await notify(env,code,'8',{pay_date:''})).text(),'SUCCESS');
+    assert.equal((await getSync(env,code)).state,'blocked');
+  }});
+});
+
+test('a rejected ready-only cancellation cannot issue a new invoice or release the hold',async()=>withProvider(async calls=>{
+  const env=fixture(),{data}=await create(env);await done(env,await nextJob(env));
+  const response=await updateBooking({env,request:post('/api/admin/booking-requests',{code:data.code,action:'add-laptop',expected_amount:data.amount},env.ADMIN_KEY)});
+  assert.equal(response.status,502);
+  assert.equal(calls.filter(call=>call.get('cmd')==='payrequest').length,1);
+  assert.equal((await getBooking(env,data.code)).payment_status,'review');
+  assert.equal((await getSync(env,data.code)).state,'blocked');
+  assert.equal(await nextJob(env),null);
+},{onPayCancel:()=>new Response('state=0&errorMessage=denied')}));
 
 test('a transient pre-write failure requeues an unpaid block once and issues payment only after fresh verification',async()=>{
   const sms=[],alimtalk=[];
