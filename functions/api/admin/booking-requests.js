@@ -4,7 +4,7 @@ import { prepareBookings,BOOKING_COLUMNS,BOOKING_STATUSES,getBooking,externalBoo
 import { createBookingPayment,payappConfig } from '../../_lib/booking-payapp.js';
 import { syncEnabled,getSync,retryUnpaidBookingSync } from '../../_lib/booking-spacecloud-sync.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
-import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking } from '../../_lib/booking-checkout.js';
+import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking,addBookingLaptop } from '../../_lib/booking-checkout.js';
 import { bookingNotificationSettings,ensureBookingNotifications,scheduleBookingNotices,testBookingOperatorSms,recoverBookingOperatorNotices } from '../../_lib/booking-notify.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 
@@ -49,6 +49,15 @@ export async function onRequestPatch({request,env,waitUntil}) {
     await prepareBookings(env);
     const booking = await getBooking(env,code);
     if (!booking) return json({ok:false,error:'not-found',message:'신청을 찾을 수 없습니다.'},404);
+    if(action==='add-laptop') {
+      if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
+      const expected=body.expected_amount;
+      if(!Number.isSafeInteger(expected) || expected<1000 || expected>99990000)
+        return json({ok:false,error:'laptop-amount',message:'기존 청구 금액을 확인해 주세요.'},400);
+      const item=await addBookingLaptop(env,code,expected);
+      if(!item?.payment_url || item.payment_status!=='pending')return json({ok:false,error:'laptop-state',message:'새 청구 상태를 확인해 주세요.'},409);
+      return json({ok:true,item,message:'노트북 대여비를 포함한 새 결제 링크가 발급되었습니다.'});
+    }
     if(action==='reissue-payment') {
       if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
       const replacement=await reissueExpiredBooking(env,booking);
@@ -134,7 +143,7 @@ export async function onRequestPatch({request,env,waitUntil}) {
     console.error('admin-bookings-change',error?.code || error?.message);
     return json({ok:false,error:clean(error?.code,60) || 'db-error',message:clean(error?.message,200) || '신청을 변경하지 못했습니다.'},Number(error?.status) || 500);
   } finally {
-    if(code && !['notify-operators','retry-sync','reissue-payment'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
+    if(code && !['notify-operators','retry-sync','reissue-payment','add-laptop'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
   }
 }
 

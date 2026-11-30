@@ -15,7 +15,7 @@ export const PAYAPP_SCHEMA = [
     amount INTEGER NOT NULL, token TEXT NOT NULL, mul_no TEXT UNIQUE, pay_url TEXT,
     merchant_account TEXT NOT NULL DEFAULT 'blank' CHECK(merchant_account IN ('blank','gu')), merchant_userid TEXT,
     status TEXT NOT NULL DEFAULT 'creating', provider_state TEXT, provider_stamp TEXT,
-    paid_at TEXT, accepted_at TEXT, consent_version TEXT, refund_amount INTEGER NOT NULL DEFAULT 0, failure TEXT,
+    paid_at TEXT, accepted_at TEXT, consent_version TEXT, refund_amount INTEGER NOT NULL DEFAULT 0, failure TEXT, replaced_for TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')), updated_at TEXT)`,
   'CREATE INDEX IF NOT EXISTS idx_booking_payapp_status ON booking_payapp_requests(status, created_at)',
   `CREATE TABLE IF NOT EXISTS booking_payapp_refunds (mul_no TEXT PRIMARY KEY, code TEXT NOT NULL, amount INTEGER NOT NULL,
@@ -37,6 +37,12 @@ export async function ensurePayappSchema(env) {
     const task=(async()=>{
       await env.DB.batch(PAYAPP_SCHEMA.map(sql=>env.DB.prepare(sql)));
       await ensurePayappMerchantColumns(env, 'booking_payapp_requests');
+      const {results}=await env.DB.prepare('PRAGMA table_info(booking_payapp_requests)').all();
+      if(!results.some(column=>column.name==='replaced_for')) {
+        try{await env.DB.prepare('ALTER TABLE booking_payapp_requests ADD COLUMN replaced_for TEXT').run();}
+        catch(error){if(!/duplicate column/i.test(error.message))throw error;}
+      }
+      await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_booking_payapp_replaced ON booking_payapp_requests(replaced_for) WHERE replaced_for IS NOT NULL').run();
     })();
     readyDatabases.set(env.DB,task);
     task.catch(()=>readyDatabases.delete(env.DB));
@@ -110,9 +116,10 @@ export async function createPayment(env, { code, kind, label, amount, phone, ema
   }
 }
 export function createBookingPayment(env, { booking }) {
-  return createPayment(env, { code: booking.code, kind: 'room', label: `소셜팩토리 ${booking.room.replace('r','')}번룸 ${booking.date}`, amount: booking.amount, phone: booking.phone, email: booking.email || '' });
+  const label=`소셜팩토리 ${booking.room.replace('r','')}번룸 ${booking.date}${booking.laptop_fee?' · 노트북 1대':''}`;
+  return createPayment(env, { code: booking.code, kind: 'room', label, amount: booking.amount, phone: booking.phone, email: booking.email || '' });
 }
-export async function cancelBookingPayment(env, { booking }) {
+export async function cancelBookingPayment(env, { booking, memo = '예약 신청 취소' }) {
   await ensurePayappSchema(env);
   const row = await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE code=?1').bind(booking.code).first();
   if (!row) return { ok: true };
@@ -123,9 +130,9 @@ export async function cancelBookingPayment(env, { booking }) {
   }
   if (!row.mul_no || ['paid','refunded','partial_refund','review'].includes(row.status)) throw paymentError('PAYAPP_REVIEW', '페이앱 결제내역을 확인해야 합니다. 시간은 계속 확보됩니다.');
   const cfg = payappPaymentConfig(env, row);
-  await callPayapp(env, { cmd: 'paycancel', mul_no: row.mul_no, cancelmemo: '예약 신청 취소', cancelmode: 'ready', partcancel: '0' }, cfg, false);
-  await env.DB.prepare("UPDATE booking_payapp_requests SET status='cancelled',updated_at=datetime('now','+9 hours') WHERE code=?1 AND status IN ('creating','requested','pending','cancelled')").bind(row.code).run();
-  const latest = await env.DB.prepare('SELECT status FROM booking_payapp_requests WHERE code=?1').bind(row.code).first();
+  await callPayapp(env, { cmd: 'paycancel', mul_no: row.mul_no, cancelmemo: memo, cancelmode: 'ready', partcancel: '0' }, cfg, false);
+  await env.DB.prepare("UPDATE booking_payapp_requests SET status='cancelled',updated_at=datetime('now','+9 hours') WHERE (code=?1 OR replaced_for=?1) AND token=?2 AND status IN ('creating','requested','pending','cancelled')").bind(row.code,row.token).run();
+  const latest = await env.DB.prepare('SELECT status FROM booking_payapp_requests WHERE (code=?1 OR replaced_for=?1) AND token=?2').bind(row.code,row.token).first();
   if (latest.status !== 'cancelled') throw paymentError('PAYAPP_REVIEW', '결제 상태가 변경되었습니다. 판매자 내역을 확인해 주세요.');
   return { ok: true };
 }
@@ -139,7 +146,8 @@ export async function validateFeedback(env, fields) {
   const cfg = await payappFeedbackConfig(env, fields);
   if (!cfg) throw paymentError('INVALID_FEEDBACK','결제통보 인증 실패',403);
   await ensurePayappSchema(env);
-  const row = await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE code=?1').bind(clean(fields.var1,64)).first();
+  const row = await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE (code=?1 OR replaced_for=?1) AND token=?2')
+    .bind(clean(fields.var1,64),String(fields.var2 || '')).first();
   if (!row || !safeEqual(fields.var2 || '', row.token)) throw paymentError('INVALID_FEEDBACK','결제요청 연결 실패',403);
   const owner = payappPaymentConfig(env, row);
   if (!owner.configured || cfg.account !== owner.account || !safeEqual(cfg.userid, owner.userid))
@@ -166,8 +174,8 @@ export async function recordFeedback(env, { row, event, fields }) {
       ELSE ?2 END,
     provider_state=CASE WHEN provider_stamp > ?4 THEN provider_state ELSE ?3 END,
     provider_stamp=MAX(COALESCE(provider_stamp,''),?4),
-    paid_at=COALESCE(paid_at,?5),refund_amount=MAX(refund_amount,?6),updated_at=datetime('now','+9 hours') WHERE code=?7`)
-    .bind(event.id,status,fields.pay_state,fields.responsedate,normalizePayappDate(event.paid_at),event.refund_amount,row.code).run();
+    paid_at=COALESCE(paid_at,?5),refund_amount=MAX(refund_amount,?6),updated_at=datetime('now','+9 hours') WHERE (code=?7 OR replaced_for=?7) AND token=?8`)
+    .bind(event.id,status,fields.pay_state,fields.responsedate,normalizePayappDate(event.paid_at),event.refund_amount,row.code,row.token).run();
 }
 export function normalizePayappDate(value) {
   if (!value) return null;

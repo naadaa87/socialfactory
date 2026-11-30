@@ -10,7 +10,7 @@ export const BOOKING_RATES = globalThis.SF_BOOKING_RATES;
 export const BOOKING_NOTICE = '2026-11-06';
 export const BOOKING_PURPOSES = ['meeting','education','seminar','study','workshop','shooting','other'];
 export const BOOKING_STATUSES = ['requested','awaiting_payment','confirmed','cancelled','expired','payment_review'];
-export const BOOKING_COLUMNS = 'code, created_at, updated_at, status, room, date, start_min, end_min, people, customer_name, phone, email, company, purpose, purpose_detail, requests, amount, expires_at, payment_expires_at, approved_at, external_checked_at, payment_status, payment_id, payment_url, paid_at, refund_amount, memo, reissued_from';
+export const BOOKING_COLUMNS = 'code, created_at, updated_at, status, room, date, start_min, end_min, people, customer_name, phone, email, company, purpose, purpose_detail, requests, amount, expires_at, payment_expires_at, approved_at, external_checked_at, payment_status, payment_id, payment_url, paid_at, refund_amount, memo, reissued_from, laptop_fee';
 export const isBookingConflict = error => /booking-conflict/.test(String(error?.message || error));
 export const kstTimestamp = (now = Date.now()) => new Date(now + 9 * 3600000).toISOString().slice(0,19).replace('T',' ');
 const paidTimestamp = value => {
@@ -121,13 +121,15 @@ export async function getBooking(env, code) {
 }
 
 async function paymentReview(env,{code,id,paidTime,time,memo}) {
+  const currentInvoice="NOT EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.replaced_for=?1 AND p.mul_no=?3)";
   await env.DB.batch([
-    env.DB.prepare(`UPDATE booking_requests SET status='payment_review',payment_status='review',payment_id=?2,paid_at=?3,memo=?5,updated_at=?4 WHERE code=?1`)
+    env.DB.prepare(`UPDATE booking_requests SET status='payment_review',payment_status='review',payment_id=?2,paid_at=?3,memo=?5,updated_at=?4 WHERE code=?1
+      AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.replaced_for=?1 AND p.mul_no=?2)`)
       .bind(code,String(id),paidTime,time,memo),
-    env.DB.prepare(`UPDATE spacecloud_blocks SET state='review',verified_at=NULL,error='결제 결과와 외부 시간 확보 확인 필요',updated_at=?2 WHERE code=?1`)
-      .bind(code,Date.now()),
+    env.DB.prepare(`UPDATE spacecloud_blocks SET state='review',verified_at=NULL,error='결제 결과와 외부 시간 확보 확인 필요',updated_at=?2 WHERE code=?1 AND ${currentInvoice}`)
+      .bind(code,Date.now(),String(id)),
     env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state=CASE WHEN state='leased' THEN 'review' ELSE 'cancelled' END,updated_at=?2
-      WHERE booking_code=?1 AND state IN ('queued','leased')`).bind(code,Date.now())
+      WHERE booking_code=?1 AND state IN ('queued','leased') AND ${currentInvoice}`).bind(code,Date.now(),String(id))
   ]);
   return {ok:true,review:true};
 }
@@ -137,11 +139,13 @@ export async function applyBookingPayment(env, { code,id,state,paid_at,refund_am
   await prepareBookings(env);
   const booking = await getBooking(env,code);
   if (!booking) return { ok:false, error:'not-found' };
+  if(booking.laptop_fee && await env.DB.prepare('SELECT 1 FROM booking_payapp_requests WHERE replaced_for=?1 AND mul_no=?2').bind(code,String(id)).first())return {ok:true,keepHold:true};
   if (booking.payment_id && String(booking.payment_id) !== String(id)) return { ok:false,error:'payment-mismatch' };
+  if (booking.payment_status==='replacing' && state==='cancelled') return {ok:true,keepHold:true};
   const time = kstTimestamp(), paidTime = paidTimestamp(paid_at);
   if (state === 'paid') {
     if (booking.status === 'confirmed' && ['paid','refund_pending'].includes(booking.payment_status)) return { ok:true,already:true };
-    if (booking.status !== 'awaiting_payment' || ['cancelling','releasing'].includes(booking.payment_status)) {
+    if (booking.status !== 'awaiting_payment' || ['cancelling','releasing','replacing'].includes(booking.payment_status)) {
       return paymentReview(env,{code,id,paidTime,time,memo:'취소·만료 후 결제 통보: 일정과 환불 확인 필요'});
     }
     const block=await getSync(env,code);
@@ -152,6 +156,7 @@ export async function applyBookingPayment(env, { code,id,state,paid_at,refund_am
       await env.DB.prepare(`INSERT INTO spacecloud_payment_checks(code,after_ms) VALUES(?1,?2) ON CONFLICT(code) DO NOTHING`).bind(code,Date.now()).run();
       const checking=await env.DB.prepare(`UPDATE booking_requests SET payment_status='paid_verifying',payment_id=?2,paid_at=?3,updated_at=?4
         WHERE code=?1 AND status='awaiting_payment' AND payment_status IN ('creating','pending','paid_verifying')
+        AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.replaced_for=?1 AND p.mul_no=?2)
         AND EXISTS (SELECT 1 FROM spacecloud_blocks s WHERE s.code=booking_requests.code AND s.state='blocked' AND s.cancel_requested=0)`)
         .bind(code,String(id),paidTime,time).run();
       if(!Number(checking.meta?.changes))return paymentReview(env,{code,id,paidTime,time,memo:'결제 통보 중 상태 변경: 일정·결제내역 확인 필요'});
@@ -164,12 +169,13 @@ export async function applyBookingPayment(env, { code,id,state,paid_at,refund_am
       if(after && (verified.verified_at<after.after_ms || Number(verified.receipt?.job_created_at || 0)<after.after_ms)) {await enqueueSync(env,booking,'verify');return {ok:true,pending:true};}
     }
     try {
-      const payable=`status='awaiting_payment' AND payment_status NOT IN ('cancelling','releasing','review')
+      const payable=`status='awaiting_payment' AND payment_status NOT IN ('cancelling','releasing','replacing','review')
         AND NOT EXISTS (SELECT 1 FROM spacecloud_blocks s WHERE s.code=booking_requests.code AND (s.state<>'blocked' OR s.cancel_requested=1))`;
       const applied=await env.DB.batch([
         env.DB.prepare(`INSERT INTO reservations (code,status,space,date,start_min,end_min,customer_name,phone,people,purpose,channel,amount,pay_method,pay_status,paid_at,inquiry_ref,memo,refund_amount)
           SELECT code,'confirmed',room,date,start_min,end_min,customer_name,phone,people,purpose,'web',amount,'card_online',CASE WHEN refund_amount>0 THEN 'refunded' ELSE 'paid' END,?2,code,
-          '홈페이지 페이앱 결제 · ' || COALESCE(company,'') || ' · ' || COALESCE(requests,''),refund_amount FROM booking_requests
+          '홈페이지 페이앱 결제 · ' || COALESCE(company,'') || ' · ' || COALESCE(requests,'') ||
+          CASE WHEN laptop_fee>0 THEN ' · 노트북 1대 ' || laptop_fee || '원' ELSE '' END,refund_amount FROM booking_requests
           WHERE code=?1 AND ${payable} ON CONFLICT(code) DO NOTHING`).bind(code,paidTime.slice(0,10)),
         env.DB.prepare(`UPDATE booking_requests SET status='confirmed',payment_status=CASE WHEN refund_amount>0 THEN 'refund_pending' ELSE 'paid' END,payment_id=?2,paid_at=?3,
           expires_at=NULL,updated_at=?4 WHERE code=?1 AND ${payable}`).bind(code,String(id),paidTime,time)
@@ -195,12 +201,15 @@ export async function applyBookingPayment(env, { code,id,state,paid_at,refund_am
       env.DB.prepare(`UPDATE reservations SET status=CASE WHEN ?2 THEN 'cancelled' ELSE status END,
         pay_status=CASE WHEN ?3 > 0 THEN 'refunded' ELSE pay_status END,refund_amount=?3,
         refunded_at=CASE WHEN ?3 > 0 THEN ?4 ELSE refunded_at END,
-        cancelled_at=CASE WHEN ?2 THEN ?4 ELSE cancelled_at END,updated_at=?4 WHERE code=?1`).bind(code,full ? 1 : 0,refund,time),
+        cancelled_at=CASE WHEN ?2 THEN ?4 ELSE cancelled_at END,updated_at=?4 WHERE code=?1 AND EXISTS (
+          SELECT 1 FROM booking_requests b WHERE b.code=?1 AND b.payment_status<>'replacing'
+          AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.replaced_for=b.code AND p.mul_no=?5))`).bind(code,full ? 1 : 0,refund,time,String(id)),
       env.DB.prepare(`UPDATE booking_requests SET status=CASE
           WHEN ?2 AND ?5=0 AND paid_at IS NULL AND (status='expired' OR (expiry_requested_at IS NOT NULL AND NOT EXISTS
             (SELECT 1 FROM spacecloud_blocks WHERE code=?1))) THEN 'expired'
           WHEN ?2 THEN 'cancelled' ELSE status END,
-        payment_status=?3,payment_id=?4,refund_amount=?5,updated_at=?6 WHERE code=?1`)
+        payment_status=?3,payment_id=?4,refund_amount=?5,updated_at=?6 WHERE code=?1 AND payment_status<>'replacing'
+        AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.replaced_for=booking_requests.code AND p.mul_no=?4)`)
         .bind(code,full ? 1 : 0,refund > 0 ? 'refunded' : 'cancelled',String(id),refund,time)
     ]);
     return {ok:true};
@@ -220,7 +229,8 @@ export async function applyBookingPayment(env, { code,id,state,paid_at,refund_am
   }
   if (state === 'pending' || state === 'failed') {
     await env.DB.prepare(`UPDATE booking_requests SET payment_status=?2,payment_id=?3,updated_at=?4
-      WHERE code=?1 AND status='awaiting_payment' AND payment_status IN ('unpaid','creating','pending')`).bind(code,state,String(id),time).run();
+      WHERE code=?1 AND status='awaiting_payment' AND payment_status IN ('unpaid','creating','pending')
+      AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.replaced_for=?1 AND p.mul_no=?3)`).bind(code,state,String(id),time).run();
     return {ok:true};
   }
   return {ok:false,error:'unknown-state'};

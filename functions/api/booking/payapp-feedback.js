@@ -20,6 +20,11 @@ export async function onRequestPost({request,env,waitUntil}) {
     if(event.state==='pending' && ['paid','cancelled','refunded','partial_refund'].includes(row.status)) return reply('SUCCESS');
     if(event.state==='paid' && ['refunded','partial_refund'].includes(row.status)) return reply('SUCCESS');
     if(event.state==='refund_pending' && row.status==='refunded') return reply('SUCCESS');
+    if(row.replaced_for) {
+      await accumulateRefund(env,notification);
+      await recordFeedback(env,notification);
+      return reply('SUCCESS');
+    }
     if(row.kind==='room')bookingCode=row.code;
     await accumulateRefund(env,notification);
     let result={ok:true};
@@ -27,7 +32,7 @@ export async function onRequestPost({request,env,waitUntil}) {
     if(!result || result.ok===false) return reply('RETRY',503);
     if(result.review || (row.kind==='office' && event.state==='paid' && row.status==='cancelled')) notification.event={...event,state:'review'};
     await recordFeedback(env,notification);
-    if(row.kind==='room' && ['cancelled','refunded'].includes(event.state))await releaseAfterPayment(env,row.code);
+    if(row.kind==='room' && !result.keepHold && ['cancelled','refunded'].includes(event.state))await releaseAfterPayment(env,row.code);
     if(row.kind==='room')await wakeCloudRunner(env,{waitUntil});
     return reply('SUCCESS');
   } catch(error) {

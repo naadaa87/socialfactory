@@ -5,7 +5,7 @@
   var purposes={meeting:'회의',education:'교육·클래스',seminar:'세미나·강연',study:'스터디',workshop:'워크숍',shooting:'촬영',other:'기타'};
   var labels={requested:'확인 대기',awaiting_payment:'결제 대기',confirmed:'예약 확정',cancelled:'취소',expired:'신청 만료',payment_review:'결제 확인 필요',creating:'결제요청 중',requested_payment:'결제 대기',paid:'결제 완료',pending:'결제 대기',refunded:'환불 확인',partial_refund:'부분취소 확인 필요',review:'처리 확인 필요'};
   labels.unpaid='미결제';labels.failed='발급 실패';labels.refund_pending='부분환불 확인';
-  labels.sync_pending='외부 일정 확인 중';labels.paid_verifying='결제 완료 · 최종 일정 확인 중';labels.cancelling='결제 취소 확인 중';labels.releasing='확보 시간 해제 중';
+  labels.sync_pending='외부 일정 확인 중';labels.paid_verifying='결제 완료 · 최종 일정 확인 중';labels.cancelling='결제 취소 확인 중';labels.replacing='결제 링크 교체 중';labels.releasing='확보 시간 해제 중';
   var syncLabels={pending:'일정 확인 대기',blocking:'외부 시간 확보 중',blocked:'외부 시간 확보 완료',verifying:'최신 일정 확인 중',releasing:'확보 시간 해제 중',released:'확보 시간 해제 완료',review:'연동 확인 필요',conflict:'외부 예약 충돌'};
   function err(e){if(!A.guard(e))A.toast((e.data && e.data.message) || e.message);}
   function url(value){try{var u=new URL(value),canonical=new URL((window.SF_CONFIG || {}).siteUrl || location.origin).origin;return u.protocol==='https:' && (((u.origin===location.origin || u.origin===canonical) && u.pathname==='/booking-status') || u.hostname==='payapp.kr' || u.hostname.endsWith('.payapp.kr'))?u.href:'';}catch(e){return '';}}
@@ -44,7 +44,7 @@
   function showRows(){
     var reissuedCodes=new Set(rows.map(function(r){return r.reissued_from;}));
     $('#booking-request-list').innerHTML=rows.length?rows.map(function(r){
-      var pending=r.status==='requested',canCancel=(pending || r.status==='awaiting_payment') && ['creating','paid','paid_verifying','review','refund_pending','cancelling','releasing'].indexOf(r.payment_status)===-1,syncState=r.sync_state || (r.sync && r.sync.state) || '';
+      var pending=r.status==='requested',canCancel=(pending || r.status==='awaiting_payment') && ['creating','paid','paid_verifying','review','refund_pending','cancelling','replacing','releasing'].indexOf(r.payment_status)===-1,syncState=r.sync_state || (r.sync && r.sync.state) || '';
       var automatic=syncEnabled?'<p class="small muted">스페이스클라우드: '+esc(syncLabels[syncState] || '자동 일정 확인 준비 중')+'</p>':'';
       if(r.sync_error)automatic+='<p class="small muted">'+esc(r.sync_error)+'</p>';
       var canRetry=syncEnabled&&syncState==='review'&&r.status==='awaiting_payment'&&r.payment_status==='sync_pending'&&
@@ -55,10 +55,15 @@
       var canReissue=syncEnabled&&ready&&r.status==='expired'&&r.payment_status==='cancelled'&&syncState==='released'&&r.payment_id&&!r.paid_at&&!Number(r.refund_amount)&&!reissuedCodes.has(r.code)&&Date.parse(r.date+'T00:00:00+09:00')+r.start_min*60000>Date.now();
       var reissue=canReissue?'<details class="mt"><summary>만료된 결제 링크 재발급</summary><p class="small muted">같은 방과 시간, 금액으로 새 링크를 만듭니다. 결제 가능 시간은 이용 시작 전까지이며 링크는 어드민에서 복사할 수 있습니다.</p><button class="btn btn-light btn-sm" type="button" data-booking-action="reissue-payment" data-code="'+esc(r.code)+'">이용 시작 전까지 결제 링크 재발급</button></details>':'';
       var reissueInfo=r.reissued_from?'<p class="small muted">재발급 전 신청 번호 '+esc(r.reissued_from)+' · 결제 기한 '+esc(r.payment_expires_at)+' (한국 시간)</p>':'';
+      var canAddLaptop=ready&&syncState==='blocked'&&r.status==='awaiting_payment'&&!r.paid_at&&!Number(r.refund_amount)&&
+        ((!r.laptop_fee&&r.payment_status==='pending'&&r.payment_id)||r.payment_status==='replacing'||
+          (r.laptop_fee&&!r.payment_url&&['creating','pending'].indexOf(r.payment_status)!==-1));
+      var baseAmount=r.amount-Number(r.laptop_fee||0);
+      var laptop=canAddLaptop?'<details class="mt"><summary>노트북 대여비 추가 · 결제 링크 교체</summary><p class="small muted">노트북 1대 10,000원을 합산해 '+A.won(baseAmount+10000)+'으로 발급합니다. 기존 시간 차단과 결제 기한이 유지되며 새 링크는 어드민에서 복사할 수 있습니다.</p><button class="btn btn-light btn-sm" type="button" data-booking-action="add-laptop" data-code="'+esc(r.code)+'" data-expected-amount="'+esc(baseAmount)+'">노트북 포함 결제 링크 교체</button></details>':'';
       var approval=pending?(syncEnabled?(!syncState?'<div class="acts"><button type="button" class="btn btn-primary btn-sm" data-booking-action="approve" data-code="'+esc(r.code)+'" '+(!ready || !syncReady?'disabled':'')+'>일정 확인 · 결제 준비</button></div>':''):'<label><input type="checkbox" data-external-check="'+esc(r.code)+'"> 외부 채널 일정을 확인하고 해당 시간을 판매 중지했습니다.</label><div class="acts"><button type="button" class="btn btn-primary btn-sm" data-booking-action="approve" data-code="'+esc(r.code)+'" '+(!ready?'disabled':'')+'>승인 · 페이앱 링크 발급</button></div>'):'';
       var operatorNotice=r.status==='confirmed' && r.payment_status==='paid' && r.paid_at && !Number(r.refund_amount)?'<div class="acts"><button class="btn btn-light btn-sm" type="button" data-booking-action="notify-operators" data-code="'+esc(r.code)+'">운영자 결제 문자 보내기</button></div><p class="small muted">발송 기록이 없는 운영자에게만 결제 문자를 보냅니다.</p>':'';
       return '<details class="card mt"><summary><b>'+esc(r.code)+' · '+esc(r.customer_name)+'</b> — '+esc(r.date)+' '+esc(hm(r.start_min))+'–'+esc(hm(r.end_min))+' · '+esc(r.room.replace('r',''))+'번룸 · '+esc(labels[r.status] || r.status)+'</summary><div class="mt"><p>'+esc(r.phone)+' · '+esc(r.company || '개인')+' · '+esc(r.people)+'명 · '+A.won(r.amount)+'</p><p>활용 목적: '+esc(purposes[r.purpose] || r.purpose)+' '+esc(r.purpose_detail || '')+'</p><p>기타 요청: '+esc(r.requests || '없음')+'</p><p class="small muted">결제 상태: '+esc(labels[r.payment_status] || r.payment_status || '미결제')+(r.expires_at?' · 신청 확보 기한: '+esc(r.expires_at):'')+'</p>'+
-        automatic+retry+reissue+reissueInfo+notificationStatus(r.notifications)+operatorNotice+approval+
+        automatic+retry+reissue+reissueInfo+(r.laptop_fee?'<p class="small muted">노트북 1대 '+A.won(r.laptop_fee)+' 포함</p>':'')+laptop+notificationStatus(r.notifications)+operatorNotice+approval+
         paymentLink(r.payment_url)+(canCancel&&syncState!=='review'?'<div class="acts"><button class="btn btn-light btn-sm" type="button" data-booking-action="cancel" data-code="'+esc(r.code)+'">'+(syncEnabled?'신청 취소 · 확보 시간 해제':'신청 취소 · 미결제 링크 닫기')+'</button></div>':'')+'</div></details>';
     }).join(''):A.emptyMsg('접수된 예약 신청이 없습니다.');
   }
@@ -98,7 +103,9 @@
     var b=event.target.closest('[data-booking-action]');
     if(b){var code=b.dataset.code,action=b.dataset.bookingAction,check=Array.from(document.querySelectorAll('[data-external-check]')).find(function(c){return c.dataset.externalCheck===code;});
       if(action==='approve' && !syncEnabled && (!check || !check.checked)){A.toast('외부 일정 확인과 판매 중지를 체크해 주세요.');return;}
-      b.disabled=true;api('/api/admin/booking-requests',{method:'PATCH',body:{code:code,action:action,external_checked:!!(check && check.checked),resume_payment:action==='retry-sync'}}).then(function(result){A.toast(result.message || (action==='approve'?(syncEnabled?'일정 확인 후 결제 링크를 준비합니다.':'승인했습니다. 공간대관 알림에서 결제 안내 문자 상태를 확인할 수 있습니다.'):(syncEnabled?'신청 취소와 외부 시간 해제를 처리합니다.':'신청을 취소했습니다.')));return load();}).catch(err).finally(function(){b.disabled=false;});return;
+      var change={code:code,action:action,external_checked:!!(check && check.checked),resume_payment:action==='retry-sync'};
+      if(action==='add-laptop')change.expected_amount=Number(b.dataset.expectedAmount);
+      b.disabled=true;api('/api/admin/booking-requests',{method:'PATCH',body:change}).then(function(result){A.toast(result.message || (action==='approve'?(syncEnabled?'일정 확인 후 결제 링크를 준비합니다.':'승인했습니다. 공간대관 알림에서 결제 안내 문자 상태를 확인할 수 있습니다.'):(syncEnabled?'신청 취소와 외부 시간 해제를 처리합니다.':'신청을 취소했습니다.')));return load();}).catch(err).finally(function(){b.disabled=false;});return;
     }
     b=event.target.closest('[data-office-cancel]');if(b){b.disabled=true;api('/api/admin/booking-payapp',{method:'POST',body:{action:'cancel',code:b.dataset.officeCancel}}).then(load).catch(err).finally(function(){b.disabled=false;});}
   });

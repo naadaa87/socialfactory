@@ -46,11 +46,11 @@ const bookingEvents = `
     LEFT JOIN spacecloud_payment_checks checks ON checks.code=b.code
   ), lifecycle_events AS MATERIALIZED (
     SELECT code,'received',0,created_at,NULL,NULL FROM candidates
-      WHERE reissued_from IS NULL AND status IN ('requested','awaiting_payment') AND payment_status IN ('unpaid','sync_pending','creating','pending')
+      WHERE reissued_from IS NULL AND laptop_fee=0 AND status IN ('requested','awaiting_payment') AND payment_status IN ('unpaid','sync_pending','creating','pending')
         AND (sync_state IS NULL OR sync_state IN ('pending','blocking','blocked'))
     UNION ALL
     SELECT code,'payment_ready',0,updated_at,token,pay_url FROM candidates
-      WHERE reissued_from IS NULL AND status='awaiting_payment' AND payment_status='pending' AND provider_status IN ('requested','pending')
+      WHERE reissued_from IS NULL AND laptop_fee=0 AND status='awaiting_payment' AND payment_status='pending' AND provider_status IN ('requested','pending')
         AND paid_at IS NULL AND provider_paid_at IS NULL AND token IS NOT NULL AND payment_id=mul_no
         AND (sync_code IS NULL OR (sync_state='blocked' AND cancel_requested=0))
         AND (payment_expires_at IS NULL OR payment_expires_at>${kst})
@@ -72,7 +72,7 @@ const bookingEvents = `
         status='payment_review' AND provider_paid_at IS NOT NULL AND provider_status IN ('paid','review'))
         AND (payment_status='review' OR sync_state IN ('review','conflict') OR
           (sync_state IN ('pending','blocking','releasing') AND sync_updated_at<=unixepoch()*1000-${syncDelayMs}) OR
-          (payment_status IN ('creating','cancelling','sync_pending') AND updated_at<=datetime('now','+9 hours','-5 minutes')))
+          (payment_status IN ('creating','cancelling','replacing','sync_pending') AND updated_at<=datetime('now','+9 hours','-5 minutes')))
   ), events AS (
     SELECT code,notice,CASE WHEN notice='partial' THEN refund_amount ELSE 0 END AS version,event_at,checkout_token,pay_url
       FROM (${paidNotices}) WHERE notice IS NOT NULL

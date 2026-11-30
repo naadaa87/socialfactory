@@ -22,6 +22,69 @@ export function bookingPaymentOpen(env, booking, synchronized) {
 
 export const syncStatusUrl = row => '/booking-status?code='+encodeURIComponent(row.code)+'&t='+encodeURIComponent(row.access_token);
 
+export const LAPTOP_FEE=10000;
+
+/** Replace the invoice without changing the reservation or its external hold. */
+export async function addBookingLaptop(env, code, expectedAmount) {
+  let booking=await getBooking(env,code);
+  const block=await getSync(env,code);
+  if(!booking || booking.status!=='awaiting_payment' || booking.paid_at || booking.refund_amount || block?.state!=='blocked' || block.cancel_requested
+    || bookingPaymentDeadline(env,booking,true)<=Date.now() || !payappConfig(env).ready)
+    throw syncError('laptop-state','시간 확보와 미결제가 확인된 신청만 변경할 수 있습니다.');
+  if(booking.laptop_fee!==0 && (booking.laptop_fee!==LAPTOP_FEE || booking.amount!==expectedAmount+LAPTOP_FEE))
+    throw syncError('laptop-amount','현재 청구 금액을 다시 확인해 주세요.');
+  if(booking.laptop_fee===LAPTOP_FEE && booking.payment_status==='pending' && booking.payment_url)return booking;
+
+  if(!booking.laptop_fee) {
+    if(booking.amount!==expectedAmount)throw syncError('laptop-amount','현재 청구 금액을 다시 확인해 주세요.');
+    const claim=await env.DB.prepare(`UPDATE booking_requests SET payment_status='replacing',updated_at=?2
+      WHERE code=?1 AND status='awaiting_payment' AND payment_status='pending' AND amount=?3 AND laptop_fee=0
+      AND paid_at IS NULL AND refund_amount=0 AND EXISTS(SELECT 1 FROM spacecloud_blocks s WHERE s.code=?1 AND s.state='blocked' AND s.cancel_requested=0)
+      AND EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=?1 AND p.kind='room' AND p.mul_no=booking_requests.payment_id
+        AND p.amount=?3 AND p.paid_at IS NULL AND p.refund_amount=0 AND p.status IN ('requested','pending'))`)
+      .bind(code,kstTimestamp(),expectedAmount).run();
+    try {
+      if(Number(claim.meta?.changes))await cancelBookingPayment(env,{booking,memo:'노트북 추가로 미결제 청구 교체'});
+      const time=kstTimestamp();
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE booking_payapp_requests SET code='VOID-'||mul_no,replaced_for=?1,updated_at=?3
+          WHERE code=?1 AND kind='room' AND status='cancelled' AND paid_at IS NULL AND refund_amount=0 AND mul_no=?2
+          AND EXISTS(SELECT 1 FROM booking_requests b WHERE b.code=?1 AND b.status='awaiting_payment'
+            AND b.payment_status='replacing' AND b.paid_at IS NULL AND b.refund_amount=0 AND b.payment_id=?2)`)
+          .bind(code,booking.payment_id,time),
+        env.DB.prepare(`UPDATE booking_requests SET amount=amount+?4,laptop_fee=?4,payment_id=NULL,payment_url=NULL,payment_status='creating',updated_at=?3
+          WHERE code=?1 AND status='awaiting_payment' AND payment_status='replacing' AND laptop_fee=0 AND paid_at IS NULL AND refund_amount=0
+          AND payment_id=?2 AND EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.replaced_for=?1 AND p.mul_no=?2 AND p.status='cancelled')`)
+          .bind(code,booking.payment_id,time,LAPTOP_FEE)
+      ]);
+    }catch(error){
+      await env.DB.prepare("UPDATE booking_requests SET payment_status='review',updated_at=?2,memo='이전 청구 취소 결과 확인 필요. 기존 시간 확보 유지.' WHERE code=?1 AND payment_status='replacing'")
+        .bind(code,kstTimestamp()).run();
+      throw error;
+    }
+    booking=await getBooking(env,code);
+  }
+  if(booking.laptop_fee===LAPTOP_FEE && booking.payment_status==='pending' && booking.payment_url)return booking;
+  if(booking.laptop_fee!==LAPTOP_FEE || !['creating','pending'].includes(booking.payment_status))
+    throw syncError('laptop-replacing','현재 청구를 교체할 수 없습니다. 결제 상태를 확인해 주세요.');
+
+  try {
+    const payment=await createBookingPayment(env,{booking});
+    await env.DB.prepare(`UPDATE booking_requests SET payment_id=?2,payment_url=?3,
+      payment_status=CASE WHEN payment_status='creating' THEN 'pending' ELSE payment_status END,updated_at=?4
+      WHERE code=?1 AND laptop_fee=?5 AND status='awaiting_payment' AND payment_status IN ('creating','pending','paid_verifying')`)
+      .bind(code,String(payment.id),payment.url,kstTimestamp(),LAPTOP_FEE).run();
+    return getBooking(env,code);
+  }catch(error){
+    // A concurrent request may have inserted the provider claim already. Let the
+    // request that owns that claim finish without changing the booking state.
+    const provider=await env.DB.prepare('SELECT status FROM booking_payapp_requests WHERE code=?1').bind(code).first();
+    if(provider?.status!=='creating')await env.DB.prepare("UPDATE booking_requests SET payment_status='review',updated_at=?2,memo='새 청구 발급 결과 확인 필요. 기존 시간 확보 유지.' WHERE code=?1 AND payment_status IN ('creating','pending') AND payment_url IS NULL")
+      .bind(code,kstTimestamp()).run();
+    throw error;
+  }
+}
+
 /** Preserve the original provider record and create at most one replacement for it. */
 export async function reissueExpiredBooking(env, original) {
   const replacement=()=>env.DB.prepare('SELECT code FROM booking_requests WHERE reissued_from=?1').bind(original.code).first();
@@ -40,10 +103,10 @@ export async function reissueExpiredBooking(env, original) {
     env.DB.prepare(`INSERT INTO booking_requests
       (code,submission_id,fingerprint,created_at,updated_at,status,room,date,start_min,end_min,people,
       customer_name,phone,email,company,purpose,purpose_detail,requests,amount,consent,notice_version,
-      payment_status,payment_expires_at,reissued_from)
+      payment_status,payment_expires_at,reissued_from,laptop_fee)
       SELECT ?2,?3,b.fingerprint,?4,?4,'awaiting_payment',b.room,b.date,b.start_min,b.end_min,b.people,
       b.customer_name,b.phone,b.email,b.company,b.purpose,b.purpose_detail,b.requests,b.amount,b.consent,b.notice_version,
-      'sync_pending',datetime(b.date,'+'||b.start_min||' minutes'),b.code
+      'sync_pending',datetime(b.date,'+'||b.start_min||' minutes'),b.code,b.laptop_fee
       FROM booking_requests b JOIN booking_payapp_requests p ON p.code=b.code
       JOIN spacecloud_blocks s ON s.code=b.code
       WHERE b.code=?1 AND b.status='expired' AND b.payment_status='cancelled' AND b.paid_at IS NULL AND b.refund_amount=0
@@ -131,7 +194,7 @@ export async function cancelBookingRequest(env, booking, {expired = false, reaso
   if (block && ['released','conflict'].includes(block.state)) {await onSyncCompleted(env,booking.code);return true;}
   if (block?.state==='review' && !block.cancel_requested)
     throw syncError('sync-review','스페이스클라우드의 확보 여부를 먼저 다시 확인해 주세요.');
-  if (['confirmed','payment_review'].includes(booking.status) || ['creating','review','paid','paid_verifying','refund_pending'].includes(booking.payment_status))
+  if (['confirmed','payment_review'].includes(booking.status) || ['creating','replacing','review','paid','paid_verifying','refund_pending'].includes(booking.payment_status))
     throw syncError('payment-review','결제·환불 결과를 먼저 확인해야 합니다. 시간은 계속 확보됩니다.');
   if(booking.payment_status==='releasing' || block?.cancel_requested)return true;
   const claim=await env.DB.prepare(`UPDATE booking_requests SET payment_status='cancelling',updated_at=?2,expiry_requested_at=CASE WHEN ?3 THEN ?2 ELSE NULL END
