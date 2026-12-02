@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS booking_payapp_requests (
 CREATE TABLE IF NOT EXISTS booking_bundles (
     code TEXT PRIMARY KEY, draft_hash TEXT UNIQUE, name TEXT NOT NULL, room TEXT NOT NULL,
     total INTEGER NOT NULL, details TEXT NOT NULL, access_token TEXT NOT NULL, voided INTEGER NOT NULL DEFAULT 0,
-    payer_phone TEXT,payer_verified_at TEXT,payer_source TEXT,confirmation_state TEXT NOT NULL DEFAULT 'awaiting_payment',confirmed_at TEXT,confirmation_error TEXT,confirmation_checked_at INTEGER,
+    booker_name TEXT,payer_phone TEXT,payer_verified_at TEXT,payer_source TEXT,confirmation_state TEXT NOT NULL DEFAULT 'awaiting_payment',confirmed_at TEXT,confirmation_error TEXT,confirmation_checked_at INTEGER,
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')));
 
 CREATE INDEX IF NOT EXISTS idx_booking_payapp_status ON booking_payapp_requests(status, created_at);

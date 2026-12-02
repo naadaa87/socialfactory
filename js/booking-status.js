@@ -4,6 +4,7 @@
   var pay=document.getElementById('payment-open'),agree=document.getElementById('payment-agree'),cancel=document.getElementById('booking-cancel');
   var feedback=document.getElementById('payment-feedback'),fallback=document.getElementById('payment-fallback'),paymentLabel=pay.textContent;
   var phone=document.getElementById('payment-phone'),phoneField=document.getElementById('payment-phone-field');
+  var booker=document.getElementById('payment-booker'),bookerField=document.getElementById('payment-booker-field');
   var params=new URLSearchParams(location.search),code=params.get('code') || '',token=params.get('t') || '';
   var timer,handoffTimer,polls=0,checking=false,posting=false,cancelling=false,checkoutRequested=false,latest=null;
   function item(label,value){var dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;detail.append(dt,dd);}
@@ -35,6 +36,13 @@
       message.textContent=latest && (latest.status==='paid_verifying' || (latest.booking && latest.booking.payment_status==='paid_verifying'))?'결제는 확인되었지만 최종 일정 확인이 지연되고 있습니다. 추가 결제 없이 다시 확인을 누르거나 접수번호로 담당자에게 문의해 주세요.':'일정 또는 결제 확인이 지연되고 있습니다. 다시 확인을 눌러 주세요. 이미 결제했다면 추가 결제하지 않고 담당자에게 문의해 주세요.';
     }
   }
+  function contactField(input,label,required) {
+    if (!input || !label) return;
+    label.hidden=!required || form.hidden;
+    input.disabled=label.hidden;
+    input.required=!input.disabled;
+    if (input.disabled) input.value='';
+  }
   function show(j){
     latest=j;detail.replaceChildren();item('접수·청구번호',j.code);item('결제 항목',j.label || '소셜팩토리 공간대관');item('청구금액',Number(j.amount).toLocaleString('ko-KR')+'원');detail.hidden=false;
     if(j.sellerName)item('판매자',j.sellerName);
@@ -46,12 +54,8 @@
     if(interrupted)stopCheckout();
     form.hidden=terminal || !(j.can_pay || j.can_start_payment || checkoutRequested);
     cancel.hidden=paidVerifying || !j.can_cancel;
-    if (phone) {
-      phoneField.hidden=!j.needs_phone || form.hidden;
-      phone.disabled=phoneField.hidden;
-      phone.required=!phone.disabled;
-      if (phone.disabled) phone.value='';
-    }
+    contactField(booker,bookerField,j.needs_booker_name);
+    contactField(phone,phoneField,j.needs_phone);
     if(j.booking){
       item('이용일',j.booking.date);item('예약 인원',j.booking.people+'명');
       item('예약 시간',showTime(j.booking.start_min)+' → '+showTime(j.booking.end_min));
@@ -120,13 +124,16 @@
   function openPayment(){
     if(posting || cancelling)return Promise.resolve();
     if(!agree.checked){stopCheckout();return Promise.resolve();}
-    if(phone && !phone.disabled && !/^01\d{8,9}$/.test(phone.value.replace(/\D/g,''))){
+    if(booker && !booker.disabled && !booker.value.trim()){
+      stopCheckout('예약자 이름을 입력해 주세요.');booker.focus();return Promise.resolve();
+    }
+    if(phone && !phone.disabled && !/^01[016789]\d{7,8}$/.test(phone.value.replace(/\D/g,''))){
       stopCheckout('결제자 휴대폰 번호를 확인해 주세요.');phone.focus();return Promise.resolve();
     }
     clearTimeout(timer);posting=true;checkoutRequested=true;controls();
     pay.textContent='페이앱 연결 확인 중…';
     feedback.textContent='결제 가능 상태를 확인하고 있습니다.';
-    return request('/api/booking/payment-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,t:token,consent:agree.checked,...(phone && !phone.disabled ? {phone:phone.value} : {})})}).then(function(j){
+    return request('/api/booking/payment-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,t:token,consent:agree.checked,...(booker && !booker.disabled ? {name:booker.value.trim()} : {}),...(phone && !phone.disabled ? {phone:phone.value} : {})})}).then(function(j){
       if(!checkoutRequested || !agree.checked)return;
       if(j.pending){
         title.textContent='결제 직전 일정을 다시 확인하고 있습니다';
@@ -137,6 +144,7 @@
       }
       var u=new URL(j.url);
       if(u.protocol!=='https:' || !(u.hostname==='payapp.kr' || u.hostname.endsWith('.payapp.kr')) || u.username || u.password)throw new Error();
+      if(booker)booker.value='';
       if(phone)phone.value='';
       pay.textContent='페이앱으로 이동 중…';
       feedback.textContent='화면이 이동하지 않으면 아래 링크를 눌러 주세요.';
@@ -157,7 +165,7 @@
     return request('/api/booking/payment-status?code='+encodeURIComponent(code)+'&t='+encodeURIComponent(token)).then(function(j){
       show(j);
       // Continue only the checkout explicitly requested on this page, after a fresh receipt.
-      if(checkoutRequested && j.can_pay && !j.needs_phone && agree.checked)return openPayment();
+      if(checkoutRequested && j.can_pay && !j.needs_phone && !j.needs_booker_name && agree.checked)return openPayment();
     }).catch(function(e){
       form.hidden=true;cancel.hidden=true;title.textContent='예약·결제 상태를 확인하지 못했습니다';
       message.textContent=(e.paymentMessage || '서버 연결을 확인하고 잠시 후 다시 시도해 주세요.')+' 이미 결제했다면 추가 결제 없이 다시 확인해 주세요.';

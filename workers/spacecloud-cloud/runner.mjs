@@ -254,11 +254,11 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       catch(error){if(error.code!=='host-calendar-login')throw error;}
       if(direct){
         live();
-        await enrichBoardNames(env,direct.snapshots,direct.state,{now:now(),live});
+        const admin_names=await enrichBoardNames(env,direct.snapshots,direct.state,{now:now(),live});
         live();
         if(direct.changed)await saveRefreshedHostState(env,direct.state,saved.version,{guard:live});
         live();
-        return await requestCalendar(config,{action:'sync',complete:true,observed_at:plan.observed_at,snapshots:direct.snapshots,transport:'api'});
+        return await requestCalendar(config,{action:'sync',complete:true,observed_at:plan.observed_at,snapshots:direct.snapshots,admin_names,transport:'api'});
       }
       live();configured(env);
       token=await lockRunner(env,{duration:240000,now:now()});

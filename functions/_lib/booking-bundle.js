@@ -83,12 +83,12 @@ export async function checkBookingBundle(env, bundle) {
 }
 
 export async function getBookingBundle(env, code) {
-  const row = await env.DB.prepare('SELECT details,access_token,voided,confirmation_state,confirmed_at FROM booking_bundles WHERE code=?1').bind(code).first();
-  return row ? { bundle:JSON.parse(row.details), token:row.access_token, voided:!!row.voided, confirmation_state:row.confirmation_state, confirmed_at:row.confirmed_at } : null;
+  const row = await env.DB.prepare('SELECT details,access_token,voided,booker_name,confirmation_state,confirmed_at FROM booking_bundles WHERE code=?1').bind(code).first();
+  return row ? { bundle:JSON.parse(row.details), token:row.access_token, voided:!!row.voided, has_booker_name:!!row.booker_name, confirmation_state:row.confirmation_state, confirmed_at:row.confirmed_at } : null;
 }
 
 export async function listBookingBundles(env,{code=null}={}) {
-  const { results } = await env.DB.prepare(`SELECT b.code,b.name,b.total,b.created_at,b.details,b.access_token,b.voided,
+  const { results } = await env.DB.prepare(`SELECT b.code,b.name,b.booker_name,b.total,b.created_at,b.details,b.access_token,b.voided,
     p.status,p.refund_amount,p.mul_no,p.paid_at,p.merchant_account,b.payer_phone,b.payer_verified_at,b.payer_source,b.confirmation_state,b.confirmed_at,b.confirmation_error,
     (SELECT COUNT(*) FROM booking_bundle_sessions s WHERE s.bundle_code=b.code) AS registered_sessions,
     (SELECT COUNT(DISTINCT s.reservation_code) FROM booking_bundle_sessions s JOIN spacecloud_admin_links l ON l.reservation_code=s.reservation_code AND l.desired=1
@@ -101,7 +101,7 @@ export async function listBookingBundles(env,{code=null}={}) {
     const bundle = JSON.parse(row.details);
     const state = row.voided ? 'cancelled' : row.status || 'awaiting_payer';
     const expired = ['awaiting_payer','requested','pending'].includes(state) && !bookingBundleOpen(bundle);
-    return { code:row.code, name:row.name, total:row.total, created_at:row.created_at,
+    return { code:row.code, name:row.booker_name || row.name, total:row.total, created_at:row.created_at,
       bundle, status:expired ? 'expired' : state, refund_amount:row.refund_amount || 0,
       mul_no:row.mul_no||null,paid_at:row.paid_at||null,seller_name:(row.merchant_account||payappConfig(env).account)==='gu'?'주식회사 지유공간개발':'주식회사 블랭크',
       confirmation_state:row.confirmation_state==='awaiting_payment' && state==='paid'?'paid':row.confirmation_state,confirmed_at:row.confirmed_at||null,confirmation_error:row.confirmation_error||null,
@@ -128,21 +128,41 @@ export async function issueBookingBundle(env, bundle, body) {
   return { code:draft.code, url:checkoutUrl(env,draft) };
 }
 
-export async function startBookingBundlePayment(env, code, bundle, input) {
-  const phone = phoneDigits(input);
-  if (!/^01\d{8,9}$/.test(phone)) throw paymentError('INVALID_PAYER','결제자 휴대폰 번호를 확인해 주세요.',400);
-  await pinBookingBundlePayer(env,code,phone,'checkout');
-  return createPayment(env,{code,kind:'room_bundle',label:bundle.label,amount:bundle.total,phone});
+function requiredBookerName(input) {
+  const name=clean(input,41).normalize('NFC');
+  if(!name || name.length>40 || /[\u0000-\u001F\u007F]/.test(name))
+    throw paymentError('INVALID_BOOKER_NAME','예약자 이름을 40자 이내로 입력해 주세요.',400);
+  return name;
 }
 
-export async function pinBookingBundlePayer(env,code,input,source='checkout') {
+export async function startBookingBundlePayment(env, code, bundle, {phone,name}) {
+  const bookerName=requiredBookerName(name);
+  const savedPhone=await pinBookingBundlePayer(env,code,phone,'checkout',bookerName);
+  return createPayment(env,{code,kind:'room_bundle',label:bundle.label,amount:bundle.total,phone:savedPhone});
+}
+
+// A PayApp request made before name collection was added can still be paid
+// using its existing payer and transaction, after the customer supplies a name.
+export async function namePendingBookingBundle(env,code,input) {
+  const name=requiredBookerName(input);
+  const saved=await env.DB.prepare(`UPDATE booking_bundles SET booker_name=COALESCE(booker_name,?2)
+    WHERE code=?1 AND voided=0 AND (booker_name IS NULL OR booker_name=?2)
+      AND EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=?1 AND p.kind='room_bundle' AND p.status IN ('requested','pending'))`)
+    .bind(code,name).run();
+  if(!Number(saved.meta?.changes))throw paymentError('BUNDLE_CHANGED','예약자 정보나 결제 상태가 변경되었습니다. 다시 확인해 주세요.');
+}
+
+export async function pinBookingBundlePayer(env,code,input,source='checkout',bookerName=null) {
   const phone=phoneDigits(input);
   if(!/^01[016789]\d{7,8}$/.test(phone))throw paymentError('INVALID_PAYER','결제자 휴대폰 번호를 확인해 주세요.',400);
   await env.DB.prepare(`UPDATE booking_bundles SET payer_phone=?2,payer_source=COALESCE(payer_source,?3),
-    payer_verified_at=COALESCE(payer_verified_at,datetime('now','+9 hours')) WHERE code=?1 AND voided=0 AND (payer_phone IS NULL OR payer_phone=?2)`)
-    .bind(code,phone,source).run();
-  const saved=await env.DB.prepare('SELECT payer_phone FROM booking_bundles WHERE code=?1 AND voided=0').bind(code).first();
+    payer_verified_at=COALESCE(payer_verified_at,datetime('now','+9 hours')),booker_name=COALESCE(booker_name,?4)
+    WHERE code=?1 AND voided=0 AND (payer_phone IS NULL OR payer_phone=?2)
+      AND (?4 IS NULL OR booker_name IS NULL OR booker_name=?4)`)
+    .bind(code,phone,source,bookerName).run();
+  const saved=await env.DB.prepare('SELECT payer_phone,booker_name FROM booking_bundles WHERE code=?1 AND voided=0').bind(code).first();
   if(!saved || saved.payer_phone!==phone)throw paymentError('PAYER_MISMATCH','이미 연결된 결제자 연락처와 다릅니다. 기존 결제 내역을 확인해 주세요.');
+  if(bookerName && saved.booker_name!==bookerName)throw paymentError('BOOKER_MISMATCH','이미 입력한 예약자 이름과 다릅니다. 결제 상태를 다시 확인해 주세요.');
   await env.DB.prepare(`UPDATE reservations SET phone=?2 WHERE (phone IS NULL OR phone='')
     AND code IN(SELECT reservation_code FROM booking_bundle_sessions WHERE bundle_code=?1)`).bind(code,phone).run();
   return phone;

@@ -13,10 +13,11 @@ test('known reservation name fields use the requested format, including a parent
  assert.equal(reservationBoardName('김민수 / 010-1234-5678'),null);
  assert(!validBoardName('김민수'));assert(!validBoardName('ABC○○GH'));assert(validBoardName('김○수'));
 });
-test('only masked names are cached and sent; polling within the refresh interval reuses them',async()=>{
+test('shared snapshots and cache use masks while the signed admin projection receives the verified full name',async()=>{
  const {env,sqlite}=fixture();let calls=0;
  const fetcher=async(url,options)=>{calls++;assert.equal(url,'https://api.spacecloud.kr/partner/reservations/123');assert.equal(options.method,'GET');assert.equal(options.redirect,'manual');assert.equal(options.headers.Authorization,'PRIVATE_AUTH');return Response.json(detail('123','김민수(고객 단체)'));};
- const first=snapshots();await enrichBoardNames(env,first,state,{fetcher,now});assert.equal(first[0].events[0].board_name,'김○수');assert.equal(first[0].events[0].title,'김**');
+ const first=snapshots();const privateNames=await enrichBoardNames(env,first,state,{fetcher,now});
+ assert.deepEqual(privateNames,[{space:'r1',reservation_id:'123',name:'김민수'}]);assert.equal(first[0].events[0].board_name,'김○수');assert.equal(first[0].events[0].title,'김**');
  const second=snapshots();await enrichBoardNames(env,second,state,{fetcher,now:now+5000});assert.equal(calls,1);assert.equal(second[0].events[0].board_name,'김○수');
  const stored=JSON.stringify(sqlite.prepare('SELECT * FROM cloud_board_names').all())+JSON.stringify(first);
  for(const secret of ['김민수','고객 단체','PRIVATE_PHONE','PRIVATE_EMAIL','PRIVATE_AUTH'])assert(!stored.includes(secret),secret);
@@ -78,7 +79,7 @@ test('provider rate limits pause all detail lookups for Retry-After',async()=>{
  await enrichBoardNames(env,snapshots(['1','2','3']),state,{now,fetcher});assert(calls<=2);const initial=calls;
  await enrichBoardNames(env,snapshots(['4']),state,{now:now+120000,fetcher});assert.equal(calls,initial);
 });
-test('only nearby actual reservations are queried and each audit reads at most six details',async()=>{
+test('actual reservations are prioritized by date and each audit reads at most six details',async()=>{
  const {env}=fixture();let calls=0;const rows=snapshots(Array.from({length:10},(_,i)=>String(100+i)));
  rows[0].events.push({id:'900',date:'2026-11-15',kind:'reservation',title:'과거'},{id:'901',date:'2026-12-16',kind:'reservation',title:'미래'},{id:'902',date:'2026-11-16',title:'수기 예약'});
  await enrichBoardNames(env,rows,state,{now,fetcher:async url=>{calls++;return Response.json(detail(url.split('/').pop()));}});assert.equal(calls,6);assert.equal(rows[0].events.filter(e=>e.board_name).length,6);

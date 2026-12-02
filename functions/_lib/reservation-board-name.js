@@ -39,3 +39,10 @@ export function reservationBoardName(value) {
   const masked = displayName(name);
   return masked === '예약 고객' ? null : masked;
 }
+
+// Only the verified host reservation's dedicated name field can become an admin name.
+export function spacecloudAdminName(value) {
+  if (typeof value !== 'string' || value.length > 200) return null;
+  const name = value.normalize('NFC').trim().replace(/\s*[（(][^（）()]*[）)]$/u, '').trim();
+  return /^[\p{L}\p{M} .'’·-]{1,80}$/u.test(name) && /\p{L}/u.test(name) ? name : null;
+}

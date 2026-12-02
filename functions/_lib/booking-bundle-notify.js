@@ -49,7 +49,7 @@ export async function renameBookingBundle(env,{code,name:input}) {
         WHERE s.bundle_code=b.code AND r.inquiry_ref=b.code AND r.status='confirmed' AND r.pay_status='paid'
           AND r.refund_amount=0 AND r.amount=s.amount AND r.date=s.date)=?3)`;
   const results=await env.DB.batch([
-    env.DB.prepare(`UPDATE booking_bundles SET name=?2 WHERE code=?1 AND ${confirmed}`)
+    env.DB.prepare(`UPDATE booking_bundles SET booker_name=?2 WHERE code=?1 AND ${confirmed}`)
       .bind(code,name,sessions.length),
     env.DB.prepare(`UPDATE reservations SET customer_name=?2,updated_at=datetime('now','+9 hours')
       WHERE inquiry_ref=?1 AND code IN(SELECT reservation_code FROM booking_bundle_sessions WHERE bundle_code=?1)
@@ -108,7 +108,7 @@ async function registerSessions(env,row) {
     statements.push(env.DB.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,phone,people,purpose,channel,
       amount,list_amount,amount_note,pay_method,pay_status,paid_at,inquiry_ref,memo)
       VALUES(?1,'confirmed',?2,?3,?4,?5,?6,?7,?8,'공간대관','web',?9,?9,'일괄 결제 회차별 배분','card_online','paid',?10,?11,?12)`)
-      .bind(reservationCode,bundle.room,session.date,bundle.start_min,bundle.end_min,clean(row.name,40)||'공간대관 고객',row.payer_phone||'',
+      .bind(reservationCode,bundle.room,session.date,bundle.start_min,bundle.end_min,clean(row.booker_name || row.name,40)||'공간대관 고객',row.payer_phone||'',
         bundle.people,session.amount,row.paid_at.slice(0,10),row.code,
         (bundle.options.length?'[선택 옵션] '+bundle.options.map(option=>option.label).join(' · ')+'\n':'')
           +'홈페이지 일괄 결제 '+row.code+(bundle.options.length?' · '+optionsText(bundle):'')));
