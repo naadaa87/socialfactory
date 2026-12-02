@@ -23,6 +23,27 @@ test('opening a ready status page never starts checkout without explicit consent
   assert.equal(h.node('payment-consent').hidden,false);assert.equal(h.node('booking-cancel').hidden,false);assert.equal(posts,0);assert.deepEqual(h.navigations,[]);
 });
 
+test('an unpaid bundle collects the booking name and phone before going to PayApp',async()=>{
+  const posts=[];
+  const h=harness(async(url,options)=>{
+    if(options.method==='POST'){
+      posts.push(JSON.parse(options.body));
+      return response({ok:true,url:'https://payapp.kr/bundle-checkout'});
+    }
+    return response({...pending,booking:null,sync:null,bundle:{room:'r3',people:4,options:[],sessions:[]},
+      needs_booker_name:true,needs_phone:true,can_pay:true,can_cancel:false});
+  });
+  await h.flush();
+  const name=h.node('payment-booker'),phone=h.node('payment-phone');
+  assert.equal(name.required,true);assert.equal(phone.required,true);
+  h.node('payment-agree').checked=true;
+  name.value='예약 대표';phone.value='010-1234-5678';
+  h.node('payment-consent').events.submit({preventDefault(){}});
+  await h.flush();
+  assert.equal(posts[0].name,'예약 대표');assert.equal(posts[0].phone,'010-1234-5678');
+  assert.deepEqual(h.navigations,['https://payapp.kr/bundle-checkout']);
+});
+
 test('checkout waits for a fresh verification, then continues only the submitted checkout',async()=>{
   const calls=[];let gets=0,posts=0;
   const h=harness(async(url,options)=>{

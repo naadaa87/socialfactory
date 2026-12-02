@@ -22,7 +22,7 @@ export const PAYAPP_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS booking_bundles (
     code TEXT PRIMARY KEY, draft_hash TEXT UNIQUE, name TEXT NOT NULL, room TEXT NOT NULL,
     total INTEGER NOT NULL, details TEXT NOT NULL, access_token TEXT NOT NULL, voided INTEGER NOT NULL DEFAULT 0,
-    payer_phone TEXT,payer_verified_at TEXT,payer_source TEXT,confirmation_state TEXT NOT NULL DEFAULT 'awaiting_payment',confirmed_at TEXT,confirmation_error TEXT,confirmation_checked_at INTEGER, created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')))`,
+    booker_name TEXT,payer_phone TEXT,payer_verified_at TEXT,payer_source TEXT,confirmation_state TEXT NOT NULL DEFAULT 'awaiting_payment',confirmed_at TEXT,confirmation_error TEXT,confirmation_checked_at INTEGER, created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')))`,
   `CREATE TABLE IF NOT EXISTS booking_bundle_sessions (
     bundle_code TEXT NOT NULL,date TEXT NOT NULL,reservation_code TEXT NOT NULL UNIQUE,amount INTEGER NOT NULL CHECK(amount>=0),
     PRIMARY KEY(bundle_code,date))`,
@@ -64,7 +64,7 @@ export async function ensurePayappSchema(env) {
   await readyDatabases.get(env.DB);
 }
 async function ensureBookingBundleSchema(env) {
-  const columns={payer_phone:'TEXT',payer_verified_at:'TEXT',payer_source:'TEXT',confirmation_state:"TEXT NOT NULL DEFAULT 'awaiting_payment'",confirmed_at:'TEXT',confirmation_error:'TEXT',confirmation_checked_at:'INTEGER'};
+  const columns={booker_name:'TEXT',payer_phone:'TEXT',payer_verified_at:'TEXT',payer_source:'TEXT',confirmation_state:"TEXT NOT NULL DEFAULT 'awaiting_payment'",confirmed_at:'TEXT',confirmation_error:'TEXT',confirmation_checked_at:'INTEGER'};
   const present=(await env.DB.prepare('PRAGMA table_info(booking_bundles)').all()).results;
   for(const [name,type] of Object.entries(columns))if(!present.some(column=>column.name===name)) {
     try {await env.DB.prepare('ALTER TABLE booking_bundles ADD COLUMN '+name+' '+type).run();}

@@ -1,29 +1,32 @@
-import { reservationBoardName, validBoardName } from '../../functions/_lib/reservation-board-name.js';
+import { reservationBoardName, spacecloudAdminName, validBoardName } from '../../functions/_lib/reservation-board-name.js';
 import { ROOMS } from '../../integrations/spacecloud-worker/spacecloud-ui.mjs';
 import { hostAPIHeaders } from './host-auth.mjs';
 const API='https://api.spacecloud.kr',HOST='https://partner.spacecloud.kr';
 const TABLE=`CREATE TABLE IF NOT EXISTS cloud_board_names (reservation_id TEXT PRIMARY KEY, board_name TEXT, checked_at INTEGER NOT NULL, retry_at INTEGER NOT NULL)`;
 const keys=value=>Array.isArray(value)?value.map(keys):value && typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,v])=>[key.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase(),keys(v)])):value;
 const diagnostic=(code,detail={})=>console.info('spacecloud-board-names',code,detail);
-const DAY=86400000,TTL=10000,FUTURE_TTL=300000,FAILURE_TTL=60000,LIMIT=6;
+const DAY=86400000,TTL=10000,FUTURE_TTL=300000,ARCHIVE_TTL=3600000,FAILURE_TTL=60000,LIMIT=6;
 
 export async function enrichBoardNames(env,snapshots,state,{fetcher=fetch,now=Date.now(),live=()=>{}}={}) {
-  // Full names and contact details never enter storage, calendar payloads or logs.
-  // Read only the same venue's confirmed reservation IDs; keep occupancy independent.
+  // The shared snapshots/cache remain masked. Return verified full names
+  // separately for the signed ingestion endpoint and authenticated admin UI.
+  const privateNames=[];
   try {
     const entry=state?.origins?.find(x=>x.origin===HOST)?.localStorage?.find(x=>x.name==='spacecloud__userInfo');
     const user=JSON.parse(entry?.value||'null');
-    if(!user?.accessToken){diagnostic('host-auth-unavailable');return;}
+    if(!user?.accessToken){diagnostic('host-auth-unavailable');return privateNames;}
     const today=new Date(now+9*3600000).toISOString().slice(0,10);
     const yesterday=new Date(now+9*3600000-DAY).toISOString().slice(0,10);
     const until=new Date(now+9*3600000+7*DAY).toISOString().slice(0,10);
     const onBoard=event=>event.date===today || event.date===yesterday && event.end_min>1440;
+    const nearby=event=>onBoard(event) || (event.date>=today && event.date<=until);
+    const ttl=event=>onBoard(event)?TTL:nearby(event)?FUTURE_TTL:ARCHIVE_TTL;
     const candidates=new Map();
     for(const scope of snapshots)for(const event of scope.events||[]) {
-      if(event.kind==='reservation' && (event.date>=today || onBoard(event)) && event.date<=until && /^[0-9]{1,20}$/.test(event.id) && ROOMS[scope.space])
+      if(event.kind==='reservation' && /^[0-9]{1,20}$/.test(event.id) && ROOMS[scope.space])
         candidates.set(event.id,{...event,space:scope.space});
     }
-    if(!candidates.size)return;
+    if(!candidates.size)return privateNames;
     await env.STATE_DB.prepare(TABLE).run();
     const cached=new Map();
     const ids=[...candidates.keys()];
@@ -41,17 +44,18 @@ export async function enrichBoardNames(env,snapshots,state,{fetcher=fetch,now=Da
       // Expire legacy 24-hour successes immediately under the new policy, and
       // shorten an upcoming booking's cache when its day begins. Failed lookups
       // retain their independent retry deadline, even when an old name survives.
-      return interval===DAY || interval===FUTURE_TTL
-        ? Math.min(row.retry_at,row.checked_at+(onBoard(candidates.get(id))?TTL:FUTURE_TTL)) : row.retry_at;
+      return [DAY,FUTURE_TTL,ARCHIVE_TTL].includes(interval)
+        ? Math.min(row.retry_at,row.checked_at+ttl(candidates.get(id))) : row.retry_at;
     };
     const pending=(backoff?.retry_at>now?[]:ids).filter(id=>refreshAt(id)<=now)
       .sort((a,b)=>Number(onBoard(candidates.get(b)))-Number(onBoard(candidates.get(a)))
+        || Number(nearby(candidates.get(b)))-Number(nearby(candidates.get(a)))
         || (cached.get(a)?.checked_at||0)-(cached.get(b)?.checked_at||0) || a.localeCompare(b))
       .slice(0,LIMIT);
     let cursor=0,stopped=false;
     await Promise.all(Array.from({length:Math.min(2,pending.length)},async()=>{
       while(cursor<pending.length && !stopped && Date.now()<deadline) {
-        const id=pending[cursor++],event=candidates.get(id);let name=null,retryAt=now+FAILURE_TTL;
+        const id=pending[cursor++],event=candidates.get(id);let name=null,fullName=null,retryAt=now+FAILURE_TTL;
         try {
           live();
           const response=await fetcher(API+'/partner/reservations/'+id,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(5000),headers:hostAPIHeaders(state,'/partner/reservations/'+id,user.accessToken)});
@@ -68,9 +72,12 @@ export async function enrichBoardNames(env,snapshots,state,{fetcher=fetch,now=Da
             const detail=keys(await response.json());live();
             const space=detail.space;
             if(String(detail.id)===id && space?.space_name===(env.SPACECLOUD_ACCOUNT_LABEL||'소셜팩토리 건대 (초특가)') &&
-              typeof space.product_name==='string' && space.product_name.startsWith(Number(event.space.slice(1))+'번룸 '))
+              typeof space.product_name==='string' && space.product_name.startsWith(Number(event.space.slice(1))+'번룸 ')) {
               name=reservationBoardName(detail.user_info?.name);
-            if(name)retryAt=now+(onBoard(event)?TTL:FUTURE_TTL);
+              fullName=spacecloudAdminName(detail.user_info?.name);
+              if(fullName)privateNames.push({space:event.space,reservation_id:id,name:fullName});
+            }
+            if(name || fullName)retryAt=now+ttl(event);
             else diagnostic('detail-not-matched',{id_matches:String(detail.id)===id,venue_matches:space?.space_name===(env.SPACECLOUD_ACCOUNT_LABEL||'소셜팩토리 건대 (초특가)'),has_room:typeof space?.product_name==='string',has_name:typeof detail.user_info?.name==='string'});
           }
           else diagnostic('detail-http',{status:response.status});
@@ -89,4 +96,5 @@ export async function enrichBoardNames(env,snapshots,state,{fetcher=fetch,now=Da
     if(pending.length)diagnostic('lookup-complete',{requested:pending.length,available:[...cached.values()].filter(x=>validBoardName(x.board_name)).length});
     await env.STATE_DB.prepare('DELETE FROM cloud_board_names WHERE checked_at<?1').bind(now-32*DAY).run();
   } catch { diagnostic('cache-unavailable'); }
+  return privateNames;
 }

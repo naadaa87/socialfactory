@@ -1,3 +1,4 @@
+import { ensureSpacecloudAdminNames } from './spacecloud-admin-names.js';
 import { isCalendarLinked } from './spacecloud-links.js';
 
 export const SAME_DAY_REVIEW = '같은 이용일의 기존 스페이스클라우드 매출 확인 필요';
@@ -73,19 +74,36 @@ export function calendarPaymentGaps(events, manual, imported, year) {
 
 // Enrich occupancy rows for display only. Sales aggregation continues to read
 // spacecloud_sales once, so multi-room/day calendar rows cannot multiply revenue.
-export async function attachCalendarPayments(env, rows) {
-  const ids = [...new Set(rows.filter(row => row.external).map(row => calendarReservationId(row.source_url)).filter(Boolean))];
+export async function attachCalendarPayments(env, rows, { adminSourceRows } = {}) {
+  const includeAdminNames = Array.isArray(adminSourceRows);
+  const imported = includeAdminNames ? calendarManualSources(rows.filter(row => !row.external), adminSourceRows) : new Map();
+  const sources = rows.map(row => row.external ? row : imported.get(row.code));
+  const ids = [...new Set(sources.map(row => row && calendarReservationId(row.source_url)).filter(Boolean))];
   if (!ids.length) return rows;
   await ensureSpacecloudSales(env);
-  const payments = new Map();
+  if (includeAdminNames) await ensureSpacecloudAdminNames(env);
+  const payments = new Map(), names = new Map();
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
-    const found = (await env.DB.prepare(`SELECT reservation_id,use_date,end_date,paid_at,amount,refund_amount FROM spacecloud_sales WHERE reservation_id IN (${chunk.map((_, n) => '?' + (n + 1)).join(',')})`).bind(...chunk).all()).results || [];
-    found.forEach(payment => payments.set(payment.reservation_id, payment));
+    const inIds = `IN (${chunk.map((_, n) => '?' + (n + 1)).join(',')})`;
+    const selectPayments = `SELECT reservation_id,use_date,end_date,paid_at,amount,refund_amount`;
+    const sql = includeAdminNames
+      ? `${selectPayments},NULL AS admin_name,NULL AS name_space FROM spacecloud_sales WHERE reservation_id ${inIds}
+        UNION ALL SELECT reservation_id,NULL,NULL,NULL,NULL,NULL,name,space FROM spacecloud_admin_names WHERE reservation_id ${inIds}`
+      : `${selectPayments} FROM spacecloud_sales WHERE reservation_id ${inIds}`;
+    const found = (await env.DB.prepare(sql).bind(...chunk).all()).results || [];
+    for (const value of found) {
+      if (value.admin_name) names.set(value.name_space + '|' + value.reservation_id, value.admin_name);
+      else payments.set(value.reservation_id, value);
+    }
   }
-  return rows.map(row => {
-    if (!row.external) return row;
-    const id = calendarReservationId(row.source_url), payment = payments.get(id);
+  return rows.map((row, index) => {
+    const source = sources[index], id = source && calendarReservationId(source.source_url);
+    const name = source && names.get(source.space + '|' + id);
+    // Keep the original name for merge and source identity checks. Only the
+    // authenticated reservations response projects the verified admin name.
+    if (name) row = { ...row, admin_name:name };
+    const payment = row.external && payments.get(id);
     if (!payment) return row;
     if (row.date < payment.use_date || row.date > payment.end_date) return { ...row, payment_conflict: true };
     return { ...row, payment: {

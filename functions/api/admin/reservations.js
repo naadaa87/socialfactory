@@ -137,7 +137,10 @@ export async function onRequestGet({ request, env, waitUntil }) {
     ]);
     const rows = mergeCalendarRows(results || [], external ? filterExternal(external.results, u.searchParams) : [],
       { info: external?.info, sourceRows: external?.results || [] });
-    return json({ ok: true, today: kstToday(), results: await attachSourceSync(env,await adminReservationSyncStatus(env,await attachCalendarPayments(env, rows)),external?.results||[]), spacecloud: external && external.info });
+    const sourceRows = external?.results || [];
+    const payments = await attachCalendarPayments(env,rows,{adminSourceRows:sourceRows});
+    const linked = await attachSourceSync(env,await adminReservationSyncStatus(env,payments),sourceRows);
+    return json({ ok: true, today: kstToday(), results: linked, spacecloud: external && external.info });
   } catch (e) { console.error("res-get", e && e.message); return json({ ok: false, error: "db-error" }, 500); }
 }
 

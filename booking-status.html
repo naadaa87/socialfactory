@@ -20,10 +20,10 @@
     .payment-policies { display: flex; flex-wrap: wrap; gap: 0 14px; margin-top: 4px; }
     .payment-policies a { display: inline-flex; align-items: center; min-height: 36px; font-size: 13px; }
     .payment-policies a, .payment-text-action { text-decoration: underline; text-underline-offset: 3px; }
-    .payment-phone { display: grid; gap: 6px; margin-top: 12px; font-size: 14px; }
-    .payment-phone[hidden] { display: none; }
-    .payment-phone small { color: var(--muted); }
-    .payment-phone input { min-height: 46px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+    .payment-input { display: grid; gap: 6px; margin-top: 12px; font-size: 14px; }
+    .payment-input[hidden] { display: none; }
+    .payment-input small { color: var(--muted); }
+    .payment-input input { min-height: 46px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
     .payment-agreement { display: flex; align-items: flex-start; gap: 10px; margin: 8px 0 16px; font-size: 14px; line-height: 1.65; }
     .payment-agreement input { flex: none; width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--blue); }
     .payment-submit { width: 100%; min-height: 52px; border-radius: 12px; box-shadow: none; }
@@ -53,10 +53,14 @@
       <a href="/terms" target="_blank" rel="noopener">이용약관</a>
       <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a>
     </div>
-    <label class="payment-phone" id="payment-phone-field" hidden>
+    <label class="payment-input" id="payment-booker-field" hidden>
+      예약자 이름
+      <input type="text" id="payment-booker" autocomplete="name" maxlength="40" disabled>
+    </label>
+    <label class="payment-input" id="payment-phone-field" hidden>
       결제자 휴대폰 번호
       <input type="tel" id="payment-phone" autocomplete="tel-national" maxlength="20" placeholder="010-0000-0000" disabled>
-      <small>페이앱에서 결제 요청을 만드는 데 사용합니다.</small>
+      <small>결제 요청과 예약 확정 알림톡 수신에 사용합니다.</small>
     </label>
     <label class="payment-agreement"><input type="checkbox" id="payment-agree" required><span>예약·청구 내용과 이용·취소 조건, 페이앱 결제를 위한 정보 처리 안내를 확인했습니다.</span></label>
     <button type="submit" class="btn btn-primary payment-submit" id="payment-open">페이앱으로 결제하기</button>
@@ -71,7 +75,7 @@
   <button type="button" class="payment-text-action payment-cancel" id="booking-cancel" hidden>미결제 예약 취소</button>
   <section class="mt-booking" data-meet-booking hidden aria-live="polite"></section>
 </main>
-<script src="/js/booking-status.js?v=booking-options-20261202"></script>
+<script src="/js/booking-status.js?v=bundle-booker-20261202b"></script>
 <script src="/js/meet.js?v=mk-20261121" defer></script>
 <script defer src="https://choisijun.com/k1.js" integrity="sha384-E7Xl7wiU1vNu5AUY41kJB1uV52L+UEvqwYRzRj4zdaBGAeyRfCll926ETRo39Jm6" crossorigin="anonymous"></script>
 </body></html>

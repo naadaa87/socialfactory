@@ -1,8 +1,9 @@
-import { validBoardName } from './reservation-board-name.js';
+import { spacecloudAdminName, validBoardName } from './reservation-board-name.js';
 import { readFeedConfig, calendarRows } from './spacecloud.js';
 import { calendarEventIdentity } from './spacecloud-identity.js';
 import { sha256Hex } from './auth.js';
 import { ensureCalendarHistory } from './spacecloud-history.js';
+import { ensureSpacecloudAdminNames } from './spacecloud-admin-names.js';
 const INTERVAL=10000, FIRST='2026-10', KST=9*3600000;
 const day=ms=>new Date(ms+KST).toISOString().slice(0,10);
 const nextMonth=m=>new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7),1)).toISOString().slice(0,7);
@@ -89,6 +90,22 @@ export async function finishHostCalendar(env,body){
  const previous=(await env.DB.prepare('SELECT * FROM spacecloud_host_calendars').all()).results||[];
  for(const p of previous)for(const e of JSON.parse(p.events_json))candidates.push({space:p.space,hash:p.config_hash,event:interval(e)});
  const writes=[],removed=new Map();
+ // The signed collector supplies full names separately from the shared
+ // calendar. An ID must be present in this verified room's paid reservations.
+ if(Array.isArray(body.admin_names) && body.admin_names.length<=6) {
+  const names=new Map(), paidKeys=new Set([...snapshots.values()].flatMap(scope=>scope.events.filter(e=>e.reservation_id)
+    .map(e=>scope.space+'|'+e.reservation_id)));
+  for(const item of body.admin_names) {
+   const name=spacecloudAdminName(item?.name),id=item?.reservation_id,space=item?.space,key=space+'|'+id;
+   if(typeof id==='string' && paidKeys.has(key) && name && !names.has(key))names.set(key,{space,id,name});
+  }
+  if(names.size) {
+   await ensureSpacecloudAdminNames(env);
+   for(const {space,id,name} of names.values())writes.push(env.DB.prepare(`INSERT INTO spacecloud_admin_names(space,reservation_id,name,checked_at)
+    VALUES(?1,?2,?3,?4) ON CONFLICT(space,reservation_id) DO UPDATE SET name=excluded.name,checked_at=excluded.checked_at
+    WHERE excluded.checked_at>=checked_at`).bind(space,id,name,now));
+  }
+ }
  const positioned=new Set([...snapshots.values()].flatMap(s=>s.events.map(e=>e.reservation_id).filter(Boolean)));
  const protectedPaid=new Set([...snapshots.values()].flatMap(s=>(s.paid_ids||[]).filter(id=>!positioned.has(id))));
  for(const c of candidates){

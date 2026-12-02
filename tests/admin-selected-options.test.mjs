@@ -23,7 +23,7 @@ function harness() {
     history:{replaceState(){}},setTimeout(){},clearTimeout(){},setInterval(){},navigator:{},console,AbortController,URL,
     fetch:async()=>{throw Error('No network expected');},Option:function(text,value){this.text=text;this.value=value;}});
   let source=read('js/admin.js').replace(/  api\("\/api\/admin\/session"\)\.then\(showApp\)\.catch\([^\n]+\);/,'');
-  source=source.replace(/\}\)\(\);\s*$/,'window.hooks={resRow,renderDetail,BD,drawDay,drawMonth,fitDayOptions,LS,drawList};})();');
+  source=source.replace(/\}\)\(\);\s*$/,'window.hooks={resRow,renderDetail,BD,drawDay,drawMonth,fitDayBlocks,LS,drawList};})();');
   vm.runInContext(source,context);
   return {nodes,node,window,context,A:window.SF_ADMIN,hooks:window.hooks};
 }
@@ -91,11 +91,11 @@ test('short timeline blocks reserve for every option and fit the tallest natural
   const track={style:{},getBoundingClientRect:()=>({width:910})},blocks=[{style:{},naturalHeight:236},{style:{},naturalHeight:100}];
   for(const block of blocks)Object.defineProperty(block,'scrollHeight',{get(){assert.equal(block.style.height,'auto');assert.equal(block.style.bottom,'auto');return block.naturalHeight;}});
   const selectedRow={querySelector:()=>track},normalRow={style:{}};
-  h.context.document.querySelectorAll=selector=>selector==='#bd-day .tl-row.has-options'?[selectedRow]:[normalRow];
+  h.context.document.querySelectorAll=selector=>selector==='#bd-day .tl-row'?[selectedRow]:[normalRow];
   track.querySelectorAll=()=>blocks;
-  h.hooks.fitDayOptions();assert.equal(track.style.height,'250px');
+  h.hooks.fitDayBlocks();assert.equal(track.style.height,'250px');
   assert(blocks.every(block=>block.style.height==='' && block.style.bottom===''));
-  blocks[0].naturalHeight=282;h.hooks.fitDayOptions();assert.equal(track.style.height,'296px');
+  blocks[0].naturalHeight=282;h.hooks.fitDayBlocks();assert.equal(track.style.height,'296px');
   assert.equal(normalRow.style.height,undefined);
 });
 

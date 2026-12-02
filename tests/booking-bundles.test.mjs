@@ -77,7 +77,7 @@ function fixture(t) {
     return {code, token, url};
   };
   const get = async account => read({env,request:new Request(origin+checkoutPath+'?code='+account.code+'&t='+account.token)});
-  const pay = async (account, phone='01012345678', consent=true) => checkout({env,request:post(checkoutPath,{code:account.code,t:account.token,phone,consent})});
+  const pay = async (account, phone='01012345678', consent=true, name='예약 담당자') => checkout({env,request:post(checkoutPath,{code:account.code,t:account.token,phone,consent,name})});
   return { db, env, adminCall, issue, get, pay, provider, setUnavailable:value=>{unavailableDate=value;},
     setCalendarFailure:value=>{failedCalendar=value;}, calendarRequests:()=>calendarRequests };
 }
@@ -95,10 +95,12 @@ test('the nine-date invoice totals 315,000 won and provides one protected PayApp
   assert.equal((await f.get({...invoice,token:'incorrect'})).status,404);
   const status=await (await f.get(invoice)).json();
   assert.equal(status.needs_phone,true);
+  assert.equal(status.needs_booker_name,true);
   assert.equal(status.amount,315000);
   assert.equal(status.bundle.people,4);
   assert.deepEqual(status.bundle.sessions.map(row=>row.date),dates);
   assert.equal((await f.pay(invoice,'',true)).status,400);
+  assert.equal((await f.pay(invoice,'01012345678',true,'   ')).status,400);
   assert.equal((await f.pay(invoice,'01012345678',false)).status,400);
   assert.equal(f.provider.length,0);
   assert.equal((await f.pay(invoice)).status,200);
@@ -107,7 +109,11 @@ test('the nine-date invoice totals 315,000 won and provides one protected PayApp
   assert.equal(f.provider[0].price,'315000');
   assert.equal(f.provider[0].recvphone,'01012345678');
   assert.equal(f.provider[0].smsuse,'n');
-  assert.equal((await (await f.get(invoice)).json()).needs_phone,false);
+  const pending=await (await f.get(invoice)).json();
+  assert.equal(pending.needs_phone,false);
+  assert.equal(pending.needs_booker_name,false);
+  assert(!JSON.stringify(pending).includes('예약 담당자'));
+  assert(!JSON.stringify(pending).includes('01012345678'));
   const fields={userid:'test-seller',linkkey:'test-linkkey',linkval:'test-linkval',var1:invoice.code,var2:f.provider[0].var2,
     mul_no:'3150000',price:'315000',pay_state:'4',pay_date:'20261202110000',responsedate:'20261202110000'};
   fields.hash=await sha256Hex(fields.userid+fields.responsedate+f.env.PAYAPP_REQUESTKEY);
@@ -131,6 +137,21 @@ test('the nine-date invoice totals 315,000 won and provides one protected PayApp
   const providerReport=await payappOnlySummary(f.env,'2026','2026-12-02');
   assert.equal(providerReport.total,315000);
   assert.equal(providerReport.n,1);
+});
+
+test('previously opened unpaid invoices collect the missing name without changing the PayApp request or pinned phone',async t=>{
+  const f=fixture(t),invoice=await f.issue();
+  assert.equal((await f.pay(invoice)).status,200);
+  f.db.prepare('UPDATE booking_bundles SET booker_name=NULL WHERE code=?').run(invoice.code);
+  const before=await (await f.get(invoice)).json();
+  assert.equal(before.needs_phone,false);
+  assert.equal(before.needs_booker_name,true);
+  assert.equal((await f.pay(invoice,'',true,'')).status,400);
+  assert.equal((await f.pay(invoice,'',true,'예약 대표')).status,200);
+  const saved=f.db.prepare('SELECT booker_name,payer_phone FROM booking_bundles WHERE code=?').get(invoice.code);
+  assert.equal(saved.booker_name,'예약 대표');
+  assert.equal(saved.payer_phone,'01012345678');
+  assert.equal(f.provider.length,1);
 });
 
 test('calendar conflicts are displayed per date and new conflicts or unavailable data block checkout before any PayApp call',async t=>{
@@ -208,6 +229,7 @@ test('paid multi-date invoices register all sessions but confirm the customer on
   await f.pay(invoice);assert.equal(await(await notifyBundle(f,invoice)).text(),'SUCCESS');
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions WHERE bundle_code=?').get(invoice.code).n,9);
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=?').get(invoice.code).n,9);
+  assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=? AND customer_name='예약 담당자' AND phone='01012345678'").get(invoice.code).n,9);
   assert.equal(f.db.prepare('SELECT SUM(amount) AS amount FROM reservations WHERE inquiry_ref=?').get(invoice.code).amount,315000);
   const codes=f.db.prepare('SELECT reservation_code FROM booking_bundle_sessions WHERE bundle_code=? ORDER BY date').all();
   assert(codes.every(row=>row.reservation_code.length===20));assert.equal(sends.length,0);
@@ -241,7 +263,7 @@ test('an administrator can correct the name on every reservation linked to one c
   assert.equal(response.status,200);
   assert.equal((await response.json()).count,9);
   assert(sessions().every(row=>row.customer_name==='새 예약자'));
-  assert.equal(f.db.prepare('SELECT name FROM booking_bundles WHERE code=?').get(invoice.code).name,'새 예약자');
+  assert.equal(f.db.prepare('SELECT booker_name FROM booking_bundles WHERE code=?').get(invoice.code).booker_name,'새 예약자');
   assert.equal(f.db.prepare("SELECT customer_name FROM reservations WHERE code='R-OTHER'").get().customer_name,'다른 예약자');
   assert.deepEqual(unchanged(sessions()),before);
   assert.deepEqual(payment(),paidBefore);
@@ -250,7 +272,7 @@ test('an administrator can correct the name on every reservation linked to one c
   f.db.prepare("UPDATE reservations SET status='cancelled' WHERE code=?").run(before[0].code);
   assert.equal((await f.adminCall({...body,name:'변경 금지'})).status,409);
   assert(sessions().every(row=>row.customer_name==='새 예약자'));
-  assert.equal(f.db.prepare('SELECT name FROM booking_bundles WHERE code=?').get(invoice.code).name,'새 예약자');
+  assert.equal(f.db.prepare('SELECT booker_name FROM booking_bundles WHERE code=?').get(invoice.code).booker_name,'새 예약자');
 });
 
 test('a legacy paid invoice accepts only its PG-verified missing phone and never replaces a pinned payer',async t=>{
