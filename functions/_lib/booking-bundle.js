@@ -83,8 +83,8 @@ export async function checkBookingBundle(env, bundle) {
 }
 
 export async function getBookingBundle(env, code) {
-  const row = await env.DB.prepare('SELECT details,access_token,voided,booker_name,confirmation_state,confirmed_at FROM booking_bundles WHERE code=?1').bind(code).first();
-  return row ? { bundle:JSON.parse(row.details), token:row.access_token, voided:!!row.voided, has_booker_name:!!row.booker_name, confirmation_state:row.confirmation_state, confirmed_at:row.confirmed_at } : null;
+  const row = await env.DB.prepare('SELECT details,access_token,voided,booker_name,payer_phone,confirmation_state,confirmed_at FROM booking_bundles WHERE code=?1').bind(code).first();
+  return row ? { bundle:JSON.parse(row.details), token:row.access_token, voided:!!row.voided, has_booker_name:!!row.booker_name, has_payer_phone:!!row.payer_phone, confirmation_state:row.confirmation_state, confirmed_at:row.confirmed_at } : null;
 }
 
 export async function listBookingBundles(env,{code=null}={}) {
@@ -114,47 +114,72 @@ export async function listBookingBundles(env,{code=null}={}) {
   });
 }
 
+const rentalInquiryScope = "purpose IN ('rental','regular','business') AND consent=1";
+
+function normalizeBookerName(input) {
+  const name=clean(input,41).normalize('NFC');
+  return name && name.length<=40 && !/[\u0000-\u001F\u007F]/.test(name) ? name : null;
+}
+
+function normalizePayerPhone(input) {
+  const phone=phoneDigits(input);
+  return /^01[016789]\d{7,8}$/.test(phone) ? phone : null;
+}
+
+export async function listBookingBundleInquiries(env) {
+  const {results}=await env.DB.prepare(`SELECT id,receipt,name,phone,when_text,created_at FROM inquiries
+    WHERE ${rentalInquiryScope} ORDER BY id DESC LIMIT 300`).all();
+  return results.flatMap(row=>{
+    const name=normalizeBookerName(row.name), phone=normalizePayerPhone(row.phone);
+    return name || phone ? [{id:row.id,receipt:row.receipt,name,phone_last4:phone?.slice(-4) || null,
+      when_text:row.when_text,created_at:row.created_at}] : [];
+  });
+}
+
+async function bookingBundleInquiry(env,id) {
+  if(id==null)return null;
+  const row=Number.isSafeInteger(id) && id>0
+    ? await env.DB.prepare(`SELECT id,name,phone FROM inquiries WHERE id=?1 AND ${rentalInquiryScope}`).bind(id).first()
+    : null;
+  const name=normalizeBookerName(row?.name), phone=normalizePayerPhone(row?.phone);
+  if(!row || (!name && !phone))throw paymentError('INVALID_BUNDLE_INQUIRY','연결할 대관 문의를 다시 확인해 주세요.',400);
+  return {id:row.id,name,phone};
+}
+
 export async function issueBookingBundle(env, bundle, body) {
   if (!bookingBundleOpen(bundle)) throw paymentError('BUNDLE_EXPIRED','첫 이용시간이 지났습니다. 일정을 다시 선택해 주세요.');
   if (body.total !== bundle.total) throw paymentError('QUOTE_CHANGED','청구금액이 달라졌습니다. 예약 가능 여부와 금액을 다시 확인해 주세요.');
   if (!payappConfig(env).ready) throw paymentError('PAYAPP_NOT_CONFIGURED','페이앱 연결 설정을 먼저 완료해 주세요.',503);
   const name = clean(body.name,80), details = JSON.stringify(bundle);
-  const hash = await sha256Hex(JSON.stringify([details,name]));
+  const inquiry = await bookingBundleInquiry(env,body.inquiry_id);
+  const hash = await sha256Hex(JSON.stringify(inquiry ? [details,name,inquiry.id] : [details,name]));
   const candidate = 'G' + randomToken(12);
-  await env.DB.prepare(`INSERT OR IGNORE INTO booking_bundles(code,draft_hash,name,room,total,details,access_token)
-    VALUES (?1,?2,?3,?4,?5,?6,?7)`).bind(candidate,hash,name,bundle.room,bundle.total,details,randomToken(32)).run();
+  await env.DB.prepare(`INSERT OR IGNORE INTO booking_bundles(code,draft_hash,name,room,total,details,access_token,inquiry_id,
+    booker_name,payer_phone,payer_source,payer_verified_at)
+    VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,CASE WHEN ?10 IS NOT NULL THEN 'inquiry' END,
+      CASE WHEN ?10 IS NOT NULL THEN datetime('now','+9 hours') END)`).bind(candidate,hash,name,bundle.room,bundle.total,details,
+    randomToken(32),inquiry?.id ?? null,inquiry?.name ?? null,inquiry?.phone ?? null).run();
   const draft = await env.DB.prepare('SELECT code,access_token AS token FROM booking_bundles WHERE draft_hash=?1 AND voided=0').bind(hash).first();
   if (!draft) throw paymentError('BUNDLE_CHANGED','청구 상태를 다시 확인해 주세요.');
   return { code:draft.code, url:checkoutUrl(env,draft) };
 }
 
-function requiredBookerName(input) {
-  const name=clean(input,41).normalize('NFC');
-  if(!name || name.length>40 || /[\u0000-\u001F\u007F]/.test(name))
-    throw paymentError('INVALID_BOOKER_NAME','예약자 이름을 40자 이내로 입력해 주세요.',400);
-  return name;
+export async function captureBookingBundleContact(env,code,{phone,name}) {
+  const saved=await env.DB.prepare('SELECT booker_name,payer_phone FROM booking_bundles WHERE code=?1 AND voided=0').bind(code).first();
+  if(!saved)throw paymentError('BUNDLE_CHANGED','청구 상태를 다시 확인해 주세요.');
+  const bookerName=saved.booker_name || normalizeBookerName(name);
+  if(!bookerName)throw paymentError('INVALID_BOOKER_NAME','예약자 이름을 40자 이내로 입력해 주세요.',400);
+  return pinBookingBundlePayer(env,code,saved.payer_phone || phone,'checkout',bookerName);
 }
 
-export async function startBookingBundlePayment(env, code, bundle, {phone,name}) {
-  const bookerName=requiredBookerName(name);
-  const savedPhone=await pinBookingBundlePayer(env,code,phone,'checkout',bookerName);
-  return createPayment(env,{code,kind:'room_bundle',label:bundle.label,amount:bundle.total,phone:savedPhone});
-}
-
-// A PayApp request made before name collection was added can still be paid
-// using its existing payer and transaction, after the customer supplies a name.
-export async function namePendingBookingBundle(env,code,input) {
-  const name=requiredBookerName(input);
-  const saved=await env.DB.prepare(`UPDATE booking_bundles SET booker_name=COALESCE(booker_name,?2)
-    WHERE code=?1 AND voided=0 AND (booker_name IS NULL OR booker_name=?2)
-      AND EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=?1 AND p.kind='room_bundle' AND p.status IN ('requested','pending'))`)
-    .bind(code,name).run();
-  if(!Number(saved.meta?.changes))throw paymentError('BUNDLE_CHANGED','예약자 정보나 결제 상태가 변경되었습니다. 다시 확인해 주세요.');
+export async function startBookingBundlePayment(env,code,bundle,contact) {
+  const phone=await captureBookingBundleContact(env,code,contact);
+  return createPayment(env,{code,kind:'room_bundle',label:bundle.label,amount:bundle.total,phone});
 }
 
 export async function pinBookingBundlePayer(env,code,input,source='checkout',bookerName=null) {
-  const phone=phoneDigits(input);
-  if(!/^01[016789]\d{7,8}$/.test(phone))throw paymentError('INVALID_PAYER','결제자 휴대폰 번호를 확인해 주세요.',400);
+  const phone=normalizePayerPhone(input);
+  if(!phone)throw paymentError('INVALID_PAYER','결제자 휴대폰 번호를 확인해 주세요.',400);
   await env.DB.prepare(`UPDATE booking_bundles SET payer_phone=?2,payer_source=COALESCE(payer_source,?3),
     payer_verified_at=COALESCE(payer_verified_at,datetime('now','+9 hours')),booker_name=COALESCE(booker_name,?4)
     WHERE code=?1 AND voided=0 AND (payer_phone IS NULL OR payer_phone=?2)

@@ -1,4 +1,4 @@
-import { bookingBundleOpen, checkBookingBundle, getBookingBundle, listBookingBundles, namePendingBookingBundle, startBookingBundlePayment } from '../../_lib/booking-bundle.js';
+import { bookingBundleOpen, captureBookingBundleContact, checkBookingBundle, getBookingBundle, listBookingBundles, startBookingBundlePayment } from '../../_lib/booking-bundle.js';
 import { json,clean,safeEqual,sameOrigin } from '../../_lib/auth.js';
 import { ensurePayappSchema,payappConfig,validPayappUrl } from '../../_lib/booking-payapp.js';
 import { payappPaymentConfig } from '../../_lib/payapp.js';
@@ -19,7 +19,7 @@ export async function paymentContext(env,code,token) {
     if (!token) return null;
     const draft=await getBookingBundle(env,code);
     if (!draft || (!safeEqual(token,draft.token) && !(row && safeEqual(token,row.token)))) return null;
-    return {row,block:null,booking:null,bundle:draft.bundle,voided:draft.voided,hasBookerName:draft.has_booker_name};
+    return {row,block:null,booking:null,bundle:draft.bundle,voided:draft.voided,hasBookerName:draft.has_booker_name,hasPayerPhone:draft.has_payer_phone};
   }
   const block=await getSync(env,code);
   if(!token)return null;
@@ -39,10 +39,10 @@ export async function onRequestGet({request,env}) {
   const url=new URL(request.url),code=clean(url.searchParams.get('code'),64),token=clean(url.searchParams.get('t'),128);
   const context=await paymentContext(env,code,token);
   if(!context)return json({ok:false,message:'결제 확인 링크를 확인해 주세요.'},404);
-  const {row,block,booking,bundle,voided,hasBookerName}=context;
+  const {row,block,booking,bundle,voided,hasBookerName,hasPayerPhone}=context;
   if(row?.replaced_for)return json({ok:true,code,kind:'room',label:row.label,amount:row.amount,status:'replaced',can_start_payment:false,can_pay:false,can_cancel:false});
-  const needsPhone=!!(bundle && !row && !voided && bookingBundleOpen(bundle) && payappConfig(env).ready);
-  const eligible=needsPhone || !!(row && payappPaymentConfig(env,row).configured && ['requested','pending'].includes(row.status) && validPayappUrl(row.pay_url)
+  const bundleDraftReady=!!(bundle && !row && !voided && bookingBundleOpen(bundle) && payappConfig(env).ready);
+  const eligible=bundleDraftReady || !!(row && payappPaymentConfig(env,row).configured && ['requested','pending'].includes(row.status) && validPayappUrl(row.pay_url)
     && (!bundle || (!voided && bookingBundleOpen(bundle))) && (row.kind!=='room' || bookingPaymentOpen(env,booking,!!block)) && (!block || (block.state==='blocked' && !block.cancel_requested)));
   let fresh=!block;
   if(block && eligible) {try{await requireVerifiedBlock(env,booking);fresh=true;}catch{}}
@@ -64,7 +64,7 @@ export async function onRequestGet({request,env}) {
     amount:row?.amount ?? bundle?.total ?? booking.amount,refund_amount:row?.refund_amount || 0,status,paid_at:row?.paid_at || null,
     booking:booking ? {room:booking.room,date:booking.date,start_min:booking.start_min,end_min:booking.end_min,people:booking.people,status:booking.status,payment_status:booking.payment_status,selected_options:booking.selected_options} : null,
     ...(booking?{selected_options:booking.selected_options}:{}),
-    ...(bundle ? { bundle, needs_phone:needsPhone, needs_booker_name:eligible && (!row || !hasBookerName),...confirmation } : {}), sync:publicSync(block),can_start_payment:eligible,can_pay:eligible && fresh,can_cancel:canCancel});
+    ...(bundle ? { bundle, needs_phone:eligible && !hasPayerPhone, needs_booker_name:eligible && !hasBookerName,...confirmation } : {}), sync:publicSync(block),can_start_payment:eligible,can_pay:eligible && fresh,can_cancel:canCancel});
 }
 
 export async function onRequestPost({request,env,waitUntil}) {
@@ -75,7 +75,7 @@ export async function onRequestPost({request,env,waitUntil}) {
   const context=await paymentContext(env,clean(body.code,64),clean(body.t,128));
   if(!context)return json({ok:false,message:'결제 확인 링크를 확인해 주세요.'},404);
   let {row}=context;
-  const {block,booking,bundle,voided,hasBookerName}=context;
+  const {block,booking,bundle,voided,hasBookerName,hasPayerPhone}=context;
   if(voided || (row && (row.replaced_for || !['requested','pending'].includes(row.status) || !validPayappUrl(row.pay_url))) || (!row && !bundle))
     return json({ok:false,message:'현재 결제를 진행할 수 없습니다. 담당자에게 확인해 주세요.'},409);
   if(row ? !payappPaymentConfig(env,row).configured : !payappConfig(env).ready)
@@ -94,8 +94,8 @@ export async function onRequestPost({request,env,waitUntil}) {
       if(!row) {
         await startBookingBundlePayment(env,code,bundle,{phone:body.phone,name:body.name});
         row=await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE code=?1').bind(code).first();
-      } else if(!hasBookerName) {
-        await namePendingBookingBundle(env,code,body.name);
+      } else if(!hasBookerName || !hasPayerPhone) {
+        await captureBookingBundleContact(env,code,{phone:body.phone,name:body.name});
       }
     } catch(error) {
       return json({ok:false,message:error.code ? error.message : '페이앱에 연결하지 못했습니다. 잠시 후 다시 확인해 주세요.'},error.status || 503);
@@ -132,7 +132,7 @@ export async function onRequestPost({request,env,waitUntil}) {
   }
   const accepted=await env.DB.prepare(`UPDATE booking_payapp_requests SET accepted_at=datetime('now','+9 hours'),consent_version='2026-11-06'
     WHERE code=?1 AND status IN ('requested','pending')
-    AND (kind<>'room_bundle' OR EXISTS (SELECT 1 FROM booking_bundles g WHERE g.code=?1 AND g.voided=0 AND g.booker_name IS NOT NULL))
+    AND (kind<>'room_bundle' OR EXISTS (SELECT 1 FROM booking_bundles g WHERE g.code=?1 AND g.voided=0 AND g.booker_name IS NOT NULL AND g.payer_phone IS NOT NULL))
     AND (kind<>'room' OR EXISTS (SELECT 1 FROM booking_requests b WHERE b.code=?1
       AND b.status='awaiting_payment' AND b.payment_status='pending'))`).bind(row.code).run();
   if(!Number(accepted.meta?.changes))return json({ok:false,message:'결제 상태가 변경되었습니다. 다시 확인해 주세요.'},409);

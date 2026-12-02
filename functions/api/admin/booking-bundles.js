@@ -2,7 +2,7 @@ import { prepareBookings } from '../../_lib/booking.js';
 import { adminGate } from '../../_lib/admin.js';
 import { clean, json, sameOrigin } from '../../_lib/auth.js';
 import { reconcileBookingBundle,renameBookingBundle,verifyBookingBundlePayer } from '../../_lib/booking-bundle-notify.js';
-import { cancelBookingBundle, checkBookingBundle, issueBookingBundle, listBookingBundles, quoteBookingBundle } from '../../_lib/booking-bundle.js';
+import { cancelBookingBundle, checkBookingBundle, issueBookingBundle, listBookingBundleInquiries, listBookingBundles, quoteBookingBundle } from '../../_lib/booking-bundle.js';
 
 function failure(error) {
   console.error('booking-bundles', error.code || 'internal');
@@ -14,7 +14,8 @@ export async function onRequestGet({request,env}) {
   if (deny) return deny;
   try {
     await prepareBookings(env);
-    return json({ ok:true, results:await listBookingBundles(env) });
+    const [results,inquiries]=await Promise.all([listBookingBundles(env),listBookingBundleInquiries(env)]);
+    return json({ ok:true, results, inquiries });
   } catch (error) { return failure(error); }
 }
 

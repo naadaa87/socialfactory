@@ -144,8 +144,8 @@
       }
       var u=new URL(j.url);
       if(u.protocol!=='https:' || !(u.hostname==='payapp.kr' || u.hostname.endsWith('.payapp.kr')) || u.username || u.password)throw new Error();
-      if(booker)booker.value='';
-      if(phone)phone.value='';
+      contactField(booker,bookerField,false);
+      contactField(phone,phoneField,false);
       pay.textContent='페이앱으로 이동 중…';
       feedback.textContent='화면이 이동하지 않으면 아래 링크를 눌러 주세요.';
       fallback.href=u.href;

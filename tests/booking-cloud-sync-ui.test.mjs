@@ -9,7 +9,7 @@ const pending={ok:true,code:'BTEST',kind:'room',label:'소셜팩토리 3번룸',
 function harness(fetcher,{blockedNavigation=false}={}){
   const nodes=new Map(),timers=new Map(),navigations=[];let serial=0;
   function node(id){
-    if(!nodes.has(id))nodes.set(id,{textContent:id==='payment-open'?'페이앱으로 결제하기':'',hidden:id==='payment-fallback',disabled:false,checked:false,children:[],events:{},addEventListener(type,fn){this.events[type]=fn;},append(...els){this.children.push(...els);},replaceChildren(...els){this.children=[...els];},removeAttribute(name){delete this[name];},reportValidity(){return node('payment-agree').checked;}});
+    if(!nodes.has(id))nodes.set(id,{textContent:id==='payment-open'?'페이앱으로 결제하기':'',hidden:id==='payment-fallback',disabled:false,checked:false,value:'',children:[],events:{},addEventListener(type,fn){this.events[type]=fn;},append(...els){this.children.push(...els);},replaceChildren(...els){this.children=[...els];},removeAttribute(name){delete this[name];},reportValidity(){return node('payment-agree').checked && ['payment-booker','payment-phone'].every(id=>{const field=node(id);return field.disabled || !field.required || Boolean(field.value);});}});
     return nodes.get(id);
   }
   const context={document:{getElementById:node,createElement:()=>node(Symbol())},window:{confirm:()=>true},location:{search:'?code=BTEST&t=private-token',assign(value){if(blockedNavigation)throw new Error('Navigation blocked');navigations.push(value);}},URLSearchParams,URL,AbortController,fetch:fetcher,setTimeout:(fn,ms)=>{const id=++serial;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id),console};
@@ -42,6 +42,39 @@ test('an unpaid bundle collects the booking name and phone before going to PayAp
   await h.flush();
   assert.equal(posts[0].name,'예약 대표');assert.equal(posts[0].phone,'010-1234-5678');
   assert.deepEqual(h.navigations,['https://payapp.kr/bundle-checkout']);
+});
+
+test('retry after the PayApp handoff times out reuses contact without asking again',async()=>{
+  const posts=[];
+  const h=harness(async(_url,options)=>{
+    if(options.method==='POST'){
+      posts.push(JSON.parse(options.body));
+      return response({ok:true,url:'https://payapp.kr/bundle-checkout'});
+    }
+    return response({...pending,kind:'room_bundle',booking:null,sync:null,bundle:{room:'r3',people:4,options:[],sessions:[]},
+      needs_booker_name:true,needs_phone:true,can_pay:true,can_cancel:false});
+  },{blockedNavigation:true});
+  await h.flush();
+  const name=h.node('payment-booker'),phone=h.node('payment-phone');
+  h.node('payment-agree').checked=true;
+  name.value='예약 대표';phone.value='010-1234-5678';
+  const submit=()=>h.node('payment-consent').events.submit({preventDefault(){}});
+  submit();
+  await h.flush();
+  const handoff=[...h.timers.values()].find(timer=>timer.ms===15000);
+  assert(handoff);
+  handoff.fn();
+  assert.equal(name.required,false);
+  assert.equal(name.disabled,true);
+  assert.equal(phone.required,false);
+  assert.equal(phone.disabled,true);
+  assert.equal(name.value,'');
+  assert.equal(phone.value,'');
+  submit();
+  await h.flush();
+  assert.equal(posts.length,2);
+  assert.deepEqual(posts[1],{code:'BTEST',t:'private-token',consent:true});
+  assert.equal(h.node('payment-fallback').hidden,false);
 });
 
 test('checkout waits for a fresh verification, then continues only the submitted checkout',async()=>{
