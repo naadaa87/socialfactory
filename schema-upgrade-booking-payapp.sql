@@ -7,6 +7,12 @@ CREATE TABLE IF NOT EXISTS booking_payapp_requests (
     paid_at TEXT, accepted_at TEXT, consent_version TEXT, refund_amount INTEGER NOT NULL DEFAULT 0, failure TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')), updated_at TEXT);
 
+-- 일정별 명세를 하나의 페이앱 청구로 연결합니다.
+CREATE TABLE IF NOT EXISTS booking_bundles (
+    code TEXT PRIMARY KEY, draft_hash TEXT UNIQUE, name TEXT NOT NULL, room TEXT NOT NULL,
+    total INTEGER NOT NULL, details TEXT NOT NULL, access_token TEXT NOT NULL, voided INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')));
+
 CREATE INDEX IF NOT EXISTS idx_booking_payapp_status ON booking_payapp_requests(status, created_at);
 
 CREATE TABLE IF NOT EXISTS booking_payapp_refunds (mul_no TEXT PRIMARY KEY, code TEXT NOT NULL, amount INTEGER NOT NULL,

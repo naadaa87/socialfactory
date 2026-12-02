@@ -735,6 +735,44 @@
         <p class="small muted">최근 알림 40건입니다. 발송사 접수 이후의 실제 도착 여부는 알리고 전송 결과에서 확인할 수 있습니다.</p>
         <div class="table-wrap"><table class="table"><thead><tr><th>시각</th><th>예약</th><th>알림</th><th>수신자</th><th>상태</th></tr></thead><tbody id="booking-recent-notices"></tbody></table></div>
       </div>
+      <div class="card mt"><h2 class="ch"><span>공간대관 결제 링크</span></h2>
+        <form id="bundle-invoice-form" class="form">
+          <div class="frow">
+            <div class="f"><label for="bundle-room">방 번호</label><select class="input" id="bundle-room" name="room" required><option value="">방 선택</option><option value="r1">1번룸</option><option value="r2">2번룸</option><option value="r3">3번룸</option><option value="r4">4번룸</option><option value="r5">5번룸</option></select></div>
+            <div class="f"><label for="bundle-people">이용 인원</label><input class="input" id="bundle-people" name="people" type="number" min="1" step="1" required></div>
+          </div>
+          <div class="frow">
+            <div class="f"><label for="bundle-start">시작 시간</label><select class="input" id="bundle-start" name="start_min" required></select></div>
+            <div class="f"><label for="bundle-end">종료 시간</label><select class="input" id="bundle-end" name="end_min" required></select></div>
+          </div>
+          <fieldset class="f fs">
+            <legend>이용일</legend>
+            <div id="bundle-dates"></div>
+            <div class="acts"><button class="btn btn-light btn-sm" type="button" id="bundle-add-date">날짜 추가</button></div>
+          </fieldset>
+          <fieldset class="f fs">
+            <legend>옵션 (회차당)</legend>
+            <label><input type="checkbox" name="laptop"> 노트북 1대 (+10,000원)</label>
+            <label><input type="checkbox" name="speaker"> 스피커 대여 (무료)</label>
+            <label><input type="checkbox" name="mirror"> 전신거울 대여 (무료)</label>
+            <div class="f"><label for="bundle-cafe">음료·다과 합의 금액 (원)</label><input class="input" id="bundle-cafe" name="cafe_amount" type="number" min="0" max="10000000" step="1" placeholder="선택 없음"></div>
+          </fieldset>
+          <div class="acts"><button class="btn btn-light" type="submit" id="bundle-preview">예약 가능 여부·요금 확인</button></div>
+          <div id="bundle-result" hidden>
+            <div class="table-wrap"><table class="table"><thead><tr><th scope="col">이용일</th><th scope="col">예약 가능 여부</th><th scope="col">금액</th></tr></thead><tbody id="bundle-preview-rows"></tbody></table></div>
+            <p><strong id="bundle-total"></strong> <span class="small muted">부가세 포함</span></p>
+            <div class="f"><label for="bundle-name">예약자명 또는 내부 메모 (선택)</label><input class="input" id="bundle-name" name="name" maxlength="80"></div>
+            <p class="small muted">결제자가 링크에서 휴대폰 번호를 직접 입력합니다. 결제 확인 후 예약 현황에 일정을 등록해 주세요. 고객 문자는 자동 발송하지 않습니다.</p>
+            <div class="acts"><button class="btn btn-primary" type="button" id="bundle-issue" disabled>페이앱 결제 링크 만들기</button></div>
+          </div>
+          <div class="acts" id="bundle-created" hidden>
+            <a class="btn btn-light btn-sm" id="bundle-open-created" target="_blank" rel="noopener noreferrer">결제 링크 열기</a>
+            <button class="btn btn-light btn-sm" type="button" id="bundle-copy-created">링크 복사</button>
+          </div>
+          <p id="bundle-message" class="small" role="status"></p>
+        </form>
+        <div id="bundle-history" class="mt"></div>
+      </div>
       <div class="card mt"><h2 class="ch"><span>독립사무실 상담 후 청구</span></h2>
         <form id="office-invoice-form" class="form">
           <div class="f"><label for="office-inquiry">상담 접수 내역</label><select class="input" id="office-inquiry" name="inquiry_id" required><option value="">불러오는 중</option></select></div>
@@ -910,8 +948,9 @@
 </div>
 <script src="/js/booking-rates.js?v=customer-audit-20261106"></script>
 <script src="/js/site-config.js?v=payapp-gu-20261116"></script>
-<script src="/js/admin.js?v=sync-retry-alerts-20261123"></script>
-<script src="/js/admin-bookings.js?v=booking-laptop-charge-20261130"></script>
+<script src="/js/admin.js?v=booking-bundles-20261202"></script>
+<script src="/js/admin-bookings.js?v=booking-bundles-20261202"></script>
+<script src="/js/admin-booking-bundles.js?v=20261202"></script>
 <script src="/js/admin-booking-cloud.js?v=20261118-continuous-sync"></script>
 <script src="/js/admin-toss-sales.js?v=20261106-sort"></script>
 <script src="/js/admin-payapp-sales.js?v=payapp-gu-20261116"></script>

@@ -1,0 +1,134 @@
+import { addDaysIso, isIsoDate } from './admin.js';
+import { clean, phoneDigits, randomToken, sha256Hex } from './auth.js';
+import { BOOKING_RATES, bookingCalendarRows, bookingIntervalsOverlap, calculateBookingAmount } from './booking.js';
+import { LAPTOP_FEE } from './booking-checkout.js';
+import { cancelBookingPayment, checkoutUrl, createPayment, payappConfig, paymentError } from './booking-payapp.js';
+import { parsePublicAvailability, readPublicAvailabilityMonth } from '../../integrations/spacecloud-worker/public-availability.mjs';
+
+const MAX_DATES = 31;
+const DATE_MESSAGE = '현재 이후부터 1년 이내의 이용일을 중복 없이 최대 31개 선택해 주세요.';
+
+const startTime = (date, minutes) => Date.parse(date + 'T00:00:00+09:00') + minutes * 60000;
+const timeLabel = minutes => String(Math.floor(minutes / 60)).padStart(2, '0') + ':' + String(minutes % 60).padStart(2, '0');
+
+export function quoteBookingBundle(body, now = Date.now()) {
+  const invalid = message => paymentError('INVALID_BUNDLE', message, 400);
+  const { room, dates, start_min, end_min, people, laptop, speaker = false, mirror = false, cafe_amount = 0 } = body || {};
+  if (typeof room !== 'string' || !Object.hasOwn(BOOKING_RATES.rooms, room)) throw invalid('이용할 방을 선택해 주세요.');
+  if (!Array.isArray(dates) || !dates.length || dates.length > MAX_DATES || new Set(dates).size !== dates.length) throw invalid(DATE_MESSAGE);
+  const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10);
+  if (!dates.every(date => isIsoDate(date) && date >= today && date <= addDaysIso(today, 365))) throw invalid(DATE_MESSAGE);
+  if (![start_min, end_min].every(value => Number.isInteger(value) && value % 30 === 0)
+      || start_min < 0 || end_min > 1440 || end_min - start_min < 120) {
+    throw invalid('같은 날 안에서 30분 단위로 최소 2시간을 선택해 주세요.');
+  }
+  if (!Number.isInteger(people) || people < 1 || people > BOOKING_RATES.rooms[room].max) {
+    throw invalid(`이 방은 최대 ${BOOKING_RATES.rooms[room].max}명까지 이용할 수 있습니다.`);
+  }
+  if (![laptop,speaker,mirror].every(value => typeof value === 'boolean')
+      || !Number.isInteger(cafe_amount) || cafe_amount < 0 || cafe_amount > 10000000) throw invalid('옵션과 음료·다과 금액을 확인해 주세요.');
+  const options = [
+    ...(laptop ? [{ label:'노트북 1대', fee:LAPTOP_FEE }] : []),
+    ...(speaker ? [{ label:'스피커 대여', fee:0 }] : []),
+    ...(mirror ? [{ label:'전신거울 대여', fee:0 }] : []),
+    ...(cafe_amount ? [{ label:'음료·다과', fee:cafe_amount }] : [])
+  ];
+  const optionFee = options.reduce((sum,option)=>sum+option.fee,0);
+
+  const sessions = [...dates].sort().map(date => ({
+    date,
+    amount: calculateBookingAmount({ room, date, start_min, end_min }) + optionFee
+  }));
+  if (startTime(sessions[0].date, start_min) <= now) throw invalid(DATE_MESSAGE);
+  const first = sessions[0].date;
+  const roomName = `소셜팩토리 건대 ${room.slice(1)}번룸`;
+  const dateList = sessions.map(({date}) => `${Number(date.slice(5,7))}/${Number(date.slice(8))}`).join('·');
+  const details = `${roomName} ${dateList} ${timeLabel(start_min)}–${timeLabel(end_min)} ${people}명${laptop ? ' · 노트북' : ''}`;
+  const label = details.length <= 80 ? details : `${roomName} · ${first}부터 ${sessions.length}회 대관`;
+  const total = sessions.reduce((sum, row) => sum + row.amount, 0);
+  if (total > 100000000) throw invalid('페이앱 청구 한도인 1억원 이하로 금액을 확인해 주세요.');
+  return { room, start_min, end_min, people, options, label, sessions, total };
+}
+
+export const bookingBundleOpen = (bundle, now = Date.now()) => startTime(bundle.sessions[0].date, bundle.start_min) > now;
+
+export async function checkBookingBundle(env, bundle) {
+  const { room, sessions, start_min, end_min } = bundle;
+  const from = addDaysIso(sessions[0].date, -1), to = sessions.at(-1).date;
+  const months = new Map();
+  for (const { date } of sessions) months.set(date.slice(0, 7), date);
+  const [calendar, live] = await Promise.all([
+    bookingCalendarRows(env, room, from, to, { from, to, cacheOnly:true }),
+    Promise.all([...months].map(async ([month, date]) => {
+      try { return [month, await readPublicAvailabilityMonth({ room, date })]; }
+      catch { return [month, null]; }
+    }))
+  ]);
+
+  const snapshots = new Map(live);
+  return sessions.map(session => {
+    const { date } = session;
+    const interval = { date, start_min, end_min };
+    if (calendar.local.some(row => bookingIntervalsOverlap(interval, row))) return { ...session, availability:'admin_conflict' };
+    if (calendar.remote.some(row => bookingIntervalsOverlap(interval, row))) return { ...session, availability:'spacecloud_conflict' };
+    try {
+      const access = parsePublicAvailability(snapshots.get(date.slice(0, 7)), { room, date });
+      const hours = access.hours.slice(Math.floor(start_min / 60), Math.ceil(end_min / 60));
+      const free = access.day_available && hours.every(Boolean);
+      return { ...session, availability:free ? 'available' : 'spacecloud_conflict' };
+    } catch {
+      return { ...session, availability:'unverified' };
+    }
+  });
+}
+
+export async function getBookingBundle(env, code) {
+  const row = await env.DB.prepare('SELECT details,access_token,voided FROM booking_bundles WHERE code=?1').bind(code).first();
+  return row ? { bundle:JSON.parse(row.details), token:row.access_token, voided:!!row.voided } : null;
+}
+
+export async function listBookingBundles(env) {
+  const { results } = await env.DB.prepare(`SELECT b.code,b.name,b.total,b.created_at,b.details,b.access_token,b.voided,
+    p.status,p.refund_amount FROM booking_bundles b
+    LEFT JOIN booking_payapp_requests p ON p.code=b.code ORDER BY b.created_at DESC,b.code DESC LIMIT 50`).all();
+  return (results || []).map(row => {
+    const bundle = JSON.parse(row.details);
+    const state = row.voided ? 'cancelled' : row.status || 'awaiting_payer';
+    const expired = ['awaiting_payer','requested','pending'].includes(state) && !bookingBundleOpen(bundle);
+    return { code:row.code, name:row.name, total:row.total, created_at:row.created_at,
+      bundle, status:expired ? 'expired' : state, refund_amount:row.refund_amount || 0,
+      url:!expired && ['awaiting_payer','requested','pending','paid'].includes(state)
+        ? checkoutUrl(env,{code:row.code,token:row.access_token}) : null
+    };
+  });
+}
+
+export async function issueBookingBundle(env, bundle, body) {
+  if (!bookingBundleOpen(bundle)) throw paymentError('BUNDLE_EXPIRED','첫 이용시간이 지났습니다. 일정을 다시 선택해 주세요.');
+  if (body.total !== bundle.total) throw paymentError('QUOTE_CHANGED','청구금액이 달라졌습니다. 예약 가능 여부와 금액을 다시 확인해 주세요.');
+  if (!payappConfig(env).ready) throw paymentError('PAYAPP_NOT_CONFIGURED','페이앱 연결 설정을 먼저 완료해 주세요.',503);
+  const name = clean(body.name,80), details = JSON.stringify(bundle);
+  const hash = await sha256Hex(JSON.stringify([details,name]));
+  const candidate = 'G' + randomToken(12);
+  await env.DB.prepare(`INSERT OR IGNORE INTO booking_bundles(code,draft_hash,name,room,total,details,access_token)
+    VALUES (?1,?2,?3,?4,?5,?6,?7)`).bind(candidate,hash,name,bundle.room,bundle.total,details,randomToken(32)).run();
+  const draft = await env.DB.prepare('SELECT code,access_token AS token FROM booking_bundles WHERE draft_hash=?1 AND voided=0').bind(hash).first();
+  if (!draft) throw paymentError('BUNDLE_CHANGED','청구 상태를 다시 확인해 주세요.');
+  return { code:draft.code, url:checkoutUrl(env,draft) };
+}
+
+export function startBookingBundlePayment(env, code, bundle, input) {
+  const phone = phoneDigits(input);
+  if (!/^01\d{8,9}$/.test(phone)) throw paymentError('INVALID_PAYER','결제자 휴대폰 번호를 확인해 주세요.',400);
+  return createPayment(env,{code,kind:'room_bundle',label:bundle.label,amount:bundle.total,phone});
+}
+
+export async function cancelBookingBundle(env, code) {
+  const local = await env.DB.prepare(`UPDATE booking_bundles SET voided=1,draft_hash=NULL WHERE code=?1
+    AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests WHERE code=?1)`).bind(code).run();
+  if (Number(local.meta?.changes)) return;
+  const row = await env.DB.prepare("SELECT code FROM booking_payapp_requests WHERE code=?1 AND kind='room_bundle'").bind(code).first();
+  if (!row) throw paymentError('BUNDLE_NOT_FOUND','청구 내역을 찾지 못했습니다.',404);
+  await cancelBookingPayment(env,{booking:row,memo:'미결제 공간대관 일괄 청구 취소'});
+  await env.DB.prepare('UPDATE booking_bundles SET voided=1,draft_hash=NULL WHERE code=?1').bind(code).run();
+}

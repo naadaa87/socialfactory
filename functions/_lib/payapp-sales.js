@@ -1,6 +1,6 @@
 import {ensurePayapp,payappAccounts,payappConfig} from './payapp.js';
 import {stamp} from './toss-sales.js';
-import {ensureBookingPayappSchema,OFFICE_SALES_FROM} from './booking-payapp.js';
+import {ensureBookingPayappSchema,OFFICE_SALES_FROM,BUNDLE_SALES_FROM} from './booking-payapp.js';
 
 export async function ensurePayappSales(env){
   await ensurePayapp(env);
@@ -84,10 +84,11 @@ export async function payappOnlySummary(env,year,today){
     WHERE b.status IN ('paid','partial_refund','refunded') AND r.pay_status IN ('paid','refunded') AND r.paid_at IS NOT NULL`;
   const source=`(${web} UNION ALL SELECT paid_at,amount-refund_amount AS net,'payapp_direct' AS method FROM ${direct}
     UNION ALL SELECT r.paid_at,MAX(r.amount-r.refund_amount,0) AS net,'booking_room' AS method ${room}
-    UNION ALL SELECT paid_kst AS paid_at,MAX(amount-refund_amount,0) AS net,'office_payapp' AS method ${OFFICE_SALES_FROM})`;
+    UNION ALL SELECT paid_kst AS paid_at,MAX(amount-refund_amount,0) AS net,'office_payapp' AS method ${OFFICE_SALES_FROM}
+    UNION ALL SELECT paid_kst AS paid_at,MAX(amount-refund_amount,0) AS net,'room_bundle' AS method ${BUNDLE_SALES_FROM})`;
   const all=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results||[];
   const methods=[{key:'orders',label:'페이앱 · 홈페이지'},{key:'payapp_direct',label:'페이앱 · 직접 결제'},
-    {key:'booking_room',label:'페이앱 · 공간대관'},{key:'office_payapp',label:'독립사무실 페이앱'}];
+    {key:'booking_room',label:'페이앱 · 공간대관'},{key:'room_bundle',label:'페이앱 · 공간대관 일괄 결제'},{key:'office_payapp',label:'독립사무실 페이앱'}];
   const blank=()=>Object.fromEntries(methods.map(m=>[m.key,0])),months=Array.from({length:12},(_,i)=>({ym:year+'-'+String(i+1).padStart(2,'0'),byMethod:blank(),count:blank(),total:0,n:0,refunds:0,unpaid:0}));
   const grouped=await all(`SELECT substr(paid_at,1,7) ym,method,COUNT(*) n,SUM(net) amount FROM ${source} GROUP BY ym,method`);
   const byMethod=blank(),countBy=blank();let allTotal=0,allN=0;
@@ -99,7 +100,8 @@ export async function payappOnlySummary(env,year,today){
   const refundRows=await all(`SELECT substr(o.paid_at,1,7) ym,SUM(p.refunded_amount) amount FROM orders o JOIN payapp_payments p ON p.oid=o.oid WHERE o.test_mode=0 AND o.paid_at IS NOT NULL AND o.status IN ('paid','used','refund_requested','refunded') GROUP BY ym
     UNION ALL SELECT substr(paid_at,1,7) ym,SUM(refund_amount) amount FROM ${direct} GROUP BY ym
     UNION ALL SELECT substr(r.paid_at,1,7) ym,SUM(r.refund_amount) amount ${room} GROUP BY ym
-    UNION ALL SELECT substr(paid_kst,1,7) ym,SUM(refund_amount) amount ${OFFICE_SALES_FROM} GROUP BY ym`);
+    UNION ALL SELECT substr(paid_kst,1,7) ym,SUM(refund_amount) amount ${OFFICE_SALES_FROM} GROUP BY ym
+    UNION ALL SELECT substr(paid_kst,1,7) ym,SUM(refund_amount) amount ${BUNDLE_SALES_FROM} GROUP BY ym`);
   refundRows.forEach(r=>{const m=months.find(m=>m.ym===r.ym);if(m)m.refunds+=r.amount||0;});
   return {ok:true,today,year,basis:'paid',withOrders:true,provider:'payapp',years:[...new Set([year,today.slice(0,4),...grouped.map(r=>r.ym.slice(0,4))])].sort().reverse(),methods,months,byMethod,countBy,total,n,refunds:months.reduce((n,m)=>n+m.refunds,0),bySpace:{},byChannel,channelTotal:total,unrecordedSpacecloud:0,allTime:{total:allTotal,n:allN},unpaid:{n:0,amount:0},thisMonth:month(thisYm),lastMonth:month(lastYm)};
 }

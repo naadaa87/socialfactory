@@ -30,7 +30,7 @@ export async function onRequestPost({request,env,waitUntil}) {
     let result={ok:true};
     if(row.kind==='room') result=await applyBookingPayment(env,event);
     if(!result || result.ok===false) return reply('RETRY',503);
-    if(result.review || (row.kind==='office' && event.state==='paid' && row.status==='cancelled')) notification.event={...event,state:'review'};
+    if(result.review || (row.kind!=='room' && event.state==='paid' && row.status==='cancelled')) notification.event={...event,state:'review'};
     await recordFeedback(env,notification);
     if(row.kind==='room' && !result.keepHold && ['cancelled','refunded'].includes(event.state))await releaseAfterPayment(env,row.code);
     if(row.kind==='room')await wakeCloudRunner(env,{waitUntil});

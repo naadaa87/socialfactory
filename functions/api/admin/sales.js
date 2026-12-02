@@ -15,7 +15,7 @@ import { loadSpacecloudForDisplay, mergeCalendarRows } from "../../_lib/spaceclo
 import { json, clean } from "../../_lib/auth.js";
 import { adminGate, PAY_METHODS, SPACES, CHANNELS, kstToday } from "../../_lib/admin.js";
 import { ensureTossSales, TOSS_SOURCE, PASS_SALES_SOURCE } from "../../_lib/toss-sales.js";
-import { OFFICE_SALES_FROM } from '../../_lib/booking-payapp.js';
+import { OFFICE_SALES_FROM, BUNDLE_SALES_FROM } from '../../_lib/booking-payapp.js';
 
 async function parkingSalesSummary(env, year, thisYm, lastYm) {
   // A payment can cover several vehicles. Count the sale and its refunds once per payment.
@@ -99,7 +99,7 @@ export async function onRequestGet({ request, env }) {
   const all = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).all()).results || []; } catch (e) { console.error("sales", e && e.message); return []; } };
   const one = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).first()) || {}; } catch (e) { console.error("sales", e && e.message); return {}; } };
 
-  const methods = Object.keys(PAY_METHODS).concat(['toss_terminal','payapp_direct'], withOrders ? ["orders", "kiosk", "office_payapp"] : []);
+  const methods = Object.keys(PAY_METHODS).concat(['toss_terminal','payapp_direct'], withOrders ? ["orders", "kiosk", "office_payapp", "room_bundle"] : []);
   const KIOSK = `FROM ${PASS_SALES_SOURCE} WHERE channel <> 'website' AND status IN ('paid', 'refunded') AND test_mode = 0 AND paid_at IS NOT NULL`;
   const KNET = "MAX(amount - sales_refund, 0)";
   const ONET = 'MAX(amount-refund_amount,0)',OFFICE=OFFICE_SALES_FROM;
@@ -127,8 +127,12 @@ export async function onRequestGet({ request, env }) {
       const m = byYm[r.ym]; if (!m) continue;
       m.byMethod.kiosk += Number(r.s) || 0; m.count.kiosk += Number(r.n) || 0; m.refunds += Number(r.rf) || 0;
     }
-    for(const r of await all(`SELECT substr(paid_kst,1,7) ym,COUNT(*) n,SUM(${ONET}) s,SUM(refund_amount) rf ${OFFICE} AND substr(paid_kst,1,4)=?1 GROUP BY ym`,year)){
-      const m=byYm[r.ym];if(!m)continue;m.byMethod.office_payapp+=Number(r.s)||0;m.count.office_payapp+=Number(r.n)||0;m.refunds+=Number(r.rf)||0;
+    for (const [key, source] of [['office_payapp',OFFICE],['room_bundle',BUNDLE_SALES_FROM]]) {
+      for (const r of await all(`SELECT substr(paid_kst,1,7) ym,COUNT(*) n,SUM(${ONET}) s,SUM(refund_amount) rf ${source}
+        AND substr(paid_kst,1,4)=?1 GROUP BY ym`,year)) {
+        const m=byYm[r.ym]; if(!m)continue;
+        m.byMethod[key]+=Number(r.s)||0; m.count[key]+=Number(r.n)||0; m.refunds+=Number(r.rf)||0;
+      }
     }
   }
   // General terminal sales always remain included, independently of the website/pass checkbox.
@@ -154,6 +158,11 @@ export async function onRequestGet({ request, env }) {
   if (withOrders) {
     bySpace.office.amount += byMethod.office_payapp;
     bySpace.office.n += countBy.office_payapp;
+    for (const r of await all(`SELECT room,COUNT(*) n,SUM(${ONET}) s ${BUNDLE_SALES_FROM} AND substr(paid_kst,1,4)=?1 GROUP BY room`,year)) {
+      if (!bySpace[r.room]) continue;
+      bySpace[r.room].amount += Number(r.s) || 0;
+      bySpace[r.room].n += Number(r.n) || 0;
+    }
   }
   const byChannel = {};
   for (const r of await all(`SELECT COALESCE(NULLIF(channel, ''), 'none') AS k, COUNT(*) AS n, SUM(${NET}) AS s FROM ${SALES_SOURCE} WHERE ${PAID} AND substr(${dcol}, 1, 4) = ?1 GROUP BY k`, year)) {
@@ -164,8 +173,8 @@ export async function onRequestGet({ request, env }) {
   if (withOrders) {
     const web = byChannel.web || { amount: 0, n: 0 };
     byChannel.web = {
-      amount: web.amount + byMethod.orders + byMethod.office_payapp,
-      n: web.n + countBy.orders + countBy.office_payapp,
+      amount: web.amount + byMethod.orders + byMethod.office_payapp + byMethod.room_bundle,
+      n: web.n + countBy.orders + countBy.office_payapp + countBy.room_bundle,
       label: "홈페이지"
     };
   }
@@ -190,7 +199,8 @@ export async function onRequestGet({ request, env }) {
   if (withOrders) requests.push(
     periodTotals("paid_at", netOrderAmount, "FROM orders WHERE status IN ('paid', 'used', 'refund_requested') AND test_mode = 0"),
     periodTotals("paid_at", KNET, KIOSK),
-    periodTotals("paid_kst", ONET, OFFICE)
+    periodTotals("paid_kst", ONET, OFFICE),
+    periodTotals("paid_kst", ONET, BUNDLE_SALES_FROM)
   );
   const totals = { total: 0, n: 0, thisTotal: 0, thisCount: 0, lastTotal: 0, lastCount: 0 };
   for (const row of await Promise.all(requests)) {
@@ -200,13 +210,13 @@ export async function onRequestGet({ request, env }) {
   const ys = (await all(`SELECT DISTINCT substr(date, 1, 4) AS y FROM ${SALES_SOURCE} UNION SELECT DISTINCT substr(paid_at, 1, 4) AS y FROM ${SALES_SOURCE} WHERE paid_at IS NOT NULL UNION SELECT DISTINCT substr(paid_at, 1, 4) AS y FROM orders WHERE paid_at IS NOT NULL AND status IN ('paid', 'used', 'refund_requested') AND test_mode = 0`))
     .concat(await all(`SELECT DISTINCT substr(paid_at, 1, 4) AS y ${KIOSK}`),await all(`SELECT DISTINCT substr(paid_at,1,4) AS y FROM ${TOSS_SOURCE}`));
   ys.push(...await all(`SELECT DISTINCT substr(paid_at,1,4) y FROM ${PAYAPP_DIRECT}`));
-  if(withOrders)ys.push(...await all(`SELECT DISTINCT substr(paid_kst,1,4) y ${OFFICE}`));
+  if(withOrders)ys.push(...await all(`SELECT DISTINCT substr(paid_kst,1,4) y ${OFFICE} UNION SELECT DISTINCT substr(paid_kst,1,4) y ${BUNDLE_SALES_FROM}`));
   const years = Array.from(new Set(ys.map((r) => r.y).filter((y) => /^\d{4}$/.test(y || "")).concat([today.slice(0, 4), year]))).sort().reverse();
 
   const calendar = part === "summary" ? {} : await spacecloudPaymentSummary(env, year);
   return json({
     ok: true, today, year, basis, withOrders, years,
-    methods: methods.map((k) => ({ key: k, label: k==='office_payapp'?'독립사무실 페이앱':k==='payapp_direct'?'페이앱 직접 결제':k === 'toss_terminal' ? '토스 일반 단말기' : k === "orders" ? "홈페이지 온라인 결제" : k === "kiosk" ? "토스프론트 이용권" : PAY_METHODS[k] })),
+    methods: methods.map((k) => ({ key: k, label: k==='room_bundle'?'공간대관 일괄 결제':k==='office_payapp'?'독립사무실 페이앱':k==='payapp_direct'?'페이앱 직접 결제':k === 'toss_terminal' ? '토스 일반 단말기' : k === "orders" ? "홈페이지 온라인 결제" : k === "kiosk" ? "토스프론트 이용권" : PAY_METHODS[k] })),
     months, byMethod, countBy, total, n, refunds, ...parking,
     bySpace, byChannel, channelTotal: total, ...calendar,
     allTime: { total: Number(totals.total) || 0, n: Number(totals.n) || 0 },

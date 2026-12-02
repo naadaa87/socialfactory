@@ -3,11 +3,13 @@ import { clean, randomToken, safeEqual, sha256Hex } from './auth.js';
 import { payappConfig as merchantConfig, payappPaymentConfig, payappFeedbackConfig, ensurePayappMerchantColumns } from './payapp.js';
 
 const API = 'https://api.payapp.kr/oapi/v2';
-export const OFFICE_SALES_FROM = `FROM (SELECT amount,COALESCE(refund_amount,0) AS refund_amount,CASE
+const invoiceSales = kind => `FROM (SELECT p.amount,COALESCE(p.refund_amount,0) AS refund_amount,b.room,CASE
   WHEN length(paid_at)=14 AND paid_at NOT GLOB '*[^0-9]*' THEN datetime(substr(paid_at,1,4)||'-'||substr(paid_at,5,2)||'-'||substr(paid_at,7,2)||' '||substr(paid_at,9,2)||':'||substr(paid_at,11,2)||':'||substr(paid_at,13,2))
   WHEN upper(substr(paid_at,-1))='Z' OR (substr(paid_at,-6,1) IN ('+','-') AND substr(paid_at,-3,1)=':') THEN datetime(paid_at,'+9 hours')
-  ELSE datetime(paid_at) END AS paid_kst FROM booking_payapp_requests
-  WHERE kind='office' AND status IN ('paid','partial_refund','refunded') AND paid_at IS NOT NULL) WHERE paid_kst IS NOT NULL`;
+  ELSE datetime(paid_at) END AS paid_kst FROM booking_payapp_requests p LEFT JOIN booking_bundles b ON b.code=p.code
+  WHERE p.kind='${kind}' AND p.status IN ('paid','partial_refund','refunded') AND p.paid_at IS NOT NULL) WHERE paid_kst IS NOT NULL`;
+export const OFFICE_SALES_FROM = invoiceSales('office');
+export const BUNDLE_SALES_FROM = invoiceSales('room_bundle');
 const readyDatabases = new WeakMap();
 export const PAYAPP_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS booking_payapp_requests (
@@ -17,6 +19,9 @@ export const PAYAPP_SCHEMA = [
     status TEXT NOT NULL DEFAULT 'creating', provider_state TEXT, provider_stamp TEXT,
     paid_at TEXT, accepted_at TEXT, consent_version TEXT, refund_amount INTEGER NOT NULL DEFAULT 0, failure TEXT, replaced_for TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')), updated_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS booking_bundles (
+    code TEXT PRIMARY KEY, draft_hash TEXT UNIQUE, name TEXT NOT NULL, room TEXT NOT NULL,
+    total INTEGER NOT NULL, details TEXT NOT NULL, access_token TEXT NOT NULL, voided INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')))`,
   'CREATE INDEX IF NOT EXISTS idx_booking_payapp_status ON booking_payapp_requests(status, created_at)',
   `CREATE TABLE IF NOT EXISTS booking_payapp_refunds (mul_no TEXT PRIMARY KEY, code TEXT NOT NULL, amount INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')))`
@@ -86,16 +91,19 @@ function existingPayment(env, row, {amount, kind}) {
 }
 export async function createPayment(env, { code, kind, label, amount, phone, email = '', inquiry_id = null }) {
   await ensurePayappSchema(env);
-  if (!/^[A-Za-z0-9_-]{4,64}$/.test(code) || !['room','office'].includes(kind) || !Number.isSafeInteger(amount) || amount < 1000 || amount > 100000000 || !/^0\d{8,10}$/.test(phone.replace(/\D/g, '')))
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(code) || !['room','office','room_bundle'].includes(kind) || !Number.isSafeInteger(amount) || amount < 1000 || amount > 100000000 || !/^0\d{8,10}$/.test(phone.replace(/\D/g, '')))
     throw paymentError('INVALID_PAYMENT', '청구금액과 연락처를 확인해 주세요.', 400);
   const existing = await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE code=?1').bind(code).first();
   if (existing) return existingPayment(env, existing, {amount, kind});
   const cfg = payappConfig(env);
   if (!cfg.ready) throw paymentError('PAYAPP_NOT_CONFIGURED', '페이앱 연결 설정을 먼저 완료해 주세요.', 503);
   const token = randomToken(32);
-  await env.DB.prepare('INSERT OR IGNORE INTO booking_payapp_requests (code,kind,inquiry_id,label,amount,token,merchant_account,merchant_userid) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)')
+  await env.DB.prepare(`INSERT OR IGNORE INTO booking_payapp_requests (code,kind,inquiry_id,label,amount,token,merchant_account,merchant_userid)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE ?2<>'room_bundle' OR EXISTS (
+      SELECT 1 FROM booking_bundles WHERE code=?1 AND voided=0)`)
     .bind(code, kind, inquiry_id, clean(label, 80), amount, token, cfg.account, cfg.userid).run();
   let row = await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE code=?1').bind(code).first();
+  if (!row) throw paymentError('BUNDLE_CLOSED', '이 결제 링크는 사용할 수 없습니다.');
   if (row.token !== token) return existingPayment(env, row, {amount, kind});
   try {
     const result = await callPayapp(env, { cmd: 'payrequest', goodname: row.label, price: String(amount), recvphone: phone.replace(/\D/g, ''),
