@@ -101,3 +101,15 @@ export const SALES_SOURCE = `(SELECT code, date, paid_at, amount, refund_amount,
   UNION ALL SELECT 'SCX-' || reservation_id, use_date, paid_at, amount, refund_amount,
     'spacecloud', CASE WHEN refund_amount > 0 THEN 'refunded' ELSE 'paid' END, 'spacecloud', space, COALESCE((SELECT start_min FROM reservations r WHERE r.code = linked_code),0), COALESCE((SELECT end_min FROM reservations r WHERE r.code = linked_code),0), 'confirmed'
   FROM spacecloud_sales WHERE linked_code IS NULL OR linked_code NOT IN (SELECT original_code FROM reservation_payment_relinks))`;
+
+// Bundle session rows describe occupancy and retain their per-session price.
+// Their money belongs to the original bundle invoice, counted separately once.
+// Older databases can read their existing ledger before the new table exists.
+export async function bundleReservationRevenueFilter(env, alias) {
+  const table=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_bundle_sessions'").first();
+  return table ? `NOT EXISTS(SELECT 1 FROM booking_bundle_sessions bs WHERE bs.reservation_code=${alias}.code)` : '1';
+}
+export async function reservationRevenueSource(env) {
+  const filter=await bundleReservationRevenueFilter(env,'revenue');
+  return filter==='1' ? SALES_SOURCE : `(SELECT revenue.* FROM ${SALES_SOURCE} revenue WHERE ${filter})`;
+}

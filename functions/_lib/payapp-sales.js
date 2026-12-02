@@ -1,6 +1,7 @@
 import {ensurePayapp,payappAccounts,payappConfig} from './payapp.js';
 import {stamp} from './toss-sales.js';
 import {ensureBookingPayappSchema,OFFICE_SALES_FROM,BUNDLE_SALES_FROM} from './booking-payapp.js';
+import {bundleReservationRevenueFilter} from './spacecloud-sales.js';
 
 export async function ensurePayappSales(env){
   await ensurePayapp(env);
@@ -79,9 +80,10 @@ export function payappSource(env,withReservationDuplicates=false){
 
 export async function payappOnlySummary(env,year,today){
   await ensurePayappSales(env);
+  const standaloneRoom=await bundleReservationRevenueFilter(env,'r');
   const direct=payappSource(env,true),web=`SELECT o.paid_at,o.amount-p.refunded_amount AS net,'orders' AS method FROM orders o JOIN payapp_payments p ON p.oid=o.oid WHERE o.status IN ('paid','used','refund_requested') AND o.test_mode=0 AND o.paid_at IS NOT NULL`;
   const room=`FROM reservations r JOIN booking_payapp_requests b ON b.code=r.code AND b.kind='room'
-    WHERE b.status IN ('paid','partial_refund','refunded') AND r.pay_status IN ('paid','refunded') AND r.paid_at IS NOT NULL`;
+    WHERE b.status IN ('paid','partial_refund','refunded') AND r.pay_status IN ('paid','refunded') AND r.paid_at IS NOT NULL AND ${standaloneRoom}`;
   const source=`(${web} UNION ALL SELECT paid_at,amount-refund_amount AS net,'payapp_direct' AS method FROM ${direct}
     UNION ALL SELECT r.paid_at,MAX(r.amount-r.refund_amount,0) AS net,'booking_room' AS method ${room}
     UNION ALL SELECT paid_kst AS paid_at,MAX(amount-refund_amount,0) AS net,'office_payapp' AS method ${OFFICE_SALES_FROM}

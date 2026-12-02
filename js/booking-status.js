@@ -74,8 +74,10 @@
       days.append(list);detail.append(heading,days);
     }
     if(paid && j.bundle){
-      title.textContent='일괄 결제가 확인되었습니다';
-      message.textContent='담당자가 아래 일정의 예약 확정과 이용 안내를 전달해 드립니다.';
+      var bundleConfirmed=j.confirmation_state==='confirmed';
+      title.textContent=bundleConfirmed?'모든 일정의 예약이 확정되었습니다':'일괄 결제가 확인되었습니다';
+      message.textContent=bundleConfirmed?'아래 일정으로 예약되었습니다. 예약 확정 알림톡과 예약 상세에서 이용 내용을 확인해 주세요.':j.confirmation_state==='review'?'담당자가 예약 일정을 확인하고 있습니다. 추가 결제 없이 아래 청구번호로 문의해 주세요.':'회차별 예약을 등록하고 모든 일정을 확보하고 있습니다. 완료되면 예약 확정 알림톡을 보내 드립니다.';
+      if(!bundleConfirmed && j.confirmation_state!=='review')poll();
     }else if(paid && (j.kind==='office' || confirmed)){
       title.textContent=j.kind==='room'?'예약이 확정되었습니다':'결제가 확인되었습니다';
       message.textContent=j.kind==='room'?'예약하신 시간에 이용해 주세요. 입실과 이용 안내는 담당자가 전달해 드립니다.':'독립사무실 이용료 결제가 확인되었습니다. 상담한 입주 조건과 이용 안내를 확인해 주세요.';

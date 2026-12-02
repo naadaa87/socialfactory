@@ -1,7 +1,7 @@
 import { netOrderAmount } from "../../_lib/payapp.js";
 import { ensureAutomation } from "../../_lib/parking-automation.js";
 import {ensurePayappSales,payappSource,payappOnlySummary} from '../../_lib/payapp-sales.js';
-import { calendarPaymentGaps, calendarReservationId, ensureSpacecloudSales, SALES_SOURCE } from "../../_lib/spacecloud-sales.js";
+import { calendarPaymentGaps, calendarReservationId, ensureSpacecloudSales, reservationRevenueSource } from "../../_lib/spacecloud-sales.js";
 /**
  * GET /api/admin/sales?year=2026&basis=use|paid&orders=1 — 매출 집계 (관리자)
  *
@@ -85,6 +85,7 @@ export async function onRequestGet({ request, env }) {
   await ensureAutomation(env);
   await ensurePayappSales(env);
   await ensureTossSales(env);
+  const SALES_SOURCE=await reservationRevenueSource(env);
   const thisYm = today.slice(0, 7);
   const lastYm = new Date(Date.parse(thisYm + "-01T00:00:00Z") - 864e5).toISOString().slice(0, 7);
   const withOrders = u.searchParams.get("orders") !== "0";

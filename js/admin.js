@@ -285,10 +285,10 @@
       if (mo.byChannel) $("#dash-month").innerHTML += '<details class="mt-s"><summary>채널별 매출 상세보기</summary><div class="bars">' + bars(Object.keys(mo.byChannel).map(function (key) {
         var x = mo.byChannel[key]; return { k: key === 'toss_terminal' ? '토스 일반 단말기' : key === "web" ? "홈페이지" : key === "kiosk" ? "토스프론트" : (CHL[key] || "경로 미기록"), v: x.amount, s: num(x.n) + "건" };
       }).sort(function (a,b) { return b.v-a.v; }), tot) + '</div><p class="tiny muted">스페이스클라우드 등 외부 일정은 실제 결제금액을 등록한 건만 합산합니다.</p></details>';
-      var OST = { pending: ["결제 대기", ""], paid: ["결제 완료", "ok"], used: ["이용 완료", "blue"], cancelled: ["취소", "gray"], refund_requested: ["환불 요청", "warn"], refunded: ["환불 완료", "gray"], failed: ["결제 실패", "bad"] };
+      var OST = { pending: ["결제 대기", ""], paid: ["결제 완료", "ok"], partial_refund:["부분환불","warn"], used: ["이용 완료", "blue"], cancelled: ["취소", "gray"], refund_requested: ["환불 요청", "warn"], refunded: ["환불 완료", "gray"], failed: ["결제 실패", "bad"] };
       $("#dash-orders").innerHTML = (d.ordersRecent || []).length ? d.ordersRecent.map(function (o) {
         var s = OST[o.status] || [o.status, ""];
-        return '<div class="irow"><div><b>' + esc(o.buyer_name) + "</b> <small class=\"muted\">" + esc(o.product_name) + '</small><span class="sub mono">' + esc(o.oid) + " · " + esc(String(o.paid_at || o.created_at || "").slice(5, 16)) + '</span></div><div class="r"><b>' + won(o.amount) + '</b><br><span class="st ' + s[1] + '">' + esc(s[0]) + "</span>" + (o.test_mode ? ' <span class="st test">테스트</span>' : "") + "</div></div>";
+        return '<div class="irow"><div><b>' + esc(o.buyer_name || (o.kind==='booking'?'대관 결제':'')) + "</b> <small class=\"muted\">" + esc(o.product_name) + '</small><span class="sub mono">' + esc(o.oid) + " · " + esc(String(o.paid_at || o.created_at || "").slice(5, 16)) + '</span></div><div class="r"><b>' + won(o.amount) + '</b><br><span class="st ' + s[1] + '">' + esc(s[0]) + "</span>" + (o.test_mode ? ' <span class="st test">테스트</span>' : "") + "</div></div>";
       }).join("") : emptyMsg("아직 온라인 결제가 없습니다.");
     }).catch(fail($("#dash-today")));
   }
@@ -1146,8 +1146,27 @@
   function loadOrd() {
     $("#ord-count").textContent = "불러오는 중…";
     api("/api/admin/orders?status=" + encodeURIComponent($("#ord-filter").value) + "&q=" + encodeURIComponent($("#ord-q").value.trim())).then(function (j) {
-      ORD = j.results || []; drawOrd(); $("#ord-count").textContent = "전체 주문 " + num(j.total) + "건 · 누적 매출 " + won(j.sales) + " (테스트 제외)";
+      ORD = j.results || []; drawOrd(); $("#ord-count").textContent = "이용권 · 기타 주문 " + num(j.total) + "건 · 누적 매출 " + won(j.sales) + " (테스트 제외)";
     }).catch(function (e) { if (!guard(e)) $("#ord-count").textContent = e.code === "no-table" ? "주문 표(orders)가 아직 없습니다. 설정 상태를 확인해 주세요." : e.message; });
+    var payments=$("#ord-booking-payments");
+    if(payments) {
+      payments.textContent='대관 결제 내역을 불러오는 중…';
+      Promise.all([api('/api/admin/booking-requests'),api('/api/admin/booking-bundles')]).then(function(data){
+        var invoices=(data[0].results || []).filter(function(row){return row.payment_id;}).map(function(row){return {
+          code:row.code,name:row.customer_name,label:row.room.slice(1)+'번룸 · '+row.date+' '+hm(row.start_min)+'–'+hm(row.end_min)+(row.laptop_fee?' · 노트북 포함':''),
+          amount:row.amount,refund:row.refund_amount || 0,status:row.payment_status,paid_at:row.paid_at,created_at:row.created_at,mul_no:row.payment_id,
+          last4:String(row.phone || '').replace(/\D/g,'').slice(-4),confirmation:row.status==='confirmed'?'예약 확정':'예약 '+(row.status==='expired'?'만료':row.status==='cancelled'?'취소':'확인 중')
+        };}).concat((data[1].results || []).map(function(row){return {
+          code:row.code,name:row.name || '일괄 대관',label:row.bundle.room.slice(1)+'번룸 · '+row.bundle.sessions.length+'회 · '+row.bundle.sessions.map(function(session){return session.date;}).join(' · '),
+          amount:row.total,refund:row.refund_amount || 0,status:row.status,paid_at:row.paid_at,created_at:row.created_at,mul_no:row.mul_no,last4:row.payer_last4,
+          confirmation:row.confirmation_state==='confirmed'?'모든 회차 예약 확정':'예약현황 '+Number(row.registered_sessions || 0)+'/'+row.bundle.sessions.length+'회 · 일정 확보 '+Number(row.verified_sessions || 0)+'/'+row.bundle.sessions.length+'회'
+        };}));
+        var status=$("#ord-filter").value,term=$("#ord-q").value.replace(/[\s,]/g,'').toLowerCase();
+        var stateNames={paid:'결제 완료',partial_refund:'부분환불',refund_pending:'환불 확인 중',refunded:'환불 완료',cancelled:'결제 취소',creating:'발급 중',requested:'결제 대기',pending:'결제 대기',awaiting_payer:'결제 대기',paid_verifying:'결제 완료 · 일정 확인 중',review:'결제 확인 필요',failed:'발급 실패',expired:'만료'};
+        invoices=invoices.filter(function(row){return (!status || row.status===status || status==='pending' && ['requested','awaiting_payer'].includes(row.status)) && (!term || [row.code,row.name,row.label,row.amount,row.mul_no,row.last4].join(' ').replace(/[\s,]/g,'').toLowerCase().includes(term));}).sort(function(a,b){return String(b.paid_at || b.created_at).localeCompare(String(a.paid_at || a.created_at));});
+        payments.innerHTML=invoices.map(function(row){return '<div class="irow"><div><b>'+esc(row.name)+'</b> <span class="st '+(['paid','partial_refund'].includes(row.status)?'ok':'')+'">'+esc(stateNames[row.status] || row.status)+'</span><span class="sub">'+esc(row.label)+'</span><span class="sub mono">'+esc(row.code)+(row.mul_no?' · 페이앱 '+esc(row.mul_no):'')+'</span><span class="sub">'+esc(row.confirmation)+(row.last4?' · 고객 끝번호 '+esc(row.last4):'')+'</span></div><div class="r"><b>'+won(row.amount)+'</b>'+(row.refund?'<small>환불 '+won(row.refund)+'</small>':'')+'<span class="sub">'+esc(row.paid_at || '미결제')+'</span><a class="btn btn-light btn-xs" href="/admin#booking">예약 · 알림 확인</a></div></div>';}).join('') || emptyMsg('조건에 맞는 대관 결제 내역이 없습니다.');
+      }).catch(function(error){if(!guard(error))payments.textContent='대관 결제 내역을 불러오지 못했습니다. 새로고침해 주세요.';});
+    }
   }
   function drawOrd() {
     var list = ORD.filter(function (o) { return $("#ord-test").checked || !o.test_mode; });

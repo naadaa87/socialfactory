@@ -1,4 +1,4 @@
-import { bookingBundleOpen, checkBookingBundle, getBookingBundle, startBookingBundlePayment } from '../../_lib/booking-bundle.js';
+import { bookingBundleOpen, checkBookingBundle, getBookingBundle, listBookingBundles, startBookingBundlePayment } from '../../_lib/booking-bundle.js';
 import { json,clean,safeEqual,sameOrigin } from '../../_lib/auth.js';
 import { ensurePayappSchema,payappConfig,validPayappUrl } from '../../_lib/booking-payapp.js';
 import { payappPaymentConfig } from '../../_lib/payapp.js';
@@ -55,13 +55,15 @@ export async function onRequestGet({request,env}) {
   else if(block?.state==='released' && (!row || row.status==='failed'))status='cancelled';
   if(bundle && ['awaiting_payer','requested','pending'].includes(status) && !bookingBundleOpen(bundle))status='expired';
   if(booking?.status==='expired')status='expired';
+  const bundleItem=bundle?(await listBookingBundles(env,{code}))[0]:null;
+  const confirmation=bundleItem?{confirmation_state:bundleItem.confirmation_state,registered_sessions:bundleItem.registered_sessions,verified_sessions:bundleItem.verified_sessions,notification_state:bundleItem.notification_state}:{};
   const canCancel=!!(booking && block && ['requested','awaiting_payment'].includes(booking.status)
     && !['creating','paid','paid_verifying','cancelling','replacing','review','refund_pending'].includes(booking.payment_status) && !['review','released','releasing','conflict'].includes(block.state));
   return json({ok:true,code,kind:row?.kind || (bundle ? 'room_bundle' : 'room'),label:row?.label || bundle?.label || `소셜팩토리 ${booking.room.replace('r','')}번룸 ${booking.date}`,
     sellerName:(row || bundle) ? ((row?.merchant_account || payappConfig(env).account)==='gu'?'주식회사 지유공간개발':'주식회사 블랭크') : null,
     amount:row?.amount ?? bundle?.total ?? booking.amount,refund_amount:row?.refund_amount || 0,status,paid_at:row?.paid_at || null,
     booking:booking ? {room:booking.room,date:booking.date,start_min:booking.start_min,end_min:booking.end_min,people:booking.people,status:booking.status,payment_status:booking.payment_status} : null,
-    ...(bundle ? { bundle, needs_phone:needsPhone } : {}), sync:publicSync(block),can_start_payment:eligible,can_pay:eligible && fresh,can_cancel:canCancel});
+    ...(bundle ? { bundle, needs_phone:needsPhone,...confirmation } : {}), sync:publicSync(block),can_start_payment:eligible,can_pay:eligible && fresh,can_cancel:canCancel});
 }
 
 export async function onRequestPost({request,env,waitUntil}) {
