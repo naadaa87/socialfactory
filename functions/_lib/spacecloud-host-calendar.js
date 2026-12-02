@@ -4,11 +4,12 @@ import { calendarEventIdentity } from './spacecloud-identity.js';
 import { sha256Hex } from './auth.js';
 import { ensureCalendarHistory } from './spacecloud-history.js';
 import { ensureSpacecloudAdminNames } from './spacecloud-admin-names.js';
+import { normalizedReservationDetails,reservationDetails } from './spacecloud-reservation-details.js';
 const INTERVAL=10000, FIRST='2026-10', KST=9*3600000;
 const day=ms=>new Date(ms+KST).toISOString().slice(0,10);
 const nextMonth=m=>new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7),1)).toISOString().slice(0,7);
 const problem=code=>Object.assign(new Error(code),{code,status:409});
-const interval=r=>{const midnight=Date.parse(r.date+'T00:00:00+09:00');return {start:midnight+r.start_min*60000,end:midnight+r.end_min*60000,title:r.title,...(!r.reservation_id && r.id?{source_manual_id:String(r.id)}:{}),...(validBoardName(r.board_name)?{board_name:r.board_name}:{}),source_url:r.reservation_id?`https://partner.spacecloud.kr/reservation/${r.reservation_id}`:''};};
+const interval=r=>{const midnight=Date.parse(r.date+'T00:00:00+09:00');return {start:midnight+r.start_min*60000,end:midnight+r.end_min*60000,title:r.title,...(!r.reservation_id && r.id?{source_manual_id:String(r.id)}:{}),...(validBoardName(r.board_name)?{board_name:r.board_name}:{}),...(r.reservation_id?reservationDetails(r):{}),source_url:r.reservation_id?`https://partner.spacecloud.kr/reservation/${r.reservation_id}`:''};};
 const paidId=event=>/^https:\/\/partner\.spacecloud\.kr\/reservation\/(\d+)\/?$/.exec(event.source_url||'')?.[1]||null;
 export async function ensureHostCalendar(env){
  await env.DB.prepare(`CREATE TABLE IF NOT EXISTS spacecloud_host_calendar_state(id INTEGER PRIMARY KEY CHECK(id=1),requested_at INTEGER NOT NULL DEFAULT 0,last_attempt INTEGER NOT NULL DEFAULT 0,last_success INTEGER,status TEXT,plan_json TEXT,counts TEXT,error TEXT)`).run();
@@ -61,6 +62,9 @@ export async function finishHostCalendar(env,body){
  if(s.status!=='running' || s.last_attempt!==body.observed_at)throw problem('host-calendar-stale');
  const plan=JSON.parse(s.plan_json), now=plan.observed_at;
  if(body.complete!==true || !Array.isArray(body.snapshots) || body.snapshots.length!==plan.scopes.length)throw problem('host-calendar-incomplete');
+ const previous=(await env.DB.prepare('SELECT * FROM spacecloud_host_calendars').all()).results||[];
+ const previousScopes=new Map(previous.map(scope=>[scope.space+'|'+scope.month,{...scope,
+  byId:new Map(JSON.parse(scope.events_json).filter(event=>event.reservation_id).map(event=>[event.reservation_id,event]))}]));
  const snapshots=new Map(),expected=new Map(plan.scopes.map(s=>[s.space+'|'+s.month,s]));
  for(const snapshot of body.snapshots){
   const key=snapshot?.space+'|'+snapshot?.month,scope=expected.get(key);
@@ -74,7 +78,15 @@ export async function finishHostCalendar(env,body){
    if(r.kind!==undefined && r.kind!=='reservation')throw problem('host-calendar-kind');
    if(r.board_name!==undefined && (r.kind!=='reservation' || !validBoardName(r.board_name)))throw problem('host-calendar-board-name');
    if(r.kind==='reservation' && !snapshot.paid_ids?.includes(String(r.id)))throw problem('host-calendar-paid-ids');
-   const item={id:String(r.id),date:r.date,start_min:r.start_min,end_min:r.end_min,title:r.title.normalize('NFC').trim(),...(r.kind==='reservation'?{reservation_id:String(r.id),...(r.board_name!==undefined?{board_name:r.board_name}:{})}:{})};
+   let details={};
+   if(r.kind==='reservation') {
+    const older=previousScopes.get(key);
+    const saved=older?.config_hash===scope.config_hash?older.byId.get(String(r.id)):null;
+    const old=normalizedReservationDetails(saved),fresh=normalizedReservationDetails(r,{defaultCheckedAt:now});
+    details=fresh && (!old || fresh.details_checked_at>=old.details_checked_at)?fresh
+      :old?{...old,details_state:'stale'}:{details_state:'unknown'};
+   }
+   const item={id:String(r.id),date:r.date,start_min:r.start_min,end_min:r.end_min,title:r.title.normalize('NFC').trim(),...(r.kind==='reservation'?{reservation_id:String(r.id),...(r.board_name!==undefined?{board_name:r.board_name}:{}),...details}:{})};
    const identity=calendarEventIdentity(interval(item));if(seen.has(identity))continue;seen.add(identity);events.push(item);
   }
   snapshots.set(key,{...scope,events,paid_ids:snapshot.paid_ids});
@@ -87,7 +99,6 @@ export async function finishHostCalendar(env,body){
  for(const c of cache)for(const e of JSON.parse(c.events_json))candidates.push({space:c.space,hash:c.config_hash,event:e});
  const history=(await env.DB.prepare("SELECT * FROM spacecloud_calendar_history WHERE source NOT IN ('host_cancelled','feed_cancelled')").all()).results||[];
  for(const h of history)candidates.push({space:h.space,hash:h.config_hash,event:{start:h.start_ms,end:h.end_ms,title:h.title,source_url:h.reservation_id?`https://partner.spacecloud.kr/reservation/${h.reservation_id}`:''}});
- const previous=(await env.DB.prepare('SELECT * FROM spacecloud_host_calendars').all()).results||[];
  for(const p of previous)for(const e of JSON.parse(p.events_json))candidates.push({space:p.space,hash:p.config_hash,event:interval(e)});
  const writes=[],removed=new Map();
  // The signed collector supplies full names separately from the shared

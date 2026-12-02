@@ -9,6 +9,8 @@ import { isCalendarLinked, reconcileCalendarLinks } from './spacecloud-links.js'
 import { bookingSegments } from './booking-spacecloud-sync.js';
 import { loadHostCalendar } from './spacecloud-host-calendar.js';
 import { publishCalendarDisplay, invalidateCalendarDisplay } from './spacecloud-display.js';
+import { calendarReservationId } from './spacecloud-sales.js';
+import { reservationDetails } from './spacecloud-reservation-details.js';
 
 const TTL = 15 * 1000;
 const DAY = 86400000, KST = 9 * 3600000;
@@ -158,6 +160,8 @@ export async function calendarRows(events, space, updatedAt, { from, to } = {}) 
         phone: '', people: null, purpose: '', channel: 'spacecloud', amount: null, pay_method: 'spacecloud', pay_status: 'unknown',
         refund_amount: 0, source_url: event.source_url, source_start: event.start, source_end: event.end,
         synced_at: updatedAt, memo: '', inquiry_ref: '' });
+      const id=calendarReservationId(event.source_url);
+      if(id)Object.assign(rows[rows.length-1],{source_reservation_id:id,...reservationDetails(event)});
     }
   }
   return rows;
@@ -318,6 +322,7 @@ export function mergeCalendarRows(manual, external, { info, sourceRows = externa
   // Stop displaying its future occupancy when a successful room feed no longer
   // contains it. Failed/missing feeds and ordinary staff bookings remain intact.
   const removed = new Set(info?.removed_linked_codes || []);
+  const byCode=new Map(sourceRows.filter(row=>calendarReservationId(row.source_url)).map(row=>[row.code,row]));
   const visible = manual.filter(r => {
     if (!isCalendarLinked(r) || r.status !== 'confirmed') return true;
     if (removed.has(r.code)) return false;
@@ -328,6 +333,12 @@ export function mergeCalendarRows(manual, external, { info, sourceRows = externa
     return sourceRows.some(e => e.space === r.space && e.date === r.date
       && e.start_min === r.start_min && e.end_min === r.end_min
       && e.customer_name.normalize('NFC').trim() === r.customer_name.normalize('NFC').trim());
+  }).map(row=>{
+    // Stable SC codes include the original reservation ID. Never attach private
+    // choices by customer name, matching time, or a merely overlapping slot.
+    const source=isCalendarLinked(row)?byCode.get(row.code):null;
+    const id=source&&calendarReservationId(source.source_url);
+    return id && source.space===row.space?{...row,source_reservation_id:id,...reservationDetails(source)}:row;
   });
   const recorded = visible.filter(r => r.status === 'confirmed' && r.channel === 'spacecloud');
   const absolute = r => ({ start: Date.parse(r.date + 'T00:00:00Z') + r.start_min * 60000,

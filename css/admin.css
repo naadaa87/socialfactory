@@ -279,9 +279,12 @@ button.kpi:hover { border-color: var(--blue); }
 .blk.cont-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .blk:hover { filter: brightness(1.05); outline: 2px solid rgba(24, 35, 58, .25); outline-offset: 1px; }
 .tl-row.has-options .tl-track { height: calc(72px + var(--timeline-option-count, 1) * 48px); }
+.tl-row.has-requests .tl-track { height: calc(168px + var(--timeline-option-count, 0) * 48px); }
 .blk .option-badges { display: flex; flex-wrap: wrap; white-space: normal; overflow: visible; opacity: 1; gap: 2px; margin: 4px 0; }
 .blk .option-label { color: inherit; font-size: 10px; }
 .blk .option-badge { display: inline-block; white-space: normal; overflow: visible; opacity: 1; font-size: 10.5px; padding: 1px 3px; }
+.blk .reservation-note { display: block; margin: 3px 0; padding: 3px 4px; border-left-width: 2px; font-size: 10.5px; line-height: 1.35; white-space: pre-wrap; overflow: visible; opacity: 1; }
+.blk .reservation-note > b { white-space: normal; font-size: inherit; }
 .tl-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); z-index: 3; pointer-events: none; }
 .tl-now::before { content: ""; position: absolute; top: -3px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--red); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; color: var(--muted); }
@@ -309,11 +312,12 @@ button.kpi:hover { border-color: var(--blue); }
 .cal .ev.unpaid { background: var(--amber-bg); color: #5E4100; }
 .cal .ev.cancelled { background: #F1F3F7; color: var(--muted); text-decoration: line-through; }
 .cal .more { font-size: 11.5px; color: var(--muted); font-weight: 700; padding-left: 4px; }
-.cal .ev:has(.option-badges) { white-space: normal; overflow: visible; }
+.cal .ev:has(.option-badges), .cal .ev:has(.reservation-note) { white-space: normal; overflow: visible; }
 .cal .option-badges { gap: 2px; margin: 3px 0 1px; }
 .cal .option-label { font-size: 9px; }
 .cal .option-badge { font-size: 10px; padding: 1px 3px; }
 .cal .option-overflow { border-left: 2px solid #d9aa43; }
+.cal .reservation-note { margin: 3px 0 1px; padding: 3px 4px; border-left-width: 2px; font-size: 10px; line-height: 1.35; }
 
 /* ===== 일자별 예약 ===== */
 .ls-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }

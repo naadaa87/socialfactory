@@ -131,14 +131,13 @@ export async function onRequestGet({ request, env, waitUntil }) {
   if (q) { args.push("%" + q + "%"); const n = args.length; where.push(`(customer_name LIKE ?${n} OR REPLACE(phone, '-', '') LIKE ?${n} OR REPLACE(code, '-', '') LIKE ?${n} OR memo LIKE ?${n} OR inquiry_ref LIKE ?${n})`); }
   const sql = `SELECT ${COLS} FROM reservations` + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY date ASC, start_min ASC, id ASC LIMIT 3000";
   try {
-    const [{ results }, external] = await Promise.all([
-      env.DB.prepare(sql).bind(...args).all(),
-      code && !/^SC[1-5]-[a-f0-9]{16}$/.test(code) ? null : loadCalendarDisplay(env, { from: isIsoDate(from) ? from : undefined, to: isIsoDate(to) ? to : undefined, waitUntil })
-    ]);
+    const {results}=await env.DB.prepare(sql).bind(...args).all();
+    const external=code && !/^SC[1-5]-[a-f0-9]{16}$/.test(code) && !(results||[]).some(row=>row.channel==='spacecloud')
+      ?null:await loadCalendarDisplay(env,{from:isIsoDate(from)?from:undefined,to:isIsoDate(to)?to:undefined,waitUntil});
     const rows = mergeCalendarRows(results || [], external ? filterExternal(external.results, u.searchParams) : [],
       { info: external?.info, sourceRows: external?.results || [] });
     const sourceRows = external?.results || [];
-    const payments = await attachCalendarPayments(env,rows,{adminSourceRows:sourceRows});
+    const payments = await attachCalendarPayments(env,rows,{adminSourceRows:sourceRows,sourceRows});
     const linked = await attachSourceSync(env,await adminReservationSyncStatus(env,payments),sourceRows);
     return json({ ok: true, today: kstToday(), results: linked, spacecloud: external && external.info });
   } catch (e) { console.error("res-get", e && e.message); return json({ ok: false, error: "db-error" }, 500); }

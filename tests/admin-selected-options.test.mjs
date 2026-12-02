@@ -23,7 +23,7 @@ function harness() {
     history:{replaceState(){}},setTimeout(){},clearTimeout(){},setInterval(){},navigator:{},console,AbortController,URL,
     fetch:async()=>{throw Error('No network expected');},Option:function(text,value){this.text=text;this.value=value;}});
   let source=read('js/admin.js').replace(/  api\("\/api\/admin\/session"\)\.then\(showApp\)\.catch\([^\n]+\);/,'');
-  source=source.replace(/\}\)\(\);\s*$/,'window.hooks={resRow,renderDetail,BD,drawDay,drawMonth,fitDayBlocks,LS,drawList};})();');
+  source=source.replace(/\}\)\(\);\s*$/,'window.hooks={resRow,renderDetail,renderExternalDetail,BD,drawDay,drawMonth,fitDayBlocks,LS,drawList};})();');
   vm.runInContext(source,context);
   return {nodes,node,window,context,A:window.SF_ADMIN,hooks:window.hooks};
 }
@@ -119,4 +119,69 @@ test('bundle history badges preserve old stored speaker labels and expose new mi
   const markup=h.node('#bundle-history').innerHTML,summaries=[...markup.matchAll(/<summary>([\s\S]*?)<\/summary>/g)].map(match=>match[1]);
   assert.match(summaries[0],/스피커 대여 \(무료\)/);assert(!summaries[0].includes('마이크'));
   assert.match(summaries[1],/마이크 대여 \(무료\)/);assert.equal(results[0].bundle.options[0].label,'스피커 대여');
+});
+
+const externalRow={...row,code:'SC1-123',external:true,channel:'spacecloud',pay_method:'spacecloud',pay_status:'unknown',amount:null,
+  memo:'운영자 메모',selected_options:[{label:'노트북 대여',quantity:1},{label:'전신거울',quantity:2},{label:'스피커',quantity:1}],
+  requests:'먼저 책상을 배치해 주세요. <img src=x> 뒤쪽에 장비를 놓아 주세요.',details_state:'ready',source_url:'https://partner.spacecloud.kr/reservation/123'};
+
+test('external selections display only proven original labels and explicit positive quantities, with no inferred price or gear',()=>{
+  const {A}=harness(),labels=value=>Array.from(A.selectedOptions(value));
+  assert.deepEqual(labels(externalRow),['노트북 대여 × 1','전신거울 × 2','스피커 × 1']);
+  assert.deepEqual(labels({...externalRow,selected_options:[{label:'스피커',quantity:1,fee:0},{label:'노트북 대여',quantity:2,fee:10000}]}),['스피커 × 1','노트북 대여 × 2']);
+  assert.deepEqual(labels({...externalRow,selected_options:[{label:'수량 미제공'},...[-1,0,1.5,'invalid',true,{}].map(quantity=>({label:'선택 아님',quantity}))]}),['수량 미제공']);
+  for(const value of [{external:true},{channel:'spacecloud'},{details_state:'ready',channel:'other'}]) {
+    assert.deepEqual(labels({...value,memo:'[선택 옵션] 마이크 대여',requests:'노트북 없음',options_json:'["microphone"]',options:[{label:'마이크 대여'}],laptop_fee:10000}),[]);
+    assert.deepEqual(labels({...value,selected_options:[],memo:'[선택 옵션] 마이크 대여'}),[]);
+  }
+  const markup=A.optionBadges({...externalRow,selected_options:[{label:'<img src=x onerror=alert(1)>',quantity:2}]});
+  assert.match(markup,/&lt;img src=x onerror=alert\(1\)&gt; × 2/);assert(!markup.includes('<img'));
+  assert(A.requestNote({...externalRow,requests:'[선택 옵션] 마이크 대여'}).includes('[선택 옵션] 마이크 대여'));
+});
+
+test('external and linked-local details prominently expose full escaped options and customer notes',()=>{
+  const h=harness();h.hooks.renderExternalDetail(externalRow);
+  let markup=h.node('#dt-body').innerHTML;
+  assert(markup.indexOf('스피커 × 1')<markup.indexOf('<h3>스페이스클라우드</h3>'));
+  assert(markup.indexOf('고객 요청')<markup.indexOf('<h3>스페이스클라우드</h3>'));
+  assert(markup.includes('뒤쪽에 장비를 놓아 주세요.'));assert(markup.includes('&lt;img src=x&gt;'));assert(!markup.includes('<img'));
+  h.hooks.renderDetail({...externalRow,code:'R-LOCAL-LINK',external:false,amount:35000,pay_status:'paid'});
+  markup=h.node('#dt-body').innerHTML;assert.match(markup,/스피커 × 1/);assert.match(markup,/고객 요청/);assert.match(markup,/운영자 메모/);
+  const list=h.hooks.resRow(externalRow,{withDate:true});assert.match(list,/전신거울 × 2/);assert(list.includes('뒤쪽에 장비를 놓아 주세요.'));
+});
+
+test('full administrator booker labels coexist with quantity badges and requests in every calendar view',()=>{
+  const h=harness(),value={...externalRow,customer_name:'김**',admin_name:'예약 담당 김아무개 <확인>',requests:'거울을 미리 준비해 주세요.'};
+  const verify=markup=>{assert(markup.includes('예약 담당 김아무개 &lt;확인&gt;'));assert(markup.includes('전신거울 × 2'));assert(markup.includes('거울을 미리 준비해 주세요.'));};
+  verify(h.hooks.resRow(value,{withDate:true}));
+  h.hooks.BD.date=value.date;h.hooks.BD.items=[value];h.hooks.drawDay();verify(h.node('#bd-day').innerHTML);
+  h.hooks.drawMonth();verify(h.node('#bd-month').innerHTML);
+  h.hooks.renderExternalDetail(value);verify(h.node('#dt-body').innerHTML);
+});
+
+test('external detail distinguishes unverified, stale and explicitly empty option snapshots',()=>{
+  const h=harness();
+  const unknown={...externalRow,selected_options:undefined,requests:undefined,details_state:'unknown',memo:''};
+  h.hooks.renderExternalDetail(unknown);let markup=h.node('#dt-body').innerHTML;
+  assert.match(markup,/선택 옵션·고객 요청 확인 중/);assert(!markup.includes('선택 옵션 없음'));
+  h.hooks.renderExternalDetail({...externalRow,details_state:'stale',details_checked_at:Date.parse('2026-12-02T01:00:00Z')});markup=h.node('#dt-body').innerHTML;
+  assert.match(markup,/재확인 중 \(이전 확인 정보\)/);assert.match(markup,/마지막 확인/);assert.match(markup,/스피커 × 1/);
+  h.hooks.renderExternalDetail({...externalRow,selected_options:[],requests:'',details_state:'ready',memo:''});markup=h.node('#dt-body').innerHTML;
+  assert.match(markup,/선택 옵션 없음 · 고객 요청 없음/);assert(!markup.includes('class="option-badge"'));
+});
+
+test('request-only external reservations stay visible beyond month previews and receive natural timeline height fitting',()=>{
+  const h=harness(),requests='고객 요청을 확인해 주세요. '.repeat(8),requestOnly={...externalRow,selected_options:[],requests};
+  h.hooks.BD.date=row.date;h.hooks.BD.items=[requestOnly];h.hooks.drawDay();let markup=h.node('#bd-day').innerHTML;
+  assert.match(markup,/class="tl-row has-requests" style="--timeline-option-count:0"/);
+  assert(markup.includes('title="'+requests.trim()+'"'));assert(markup.includes(requests.trim().slice(0,32)+'…'));
+  assert.match(markup,/<b>고객 요청<\/b>/);assert(!markup.includes('class="option-badge"'));
+  assert(h.node('#bd-list').innerHTML.includes(requests.trim()));
+  const plain=Array.from({length:4},(_,index)=>({...row,code:'PLAIN-'+index,start_min:index*120,end_min:index*120+120,memo:''}));
+  h.hooks.BD.items=[...plain,requestOnly];h.hooks.drawMonth();markup=h.node('#bd-month').innerHTML;
+  assert.match(markup,/class="ev option-overflow" data-ev="SC1-123"/);assert.match(markup,/<b>고객 요청<\/b>/);
+  assert(!markup.includes('+1건 더'));
+  const track={style:{},getBoundingClientRect:()=>({width:910})},block={style:{},scrollHeight:238};
+  h.context.document.querySelectorAll=selector=>selector==='#bd-day .tl-row'?[{querySelector:()=>track}]:[];
+  track.querySelectorAll=()=>[block];h.hooks.fitDayBlocks();assert.equal(track.style.height,'252px');
 });
