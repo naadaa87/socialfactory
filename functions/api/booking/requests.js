@@ -55,10 +55,10 @@ export async function onRequestPost({request,env,waitUntil}) {
       const code = 'B'+value.date.replace(/-/g,'').slice(2)+'-'+randomToken(8).replace(/[^A-Za-z0-9]/g,'').slice(0,10).toUpperCase();
       try {
         await env.DB.prepare(`INSERT INTO booking_requests
-          (code,submission_id,fingerprint,room,date,start_min,end_min,people,customer_name,phone,email,company,purpose,purpose_detail,requests,amount,consent,notice_version,ip_hash,expires_at)
-          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,1,'2026-11-06',?17,?18)`)
+          (code,submission_id,fingerprint,room,date,start_min,end_min,people,customer_name,phone,email,company,purpose,purpose_detail,requests,amount,consent,notice_version,ip_hash,expires_at,options_json)
+          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,1,'2026-11-06',?17,?18,?19)`)
           .bind(code,value.submission_id,fingerprint,value.room,value.date,value.start_min,value.end_min,value.people,value.customer_name,value.phone,value.email,value.company,
-            value.purpose,value.purpose_detail,value.requests,amount,ip,expires).run();
+            value.purpose,value.purpose_detail,value.requests,amount,ip,expires,value.options_json||'[]').run();
         const sync=syncEnabled(env) ? await startSynchronizedBooking(env,await getBooking(env,code)) : null;
         if(sync)await wakeCloudRunner(env,{waitUntil});
         await scheduleBookingNotices(env,waitUntil,{code});

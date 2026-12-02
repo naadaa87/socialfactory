@@ -4,13 +4,14 @@ import { ensureSchema, isIsoDate, addDaysIso, dayIndex, kstToday } from './admin
 import { loadSpacecloud } from './spacecloud.js';
 import { ensureBookingSchema, expireBookingRequests } from './booking-schema.js';
 import { ensurePayappSchema } from './booking-payapp.js';
+import { normalizeBookingOptions,selectedBookingOptions,bookingOptionRequests,bookingReservationMemo } from './booking-options.js';
 import { ensureSyncSchema,syncEnabled,loadWorkerCalendar,getSync,enqueueSync,requireVerifiedBlock } from './booking-spacecloud-sync.js';
 
 export const BOOKING_RATES = globalThis.SF_BOOKING_RATES;
 export const BOOKING_NOTICE = '2026-11-06';
 export const BOOKING_PURPOSES = ['meeting','education','seminar','study','workshop','shooting','other'];
 export const BOOKING_STATUSES = ['requested','awaiting_payment','confirmed','cancelled','expired','payment_review'];
-export const BOOKING_COLUMNS = 'code, created_at, updated_at, status, room, date, start_min, end_min, people, customer_name, phone, email, company, purpose, purpose_detail, requests, amount, expires_at, payment_expires_at, approved_at, external_checked_at, payment_status, payment_id, payment_url, paid_at, refund_amount, memo, reissued_from, laptop_fee';
+export const BOOKING_COLUMNS = 'code, created_at, updated_at, status, room, date, start_min, end_min, people, customer_name, phone, email, company, purpose, purpose_detail, requests, options_json, amount, expires_at, payment_expires_at, approved_at, external_checked_at, payment_status, payment_id, payment_url, paid_at, refund_amount, memo, reissued_from, laptop_fee';
 export const isBookingConflict = error => /booking-conflict/.test(String(error?.message || error));
 export const kstTimestamp = (now = Date.now()) => new Date(now + 9 * 3600000).toISOString().slice(0,19).replace('T',' ');
 const paidTimestamp = value => {
@@ -39,6 +40,11 @@ export function validateBooking(body, now = Date.now()) {
     purpose_detail: clean(body.purpose_detail,500), requests: clean(body.requests,2000),
     submission_id: clean(body.submissionId,64) };
   const error = (field,message) => ({ field,message });
+  const options=normalizeBookingOptions(body.options);
+  if(!options)return error('options','무료 대여 옵션을 다시 선택해 주세요.');
+  if(body.options!==undefined)v.requests=bookingOptionRequests(body.requests,options);
+  // Preserve fingerprints for older clients that did not select free options.
+  if(options.length)v.options_json=JSON.stringify(options);
   if (!BOOKING_RATES.rooms[v.room]) return error('room','이용할 방을 골라 주세요.');
   const today = new Date(now + 9 * 3600000).toISOString().slice(0,10);
   if (!isIsoDate(v.date) || v.date < today || v.date > addDaysIso(today,365)) return error('date','오늘부터 1년 이내의 이용일을 골라 주세요.');
@@ -124,7 +130,8 @@ export async function externalBookingConflict(env, booking, { force = true } = {
 }
 
 export async function getBooking(env, code) {
-  return env.DB.prepare(`SELECT ${BOOKING_COLUMNS} FROM booking_requests WHERE code=?1`).bind(code).first();
+  const row=await env.DB.prepare(`SELECT ${BOOKING_COLUMNS} FROM booking_requests WHERE code=?1`).bind(code).first();
+  return row?{...row,selected_options:selectedBookingOptions(row)}:null;
 }
 
 async function paymentReview(env,{code,id,paidTime,time,memo}) {
@@ -181,9 +188,8 @@ export async function applyBookingPayment(env, { code,id,state,paid_at,refund_am
       const applied=await env.DB.batch([
         env.DB.prepare(`INSERT INTO reservations (code,status,space,date,start_min,end_min,customer_name,phone,people,purpose,channel,amount,pay_method,pay_status,paid_at,inquiry_ref,memo,refund_amount)
           SELECT code,'confirmed',room,date,start_min,end_min,customer_name,phone,people,purpose,'web',amount,'card_online',CASE WHEN refund_amount>0 THEN 'refunded' ELSE 'paid' END,?2,code,
-          '홈페이지 페이앱 결제 · ' || COALESCE(company,'') || ' · ' || COALESCE(requests,'') ||
-          CASE WHEN laptop_fee>0 THEN ' · 노트북 1대 ' || laptop_fee || '원' ELSE '' END,refund_amount FROM booking_requests
-          WHERE code=?1 AND ${payable} ON CONFLICT(code) DO NOTHING`).bind(code,paidTime.slice(0,10)),
+          ?3,refund_amount FROM booking_requests
+          WHERE code=?1 AND ${payable} ON CONFLICT(code) DO NOTHING`).bind(code,paidTime.slice(0,10),bookingReservationMemo(booking)),
         env.DB.prepare(`UPDATE booking_requests SET status='confirmed',payment_status=CASE WHEN refund_amount>0 THEN 'refund_pending' ELSE 'paid' END,payment_id=?2,paid_at=?3,
           expires_at=NULL,updated_at=?4 WHERE code=?1 AND ${payable}`).bind(code,String(id),paidTime,time)
       ]);

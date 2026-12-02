@@ -103,10 +103,10 @@ export async function reissueExpiredBooking(env, original) {
     env.DB.prepare(`INSERT INTO booking_requests
       (code,submission_id,fingerprint,created_at,updated_at,status,room,date,start_min,end_min,people,
       customer_name,phone,email,company,purpose,purpose_detail,requests,amount,consent,notice_version,
-      payment_status,payment_expires_at,reissued_from,laptop_fee)
+      payment_status,payment_expires_at,reissued_from,laptop_fee,options_json,memo)
       SELECT ?2,?3,b.fingerprint,?4,?4,'awaiting_payment',b.room,b.date,b.start_min,b.end_min,b.people,
       b.customer_name,b.phone,b.email,b.company,b.purpose,b.purpose_detail,b.requests,b.amount,b.consent,b.notice_version,
-      'sync_pending',datetime(b.date,'+'||b.start_min||' minutes'),b.code,b.laptop_fee
+      'sync_pending',datetime(b.date,'+'||b.start_min||' minutes'),b.code,b.laptop_fee,b.options_json,b.memo
       FROM booking_requests b JOIN booking_payapp_requests p ON p.code=b.code
       JOIN spacecloud_blocks s ON s.code=b.code
       WHERE b.code=?1 AND b.status='expired' AND b.payment_status='cancelled' AND b.paid_at IS NULL AND b.refund_amount=0

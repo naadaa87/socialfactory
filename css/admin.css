@@ -212,6 +212,12 @@ button.kpi:hover { border-color: var(--blue); }
 .rrow .a b { white-space: nowrap; }
 .rrow.cancelled { opacity: .55; }
 .rrow.cancelled .w b { text-decoration: line-through; }
+.option-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 5px 0; min-width: 0; white-space: normal; }
+.option-label { font-size: 11px; color: #795200; }
+.option-badge { display: inline-block; padding: 2px 6px; border: 1px solid #d9aa43; border-radius: 5px; background: #fff2ce; color: #624000; font-size: 12px; font-weight: 800; line-height: 1.4; white-space: normal; overflow-wrap: anywhere; }
+.reservation-note { display: block; margin: 6px 0; padding: 6px 8px; border-left: 3px solid #d9aa43; background: #fff9eb; color: var(--navy); font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reservation-note > b { font-size: inherit; }
+.option-reminder { color: #795200; line-height: 1.6; }
 .room-tag { display: inline-block; font-size: 11.5px; font-weight: 800; color: var(--blue); background: var(--blue-25); border-radius: 6px; padding: 1px 7px; margin-right: 6px; }
 .irow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 6px; border-top: 1px solid var(--line); align-items: center; }
 .irow:first-child { border-top: 0; }
@@ -272,6 +278,10 @@ button.kpi:hover { border-color: var(--blue); }
 .blk.cont-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .blk.cont-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .blk:hover { filter: brightness(1.05); outline: 2px solid rgba(24, 35, 58, .25); outline-offset: 1px; }
+.tl-row.has-options .tl-track { height: calc(72px + var(--timeline-option-count, 1) * 48px); }
+.blk .option-badges { display: flex; flex-wrap: wrap; white-space: normal; overflow: visible; opacity: 1; gap: 2px; margin: 4px 0; }
+.blk .option-label { color: inherit; font-size: 10px; }
+.blk .option-badge { display: inline-block; white-space: normal; overflow: visible; opacity: 1; font-size: 10.5px; padding: 1px 3px; }
 .tl-now { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--red); z-index: 3; pointer-events: none; }
 .tl-now::before { content: ""; position: absolute; top: -3px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--red); }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; color: var(--muted); }
@@ -298,6 +308,11 @@ button.kpi:hover { border-color: var(--blue); }
 .cal .ev.unpaid { background: var(--amber-bg); color: #5E4100; }
 .cal .ev.cancelled { background: #F1F3F7; color: var(--muted); text-decoration: line-through; }
 .cal .more { font-size: 11.5px; color: var(--muted); font-weight: 700; padding-left: 4px; }
+.cal .ev:has(.option-badges) { white-space: normal; overflow: visible; }
+.cal .option-badges { gap: 2px; margin: 3px 0 1px; }
+.cal .option-label { font-size: 9px; }
+.cal .option-badge { font-size: 10px; padding: 1px 3px; }
+.cal .option-overflow { border-left: 2px solid #d9aa43; }
 
 /* ===== 일자별 예약 ===== */
 .ls-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }

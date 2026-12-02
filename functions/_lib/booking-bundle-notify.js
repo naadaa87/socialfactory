@@ -109,7 +109,9 @@ async function registerSessions(env,row) {
       amount,list_amount,amount_note,pay_method,pay_status,paid_at,inquiry_ref,memo)
       VALUES(?1,'confirmed',?2,?3,?4,?5,?6,?7,?8,'공간대관','web',?9,?9,'일괄 결제 회차별 배분','card_online','paid',?10,?11,?12)`)
       .bind(reservationCode,bundle.room,session.date,bundle.start_min,bundle.end_min,clean(row.name,40)||'공간대관 고객',row.payer_phone||'',
-        bundle.people,session.amount,row.paid_at.slice(0,10),row.code,'홈페이지 일괄 결제 '+row.code+(bundle.options.length?' · '+optionsText(bundle):'')));
+        bundle.people,session.amount,row.paid_at.slice(0,10),row.code,
+        (bundle.options.length?'[선택 옵션] '+bundle.options.map(option=>option.label).join(' · ')+'\n':'')
+          +'홈페이지 일괄 결제 '+row.code+(bundle.options.length?' · '+optionsText(bundle):'')));
   }
   statements.push(env.DB.prepare("UPDATE booking_bundles SET confirmation_state='sync_pending',confirmation_error=NULL WHERE code=?1").bind(row.code));
   try {await env.DB.batch(statements);}

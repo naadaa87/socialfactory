@@ -69,8 +69,8 @@ function fixture(t) {
     return new Response('state=1&mul_no=3150000&payurl=https%3A%2F%2Fpayapp.kr%2Ftest-checkout');
   });
   const adminCall = async (body,authorized=true) => admin({ env,request:post(adminPath,body,authorized) });
-  const issue = async () => {
-    const response = await adminCall({ action:'issue', ...schedule, total:315000 });
+  const issue = async (extra={}) => {
+    const response = await adminCall({ action:'issue', ...schedule, total:315000,...extra });
     assert.equal(response.status,200);
     const {code,url}=await response.json();
     const link=new URL(url), token=link.searchParams.get('t');
@@ -424,4 +424,27 @@ test('a real reservation conflict still requires manual review when other dates 
   assert.equal(row.confirmation_state,'review');assert.equal(row.confirmation_error,'BUNDLE_CONFLICT');
   f.setCalendarFailure(false);assert.deepEqual((await runBookingBundleConfirmations(f.env)).results,[]);
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions').get().n,0);assert.equal(sends.length,0);
+});
+
+test('new bundle quotes accept the legacy speaker input as a free microphone and put selected options first in session memos',async t=>{
+  const f=fixture(t);confirmationMode(t,f);
+  const legacy=await(await f.adminCall({action:'preview',...schedule,speaker:true,mirror:true})).json();
+  const current=await(await f.adminCall({action:'preview',...schedule,microphone:true,mirror:true})).json();
+  assert.deepEqual(legacy.preview.options,current.preview.options);
+  assert.deepEqual(current.preview.options,[{label:'마이크 대여',fee:0},{label:'전신거울 대여',fee:0}]);assert.equal(current.preview.total,315000);
+  const invoice=await f.issue({microphone:true,mirror:true}),stored=f.db.prepare('SELECT details FROM booking_bundles WHERE code=?').get(invoice.code).details;
+  await f.pay(invoice);assert.equal(await(await notifyBundle(f,invoice)).text(),'SUCCESS');
+  const sessions=f.db.prepare('SELECT memo,amount FROM reservations WHERE inquiry_ref=?').all(invoice.code);
+  assert.equal(sessions.length,9);assert(sessions.every(row=>row.memo.startsWith('[선택 옵션] 마이크 대여 · 전신거울 대여\n') && row.amount===35000));
+  assert.equal(f.db.prepare('SELECT details FROM booking_bundles WHERE code=?').get(invoice.code).details,stored);
+});
+
+test('an already issued bundle keeps its original option snapshot and label during registration',async t=>{
+  const f=fixture(t);confirmationMode(t,f);const invoice=await f.issue({speaker:true});
+  const original=JSON.parse(f.db.prepare('SELECT details FROM booking_bundles WHERE code=?').get(invoice.code).details);
+  original.options[0].label='스피커 대여';const stored=JSON.stringify(original);
+  f.db.prepare('UPDATE booking_bundles SET details=? WHERE code=?').run(stored,invoice.code);
+  await f.pay(invoice);await notifyBundle(f,invoice);
+  assert.equal(f.db.prepare('SELECT details FROM booking_bundles WHERE code=?').get(invoice.code).details,stored);
+  assert(f.db.prepare('SELECT memo FROM reservations WHERE inquiry_ref=?').all(invoice.code).every(row=>row.memo.startsWith('[선택 옵션] 스피커 대여\n')));
 });

@@ -142,3 +142,16 @@ test('verified payment waits for the final calendar check without offering anoth
   assert(h.node('payment-title').textContent.includes('최종 일정을 확인'));assert(!h.node('payment-title').textContent.includes('예약이 확정되었습니다'));
   await h.poll();assert.equal(h.node('payment-title').textContent,'예약이 확정되었습니다');assert.equal(posts,0);assert.deepEqual(h.navigations,[]);
 });
+
+test('the authenticated standard booking status shows free options and a paid laptop without exposing a private memo',async()=>{
+  const h=harness(async()=>response({...pending,status:'paid',booking:{...pending.booking,status:'confirmed'},selected_options:[{id:'microphone',label:'마이크 대여',fee:0},{id:'mirror',label:'전신거울 대여',fee:0},{id:'laptop',label:'노트북 대여',fee:10000}],admin_memo:'PRIVATE STAFF NOTE',requests:'CUSTOMER MEMO',can_pay:false,can_start_payment:false,can_cancel:false}));
+  await h.flush();
+  const rows=h.node('payment-detail').children.map(n=>n.textContent);
+  assert(rows.includes('선택 옵션'));assert(rows.includes('마이크 대여 (무료) · 전신거울 대여 (무료) · 노트북 대여 (10,000원 · 청구금액 포함)'));
+  assert(!rows.includes('PRIVATE STAFF NOTE'));assert(!rows.includes('CUSTOMER MEMO'));assert.deepEqual(h.navigations,[]);
+});
+
+test('a rejected private status response never renders its option fields',async()=>{
+  const h=harness(async()=>({ok:false,status:403,json:async()=>({ok:false,selected_options:[{id:'microphone',label:'PRIVATE OPTION',fee:0}]})}));
+  await h.flush();assert(!h.node('payment-detail').children.some(n=>n.textContent.includes('PRIVATE OPTION')));assert.equal(h.node('payment-consent').hidden,true);
+});

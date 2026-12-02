@@ -38,6 +38,20 @@
   var room = function () { return (form.querySelector("[name=room]:checked") || {}).value || "r3"; };
   var capacity = function () { return +((pricing.rooms || {})[room()] || {}).max || { r1: 36, r2: 40, r3: 16, r4: 48, r5: 30 }[room()]; };
   var val = function (key) { return String(fields[key].value || "").trim(); };
+  var freeOptionLabels = { microphone: "마이크 대여", mirror: "전신거울 대여" };
+  var optionInputs = $$("[data-booking-option]");
+  var requestMemoLimit = fields.requests.maxLength > 0 ? fields.requests.maxLength : 1000;
+  var selectedOptions = function () { return optionInputs.filter(function (input) { return input.checked; }).map(function (input) { return input.value; }).filter(function (id) { return Object.prototype.hasOwnProperty.call(freeOptionLabels, id); }); };
+  var optionSummary = function (ids) { return ids.map(function (id) { return freeOptionLabels[id] + "(무료)"; }).join(" · "); };
+  var syncOptionMemo = function () {
+    var ids = selectedOptions(), text = String(fields.requests.value || "");
+    var lines = ["[선택 옵션] 마이크 대여", "[선택 옵션] 전신거울 대여", "[선택 옵션] 마이크 대여 · 전신거울 대여"];
+    var firstLine = text.split(/\r?\n/)[0];
+    if (lines.indexOf(firstLine) !== -1) text = text.slice(firstLine.length).replace(/^\r?\n/, "");
+    var prefix = ids.length ? "[선택 옵션] " + ids.map(function (id) { return freeOptionLabels[id]; }).join(" · ") : "";
+    fields.requests.maxLength = requestMemoLimit + (prefix ? prefix.length + 1 : 0);
+    fields.requests.value = prefix ? prefix + (text ? "\n" + text : "") : text;
+  };
   var selectedMinutes = function () { return { start: val("start_min") === "" ? NaN : +val("start_min"), end: val("end_min") === "" ? NaN : +val("end_min") }; };
   var setError = function (node, message) { node.textContent = message || ""; node.hidden = !message; };
   var syncDateBounds = function (now) { fields.date.min = now.date; fields.date.max = addDays(now.date, 365); };
@@ -161,6 +175,7 @@
     $("[data-summary-people]").textContent = val("people") ? val("people") + "명" : "인원을 입력해 주세요";
     $("[data-summary-time]").textContent = validTimes ? dateTime(val("date"), s.start) + " ~ " + dateTime(val("date"), s.end) : "날짜·시간을 골라 주세요";
     $("[data-summary-duration]").textContent = validTimes ? (s.end - s.start) / 60 + "시간" : "—";
+    $("[data-summary-options]").textContent = optionSummary(selectedOptions()) || "선택 없음";
     var amount = validTimes ? quote(pricing, room(), val("date"), s.start, s.end) : null;
     $("[data-summary-amount]").textContent = amount === null ? "—" : money(amount);
     var inlineText = amount === null ? "" : (s.end - s.start) / 60 + "시간 · 예상 대관료 " + money(amount);
@@ -254,8 +269,9 @@
   };
   var requestId = function () { return window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : "booking-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 15); };
   var requestPayload = function () {
+    syncOptionMemo();
     var s = selectedMinutes();
-    return { room: room(), date: val("date"), start_min: s.start, end_min: s.end, people: +val("people"), name: val("name"), phone: val("phone"), company: val("company"), email: val("email"), purpose: val("purpose"), purpose_detail: val("purpose_detail"), requests: val("requests"), consent: fields.consent.checked && fields.conditions.checked, website: val("website") };
+    return { room: room(), date: val("date"), start_min: s.start, end_min: s.end, people: +val("people"), name: val("name"), phone: val("phone"), company: val("company"), email: val("email"), purpose: val("purpose"), purpose_detail: val("purpose_detail"), options: selectedOptions(), requests: val("requests"), consent: fields.consent.checked && fields.conditions.checked, website: val("website") };
   };
   var showSuccess = function (data, payload) {
     finished = true; form.hidden = true;
@@ -264,6 +280,7 @@
     var summary = $("[data-success-summary]"); summary.textContent = "";
     var automatic = !!data.status_url;
     var rows = [["공간", roomNames[payload.room]], ["일시", dateTime(payload.date, payload.start_min) + " ~ " + dateTime(payload.date, payload.end_min)], ["인원", payload.people + "명"], ["예상 대관료", Number.isFinite(+data.amount) ? money(+data.amount) + " · 추가 요청 별도" : "확인 후 안내"], ["접수 상태", automatic ? "스페이스클라우드 일정 확인 중" : "운영자 확인 대기"]];
+    if (payload.options.length) rows.splice(3, 0, ["무료 옵션", optionSummary(payload.options)]);
     rows.forEach(function (row) { var wrap = document.createElement("div"), term = document.createElement("dt"), detail = document.createElement("dd"); term.textContent = row[0]; detail.textContent = row[1]; wrap.appendChild(term); wrap.appendChild(detail); summary.appendChild(wrap); });
     $("[data-success-message]").textContent = automatic ? "신청한 시간을 스페이스클라우드에서도 확보한 뒤 결제를 안내합니다. 아래에서 진행 상태를 확인하고 페이앱 결제까지 완료해 주세요. 결제 전에는 예약이 확정되지 않습니다." : "아직 예약이 확정된 상태는 아닙니다. 신청하신 일정과 요청사항을 확인한 뒤 연락드리며, 페이앱 결제 확인 후 최종 확정됩니다.";
     var statusLink = $("[data-booking-status-link]"); statusLink.hidden = true;
@@ -302,6 +319,7 @@
   fields.end_min.addEventListener("change", function () { setError(scheduleError, scheduleProblem()); renderSummary(); });
   fields.people.addEventListener("input", function () { var people = +val("people"); setError(scheduleError, people > capacity() ? roomNames[room()] + "은 최대 " + capacity() + "명입니다." : ""); renderSummary(); });
   fields.purpose.addEventListener("change", function () { var other = val("purpose") === "other"; fields.purpose_detail.required = other; $("[data-purpose-detail-note]").textContent = other ? "기타 선택 시 필수" : "선택"; });
+  optionInputs.forEach(function (input) { input.addEventListener("change", function () { syncOptionMemo(); renderSummary(); }); });
   $("[data-retry-availability]").addEventListener("click", loadAvailability);
   var params = new URLSearchParams(window.location.search), initialRoom = params.get("room");
   var initialRoomInput = $$("[name=room]").find(function (input) { return input.value === initialRoom; });
@@ -319,6 +337,9 @@
     var value = params.get(key), limit = fields[key].maxLength > 0 ? fields[key].maxLength : key === "purpose_detail" ? 500 : 2000;
     if (value !== null) fields[key].value = value.slice(0, limit);
   });
+  var initialOptions = params.getAll("options");
+  optionInputs.forEach(function (input) { input.checked = initialOptions.indexOf(input.value) !== -1; });
+  syncOptionMemo();
   fields.purpose_detail.required = val("purpose") === "other";
   $("[data-purpose-detail-note]").textContent = fields.purpose_detail.required ? "기타 선택 시 필수" : "선택";
   if (params.has("start_min") || params.has("end_min")) {
