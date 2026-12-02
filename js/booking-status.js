@@ -55,6 +55,11 @@
     if(j.booking){
       item('이용일',j.booking.date);item('예약 인원',j.booking.people+'명');
       item('예약 시간',showTime(j.booking.start_min)+' → '+showTime(j.booking.end_min));
+      var selectedOptions=Array.isArray(j.selected_options)?j.selected_options.filter(function(option){return option && typeof option.label==='string';}):[];
+      if(selectedOptions.length)item('선택 옵션',selectedOptions.map(function(option){
+        var fee=Number(option.fee);
+        return option.label+(Number.isFinite(fee) && fee>0?' ('+fee.toLocaleString('ko-KR')+'원 · 청구금액 포함)':' (무료)');
+      }).join(' · '));
     }
     if (j.bundle) {
       var bundle=j.bundle, list=document.createElement('ul'), days=document.createElement('dd'), heading=document.createElement('dt');

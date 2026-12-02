@@ -22,9 +22,10 @@ function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:t
   fields.purpose_detail.maxLength=200;fields.requests.maxLength=1000;
   fields.people.value='1';fields.start_min.selectedOptions;
   const radios=['r1','r2','r3','r4','r5'].map(key=>({...node('radio-'+key),value:key,checked:key==='r3'}));
+  const freeOptions=['microphone','mirror'].map(key=>Object.assign(node('option-'+key),{value:key}));
   const form=node('form');form.elements=fields;form.reportValidity=()=>true;
   form.querySelector=s=>s==='[name=room]:checked'?radios.find(r=>r.checked):radios.find(r=>s.includes('value="'+r.value+'"'));
-  const root={querySelector:s=>s==='[data-booking-form]'?form:node(s),querySelectorAll:s=>s==='[name=room]'?radios:[]};
+  const root={querySelector:s=>s==='[data-booking-form]'?form:node(s),querySelectorAll:s=>s==='[name=room]'?radios:s==='[data-booking-option]'?freeOptions:[]};
   node('[data-booking-success]').hidden=true;
   const document={hidden:false,addEventListener(type,fn){documentEvents[type]=fn;},querySelector:()=>root,createElement:tag=>{const x=node(Symbol(tag));x.value='';return x;}};
   let n=0;
@@ -32,7 +33,7 @@ function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:t
   const instrumented=code.replace(/\}\)\(\);\s*$/, 'window.hooks={quote,overlaps,dateIsReal,hm,dateTime,loadAvailability,selectedMinutes,availability,submitEvent:form.events};})();');
   const ClockDate=clock===undefined?Date:class extends Date {constructor(...args){super(...(args.length?args:[clock]));}static now(){return clock;}};
   vm.runInNewContext(instrumented,{window,document,fetch:fetcher,AbortController,URLSearchParams,Date:ClockDate,Event,console,setTimeout,clearTimeout});
-  return {hooks:window.hooks,fields,nodes,form,radios,windowEvents,documentEvents,intervals,document,advanceClock(ms){clock+=ms;}};
+  return {hooks:window.hooks,fields,nodes,form,radios,freeOptions,windowEvents,documentEvents,intervals,document,advanceClock(ms){clock+=ms;}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -252,11 +253,53 @@ test('uncertain network submission reuses its identifier on retry and never inve
   assert(h.nodes.get('[data-submit-error]').textContent.includes('같은 내용'));
 });
 
+test('free option changes keep a single managed memo line and preserve the complete customer memo',()=>{
+  const h=harness(),memo='마이크 2개 필요\n노트북 대여 1대 / '+ '가'.repeat(975);
+  h.fields.requests.value=memo;
+  const select=(index,checked)=>{h.freeOptions[index].checked=checked;h.freeOptions[index].events.change();};
+  select(0,true);assert.equal(h.fields.requests.value,'[선택 옵션] 마이크 대여\n'+memo);
+  select(1,true);assert.equal(h.fields.requests.value,'[선택 옵션] 마이크 대여 · 전신거울 대여\n'+memo);
+  select(1,true);assert.equal(h.fields.requests.value.split('[선택 옵션]').length,2);
+  assert(h.fields.requests.maxLength>1000);assert(h.nodes.get('[data-summary-options]').textContent.includes('마이크 대여(무료)'));
+  select(0,false);assert.equal(h.fields.requests.value,'[선택 옵션] 전신거울 대여\n'+memo);
+  select(1,false);assert.equal(h.fields.requests.value,memo);assert.equal(h.fields.requests.maxLength,1000);
+  assert.equal(h.nodes.get('[data-summary-options]').textContent,'선택 없음');
+});
+
+test('known free options from the estimate URL restore checkboxes and memo without trusting unknown options or prices',async()=>{
+  const h=harness(undefined,'?room=r3&date=2027-06-06&start_min=600&end_min=720&options=mirror&options=microphone&options=laptop&options=unknown&requests='+encodeURIComponent('추가 요청: 노트북 대여 2대. 별도 금액 안내를 요청합니다.')+'&amount=1');
+  await flush();assert(h.freeOptions.every(input=>input.checked));
+  assert.equal(h.fields.requests.value,'[선택 옵션] 마이크 대여 · 전신거울 대여\n추가 요청: 노트북 대여 2대. 별도 금액 안내를 요청합니다.');
+  assert.equal(h.nodes.get('[data-summary-amount]').textContent,'30,000원');
+  assert.equal(h.nodes.get('[data-summary-options]').textContent,'마이크 대여(무료) · 전신거울 대여(무료)');
+});
+
+test('a free option submission keeps canonical ids, the memo, and the success summary without adding a laptop charge',async()=>{
+  let sent;
+  const h=harness(async(url,options)=>{
+    if(options?.method==='POST'){sent=JSON.parse(options.body);return {ok:true,json:async()=>({ok:true,code:'B-FREE-OPTIONS',amount:30000})};}
+    return {ok:true,json:async()=>({ok:true,blocked:[]})};
+  },'?room=r3&date=2027-06-06&start_min=600&end_min=720&options=microphone&requests='+encodeURIComponent('노트북 대여 1대, 마이크 1개'));
+  await flush();h.fields.phone.value='01012345678';h.fields.name.value='테스트';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  await h.form.events.submit({preventDefault(){}});
+  assert.deepEqual(sent.options,['microphone']);assert.equal(sent.requests,'[선택 옵션] 마이크 대여\n노트북 대여 1대, 마이크 1개');
+  assert.equal(sent.amount,undefined);assert.equal(sent.laptop_fee,undefined);
+  assert(h.nodes.get('[data-success-summary]').children.some(row=>row.children[0].textContent==='무료 옵션'&&row.children[1].textContent==='마이크 대여(무료)'));
+});
+
+test('unrecognized customer memo headings survive option changes',()=>{
+  const h=harness(),memo='[선택 옵션] 내 장비 이름\n배치 요청';h.fields.requests.value=memo;
+  h.freeOptions[0].checked=true;h.freeOptions[0].events.change();
+  assert.equal(h.fields.requests.value,'[선택 옵션] 마이크 대여\n'+memo);
+  h.freeOptions[0].checked=false;h.freeOptions[0].events.change();assert.equal(h.fields.requests.value,memo);
+});
+
 test('new public pages provide complete input and communicate the actual approval process',()=>{
   const booking=readFileSync(new URL('../booking.html',import.meta.url),'utf8');
   const shop=readFileSync(new URL('../shop.html',import.meta.url),'utf8');
   for(const name of ['room','date','start_min','end_min','people','name','phone','company','email','purpose','purpose_detail','requests','consent','conditions']) assert(booking.includes(`name="${name}"`),name);
   assert(booking.includes('<option value="meeting">회의</option>'));assert(!booking.includes('</option value='));
   assert(booking.includes('예약 신청 단계'));assert(booking.includes('페이앱 결제'));assert(booking.includes('data-submit'));
+  assert(booking.includes('value="microphone"'));assert(booking.includes('value="mirror"'));assert(booking.includes('옵션명과 필요한 수량을 메모에도 꼭 남겨 주세요.'));
   assert(!shop.includes('/product/locker-month'));assert(!shop.includes('js/shop.js'));assert(shop.includes('현장 무인 키오스크 결제'));assert(shop.includes('id="policy"'));assert(shop.includes('/booking'));
 });

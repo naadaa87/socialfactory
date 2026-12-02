@@ -7,6 +7,7 @@ import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
 import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking,addBookingLaptop } from '../../_lib/booking-checkout.js';
 import { bookingNotificationSettings,ensureBookingNotifications,scheduleBookingNotices,testBookingOperatorSms,recoverBookingOperatorNotices,recoverBookingCustomerNotice } from '../../_lib/booking-notify.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
+import { selectedBookingOptions } from '../../_lib/booking-options.js';
 
 export async function onRequestGet({request,env}) {
   const denied = await adminGate(request,env); if (denied) return denied;
@@ -28,7 +29,7 @@ export async function onRequestGet({request,env}) {
     const {results:recentNotifications}=await env.DB.prepare('SELECT code,kind,recipient,last4,state,updated_at FROM booking_notifications WHERE code<>? ORDER BY updated_at DESC,created_at DESC LIMIT 40').bind('operator-test').all();
     const enriched=await Promise.all((results || []).map(async item=>{
       const sync=await getSync(env,item.code);
-      return {...item,sync_state:sync?.state || null,sync_error:sync?.error || null,notifications:byCode.get(item.code) || []};
+      return {...item,selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,notifications:byCode.get(item.code) || []};
     }));
     return json({ok:true,results:enriched,recentNotifications,notificationSettings:await bookingNotificationSettings(env),payapp:{ready:payappConfig(env).ready},sync:{enabled:syncEnabled(env),ready:syncEnabled(env) && String(env.SPACECLOUD_WORKER_TOKEN || '').length>=32}});
   } catch (error) {

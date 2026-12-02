@@ -686,7 +686,7 @@ test('a released expired invoice is replaced once, remains payable until use, an
   const sms=[],alimtalk=[];
   await withProvider(async calls=>{
     const env=enableLifecycleNotices(fixture());
-    const {data,input}=await create(env),original=data.code;
+    const {data,input}=await create(env,body({options:['microphone','mirror'],requests:'무료 대여 준비 요청'})),original=data.code;
     await done(env,await nextJob(env));
     env.sqlite.prepare("UPDATE booking_payapp_requests SET mul_no='987653' WHERE code=?").run(original);
     env.sqlite.prepare("UPDATE booking_requests SET payment_id='987653',approved_at=? WHERE code=?").run(kstTimestamp(Date.now()-3600000),original);
@@ -697,6 +697,7 @@ test('a released expired invoice is replaced once, remains payable until use, an
     assert.equal((await action()).status,409);
     assert.equal((await done(env,release,{proof:receipt(release,{verified_released:true})})).status,200);
     assert.equal((await getBooking(env,original)).status,'expired');
+    env.sqlite.prepare("UPDATE booking_requests SET memo='재발급 시 보존할 메모' WHERE code=?").run(original);
     const noticeCount=sms.length+alimtalk.length;
     const results=await Promise.all([action(),action()]);
     assert.deepEqual(results.map(result=>result.status),[202,202]);
@@ -713,6 +714,9 @@ test('a released expired invoice is replaced once, remains payable until use, an
     assert.equal(replacement.reissued_from,original);
     assert.equal(replacement.payment_expires_at,`${input.date} 10:00:00`);
     assert.equal(replacement.amount,data.amount);
+    assert.equal(replacement.options_json,'["microphone","mirror"]');
+    assert.equal(replacement.requests,'[선택 옵션] 마이크 대여 · 전신거울 대여\n무료 대여 준비 요청');
+    assert.equal(replacement.memo,'재발급 시 보존할 메모');
     assert.equal(paymentRow(env,original).status,'cancelled');
     assert.equal(calls.filter(call=>call.get('cmd')==='payrequest').length,2);
     assert.notEqual(paymentRow(env,original).token,paymentRow(env,renewal).token);

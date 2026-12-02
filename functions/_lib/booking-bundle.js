@@ -13,7 +13,7 @@ const timeLabel = minutes => String(Math.floor(minutes / 60)).padStart(2, '0') +
 
 export function quoteBookingBundle(body, now = Date.now()) {
   const invalid = message => paymentError('INVALID_BUNDLE', message, 400);
-  const { room, dates, start_min, end_min, people, laptop, speaker = false, mirror = false, cafe_amount = 0 } = body || {};
+  const { room, dates, start_min, end_min, people, laptop, speaker = false, microphone = speaker, mirror = false, cafe_amount = 0 } = body || {};
   if (typeof room !== 'string' || !Object.hasOwn(BOOKING_RATES.rooms, room)) throw invalid('이용할 방을 선택해 주세요.');
   if (!Array.isArray(dates) || !dates.length || dates.length > MAX_DATES || new Set(dates).size !== dates.length) throw invalid(DATE_MESSAGE);
   const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10);
@@ -25,11 +25,11 @@ export function quoteBookingBundle(body, now = Date.now()) {
   if (!Number.isInteger(people) || people < 1 || people > BOOKING_RATES.rooms[room].max) {
     throw invalid(`이 방은 최대 ${BOOKING_RATES.rooms[room].max}명까지 이용할 수 있습니다.`);
   }
-  if (![laptop,speaker,mirror].every(value => typeof value === 'boolean')
+  if (![laptop,speaker,microphone,mirror].every(value => typeof value === 'boolean')
       || !Number.isInteger(cafe_amount) || cafe_amount < 0 || cafe_amount > 10000000) throw invalid('옵션과 음료·다과 금액을 확인해 주세요.');
   const options = [
     ...(laptop ? [{ label:'노트북 1대', fee:LAPTOP_FEE }] : []),
-    ...(speaker ? [{ label:'스피커 대여', fee:0 }] : []),
+    ...(microphone ? [{ label:'마이크 대여', fee:0 }] : []),
     ...(mirror ? [{ label:'전신거울 대여', fee:0 }] : []),
     ...(cafe_amount ? [{ label:'음료·다과', fee:cafe_amount }] : [])
   ];

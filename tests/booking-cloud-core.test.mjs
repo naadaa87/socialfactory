@@ -7,6 +7,7 @@ import { kstToday,addDaysIso } from '../functions/_lib/admin.js';
 import { onRequestPost as submit } from '../functions/api/booking/requests.js';
 import { onRequestGet as availability } from '../functions/api/booking/availability.js';
 import { onRequestGet as list,onRequestPatch as update } from '../functions/api/admin/booking-requests.js';
+import { onRequestGet as paymentStatus } from '../functions/api/booking/payment-status.js';
 
 function setup(config) {
   const sqlite = new DatabaseSync(':memory:');
@@ -64,6 +65,53 @@ test('submission is idempotent, computes amount on server and does not confirm o
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM booking_requests').get().n,1);
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM reservations').get().n,0);
   const reused=await send(env,{...body,people:3});assert.equal(reused.status,409);assert.equal(reused.data.error,'submission-reused');
+});
+
+test('free options are canonical, price-neutral and visible in the paid reservation without losing customer or staff notes',async()=>{
+  const env=setup(),notes='마이크 2대 요청 · 의자 배치는 유지해 주세요.\n'+'가'.repeat(1000);
+  const body=value({options:['mirror','microphone'],requests:'[선택 옵션] 전신거울 대여\n[선택 옵션] 마이크 대여\n'+notes});
+  const created=await send(env,body),code=created.data.code;assert.equal(created.status,200);assert.equal(created.data.amount,calculateBookingAmount(body));
+  let booking=await getBooking(env,code);
+  assert.equal(booking.options_json,'["microphone","mirror"]');
+  assert.equal(booking.requests,'[선택 옵션] 마이크 대여 · 전신거울 대여\n'+notes);
+  assert.deepEqual(booking.selected_options.map(option=>option.id),['microphone','mirror']);
+  assert.equal((await send(env,{...body,options:['microphone','mirror'],requests:booking.requests})).data.code,code);
+  assert.equal((await send(env,{...body,options:[]})).status,409);
+  env.sqlite.prepare("UPDATE booking_requests SET status='awaiting_payment',payment_status='creating',laptop_fee=10000,amount=amount+10000,memo='운영자 메모 유지' WHERE code=?").run(code);
+  await applyBookingPayment(env,{code,id:'options-paid',state:'paid',paid_at:'20261202130000'});
+  const reservation=env.sqlite.prepare('SELECT * FROM reservations WHERE code=?').get(code);
+  assert(reservation.memo.startsWith('[선택 옵션] 마이크 대여 · 전신거울 대여 · 노트북 1대\n'));
+  assert.equal(reservation.memo.match(/\[선택 옵션\]/g).length,1);assert(reservation.memo.includes(notes));assert(reservation.memo.includes('운영자 메모 유지'));
+  assert.equal(reservation.amount,created.data.amount+10000);assert(reservation.memo.includes('노트북 1대 10000원'));
+  const adminRows=await (await list({request:new Request('https://example.test/api/admin/booking-requests',{headers:{authorization:'Bearer test-admin-bookings'}}),env})).json();
+  assert.deepEqual(adminRows.results[0].selected_options.map(option=>[option.id,option.fee]),[['microphone',0],['mirror',0],['laptop',10000]]);
+  env.sqlite.prepare("INSERT INTO booking_payapp_requests(code,kind,label,amount,token,mul_no,status) VALUES(?,'room','options',?,'public-options-token','options-paid','paid')").run(code,reservation.amount);
+  const publicStatus=await (await paymentStatus({request:new Request('https://example.test/api/booking/payment-status?code='+code+'&t=public-options-token'),env})).json();
+  assert.deepEqual(publicStatus.booking.selected_options.map(option=>option.id),['microphone','mirror','laptop']);
+  assert.deepEqual(publicStatus.selected_options,publicStatus.booking.selected_options);
+  assert(!JSON.stringify(publicStatus).includes('운영자 메모 유지'));assert(!JSON.stringify(publicStatus).includes(notes));
+});
+
+test('option validation rejects unknown or paid ids and removes only recognized generated memo prefixes',async()=>{
+  for(const options of [null,'microphone',['speaker'],['laptop'],['microphone','mirror','extra'],[{}]])assert.equal(validateBooking(value({options})).field,'options');
+  const custom='[선택 옵션] 마이크 2대 필요\n준비 가능 여부를 연락 주세요.';
+  assert.equal(validateBooking(value({options:[],requests:custom})).value.requests,custom);
+  assert.equal(validateBooking(value({options:[],requests:'[선택 옵션] 마이크 대여\n자유 메모'})).value.requests,'자유 메모');
+  assert.equal(validateBooking(value({requests:'[선택 옵션] 마이크 대여\n기존 고객 메모'})).value.requests,'[선택 옵션] 마이크 대여\n기존 고객 메모');
+  const full='가'.repeat(2000),prefix='[선택 옵션] 마이크 대여\n';
+  assert.equal(validateBooking(value({options:['microphone'],requests:prefix+full})).value.requests,prefix+full);
+  assert.equal(validateBooking(value()).value.options_json,undefined);
+});
+
+test('existing booking tables gain an empty options field without replacing legacy notes',async()=>{
+  const env=setup();env.sqlite.exec('ALTER TABLE booking_requests DROP COLUMN options_json');
+  await prepareBookings(env);
+  const legacy='[선택 옵션] 마이크 대여\n기존 메모 유지';
+  const created=await send(env,value({requests:legacy}));assert.equal(created.status,200);
+  const booking=await getBooking(env,created.data.code);assert.equal(booking.options_json,'[]');assert.equal(booking.requests,legacy);
+  env.sqlite.prepare("UPDATE booking_requests SET status='awaiting_payment',payment_status='creating' WHERE code=?").run(created.data.code);
+  await applyBookingPayment(env,{code:created.data.code,id:'legacy-options',state:'paid',paid_at:'20261202130000'});
+  assert(env.sqlite.prepare('SELECT memo FROM reservations WHERE code=?').get(created.data.code).memo.includes(legacy));
 });
 
 test('atomic conflict guards handle simultaneous requests, independent rooms and adjacent boundaries',async()=>{

@@ -180,8 +180,8 @@
           ? '<form class="mt" data-bundle-rename="'+esc(row.code)+'"><fieldset class="fs"><legend>예약자명 일괄 변경</legend>'
             + '<label class="f">예약자 이름<input class="input" name="reservation_name" maxlength="40" required value="'+esc(row.name || '')+'"></label>'
             + '<div class="acts"><button class="btn btn-light btn-sm" type="submit">예약자명 저장</button></div></fieldset></form>' : '';
-        return '<details class="card mt"'+(paid?' open':'')+'><summary>' + esc(info) + '</summary><p class="small">'
-          + esc(bundle.room.slice(1) + '번룸 · ' + time(bundle.start_min) + '–' + time(bundle.end_min) + ' · ' + bundle.people + '명' + (bundle.options.length ? ' · ' + bundle.options.map(function(option) { return option.label; }).join(', ') : ''))
+        return '<details class="card mt"'+(paid?' open':'')+'><summary>' + esc(info) + admin.optionBadges(bundle) + '</summary><p class="small">'
+          + esc(bundle.room.slice(1) + '번룸 · ' + time(bundle.start_min) + '–' + time(bundle.end_min) + ' · ' + bundle.people + '명')
           + '</p><p class="small">' + esc(days) + '</p><p class="small">결제 '+esc(row.paid_at || '대기')+(row.mul_no?' · 페이앱 '+esc(row.mul_no):'')+'</p>'+progress+verify+'<div class="acts">'+reconcile+notify+link+cancel+(registered?'<a class="btn btn-light btn-sm" href="/admin#board">예약현황 보기</a>':'')+'</div>'+rename+'<p class="small" role="status" data-bundle-result="'+esc(row.code)+'"></p></details>';
       }).join('') || '<p class="muted">발급한 일괄 결제 링크가 없습니다.</p>');
     }).catch(function (error) {

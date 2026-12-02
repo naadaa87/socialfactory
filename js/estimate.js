@@ -58,9 +58,9 @@
     (PR.options || []).forEach(function (o) {
       if (o.key === "laptop") {
         var q = Math.max(0, Math.min(10, parseInt(form.elements["opt-laptop"].value, 10) || 0));
-        if (q) { var v = q * (o.price || 0); sum += v; list.push({ name: o.name + " " + q + o.unit, amount: v, text: won(v) }); }
+        if (q) { var v = q * (o.price || 0); sum += v; list.push({ key: o.key, name: o.name + " " + q + o.unit, amount: v, text: won(v) }); }
       } else if (form.elements["opt-" + o.key] && form.elements["opt-" + o.key].checked) {
-        list.push({ name: o.name, amount: 0, text: o.price === 0 ? "무료" : (o.note || "별도 안내") });
+        list.push({ key: o.key, name: o.name, amount: 0, text: o.price === 0 ? "무료" : (o.note || "별도 안내") });
       }
     });
     return { list: list, sum: sum };
@@ -243,7 +243,10 @@
         var purposes = {"강연 · 세미나":"seminar","수업 · 교육":"education","회의 · 면접":"meeting","스터디":"study","워크숍 · 팀빌딩":"workshop","상영 · 촬영":"shooting"};
         booking.set("purpose", purposes[s.type] || "other"); booking.set("purpose_detail", s.type);
       }
-      var requestedOptions = options().list.map(function (item) { return item.name; });
+      var requestedOptions = options().list.filter(function (item) {
+        if (["microphone", "mirror"].indexOf(item.key) !== -1) { booking.append("options", item.key); return false; }
+        return true;
+      }).map(function (item) { return item.name; });
       if (requestedOptions.length) booking.set("requests", "추가 요청: " + requestedOptions.join(", ") + ". 가능 여부와 별도 금액 안내를 요청합니다.");
       actionUrl = "/booking?" + booking.toString();
       disabled = s.hours < 2 || !form.elements.date.validity.valid;

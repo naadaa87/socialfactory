@@ -11,7 +11,7 @@ export const BOOKING_SCHEMA = [
     room TEXT NOT NULL CHECK(room IN ('r1','r2','r3','r4','r5')), date TEXT NOT NULL,
     start_min INTEGER NOT NULL, end_min INTEGER NOT NULL, people INTEGER NOT NULL,
     customer_name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT, company TEXT,
-    purpose TEXT NOT NULL, purpose_detail TEXT, requests TEXT, amount INTEGER NOT NULL,
+    purpose TEXT NOT NULL, purpose_detail TEXT, requests TEXT, options_json TEXT NOT NULL DEFAULT '[]', amount INTEGER NOT NULL,
     consent INTEGER NOT NULL, notice_version TEXT NOT NULL, ip_hash TEXT,
     expires_at TEXT, approved_at TEXT, external_checked_at TEXT,
     payment_status TEXT NOT NULL DEFAULT 'unpaid', payment_id TEXT, payment_url TEXT,
@@ -56,6 +56,10 @@ export async function ensureBookingSchema(env) {
       }
       if (!results.some(column => column.name === 'laptop_fee')) {
         try { await env.DB.prepare('ALTER TABLE booking_requests ADD COLUMN laptop_fee INTEGER NOT NULL DEFAULT 0').run(); }
+        catch (error) { if (!/duplicate column/i.test(error.message)) throw error; }
+      }
+      if (!results.some(column => column.name === 'options_json')) {
+        try { await env.DB.prepare("ALTER TABLE booking_requests ADD COLUMN options_json TEXT NOT NULL DEFAULT '[]'").run(); }
         catch (error) { if (!/duplicate column/i.test(error.message)) throw error; }
       }
       await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_booking_reissued_from ON booking_requests(reissued_from)').run();
