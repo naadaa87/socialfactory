@@ -68,7 +68,7 @@ test('기존 승인 주문 자동 복구와 관리자 인증, 홈페이지 환�
  assert.equal((await patchPass({env:f.env,request:f.req('/api/admin/passes','PATCH',{id,action:'check-in'})})).status,200);
 });
 test('홈페이지 사본 때문에 대시보드·매출 금액이 두 배가 되지 않음',async t=>{
- const f=fixture(t),o=f.seed();await syncWebsiteOrder(f.env,o.oid);let result=await(await dashboard({env:f.env,request:f.req('/api/admin/dashboard')})).json();assert.equal(result.month.orders,4000);assert.equal(result.month.kiosk,0);assert.equal(result.month.total,4000);
+ const f=fixture(t),o=f.seed('cowork-2h',1,{startDate:'2026-11-03 18:00:00'});await syncWebsiteOrder(f.env,o.oid);let result=await(await dashboard({env:f.env,request:f.req('/api/admin/dashboard')})).json();assert.equal(result.month.orders,4000);assert.equal(result.month.kiosk,0);assert.equal(result.month.total,4000);
  result=await(await sales({env:f.env,request:f.req('/api/admin/sales?year=2026')})).json();assert.equal(result.total,4000);assert.equal(result.allTime.total,4000);assert.equal(result.thisMonth.total,4000);assert.equal(result.byMethod.kiosk,0);const without=await(await sales({env:f.env,request:f.req('/api/admin/sales?year=2026&orders=0')})).json();assert.equal(without.total,0);
  await f.feedback(o,'70',{mul_no:'555003',orig_mul_no:o.mul,orig_price:'4000',price:'1000'});result=await(await dashboard({env:f.env,request:f.req('/api/admin/dashboard')})).json();assert.equal(result.month.orders,3000);assert.equal(result.month.kiosk,0);assert.equal(result.month.total,3000);
 });

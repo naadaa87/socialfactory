@@ -19,6 +19,15 @@ test('기간별 결제 합계는 통합결제를 차량별 금액으로 합산�
 });
 test('관리자 인증 및 잘못된 조회 날짜 검증',async t=>{const f=await fixture(t);assert.equal((await onRequestGet({env:f.env,request:f.req('/api/admin/parking')})).status,401);for(const q of ['start=2026-02-30','start=2026-11-05&end=2026-11-04','basis=sql','end=bad'])assert.equal((await get(f,q)).status,400,q);assert.equal((await(await get(f)).json()).summary.paidAmount,0);});
 
+test('주차 매출의 기본 날짜는 이용일이며 결제일은 명시적으로 선택할 수 있음',async t=>{
+ const f=await fixture(t),o=await f.purchase(f.body());await f.cb(o);
+ f.db.prepare('UPDATE orders SET paid_at=? WHERE oid=?').run('2026-11-03 12:00:00',o.oid);
+ const use=await(await get(f,'start=2026-11-04&end=2026-11-04')).json();
+ assert.equal(use.period.basis,'visit');assert.equal(use.summary.paidAmount,o.amount);
+ const paid=await(await get(f,'basis=paid&start=2026-11-04&end=2026-11-04')).json();
+ assert.equal(paid.period.basis,'paid');assert.equal(paid.summary.paidAmount,0);
+});
+
 test('부분·전체 환불과 실매출은 통합결제별 1회 집계하고 차량 검색에서 환불을 임의 배분하지 않음',async t=>{
  const f=await fixture(t),o=await f.purchase(f.body({vehicles:[{plate:'123가4567',plateConfirm:'123가4567',ticket:'1h'},{plate:'234나5678',plateConfirm:'234나5678',ticket:'2h'}]}));await f.cb(o);
  const read=async q=>(await(await get(f,q)).json()).summary;

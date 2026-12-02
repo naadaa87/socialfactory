@@ -86,7 +86,8 @@
         <div class="card"><h2 class="ch"><span>답하지 않은 문의 <small>새 문의 · 오래된 순</small></span><button class="btn btn-light btn-xs" type="button" data-go="inq">문의 전체 →</button></h2><div id="dash-inq" class="rlist"></div></div>
       </div>
       <div class="card mt"><h2 class="ch"><span>다가오는 예약 <small>모레부터 7일</small></span><button class="btn btn-light btn-xs" type="button" data-go="list">일자별 예약 →</button></h2><div id="dash-upcoming" class="rlist"></div></div>
-      <div class="card mt"><h2 class="ch"><span>이번 달 매출 <small>결제일 기준 · 결제 완료</small></span><button class="btn btn-light btn-xs" type="button" data-go="sales">매출 자세히 →</button></h2><div id="dash-month"></div></div>
+      <div class="card mt"><h2 class="ch"><span>이번 달 매출 <small>이용일 기준 · 환불 차감</small></span><button class="btn btn-light btn-xs" type="button" data-go="sales">매출 자세히 →</button></h2><div id="dash-month"></div></div>
+      <p class="note mt" id="dash-unassigned" role="status" hidden></p>
       <div class="card mt"><h2 class="ch"><span>채널 바로가기 <small>새 창으로 열립니다</small></span></h2><div id="dash-links" class="ch-links"></div></div>
       <div class="card mt"><h2 class="ch"><span>최근 온라인 결제 <small>대관 · 이용권</small></span><button class="btn btn-light btn-xs" type="button" data-go="ord">주문 · 결제 →</button></h2><div id="dash-orders" class="rlist"></div></div>
     </section>
@@ -219,18 +220,19 @@
     <!-- 매출 -->
     <section class="view" id="view-sales" hidden>
       <header class="vh">
-        <div><h1>매출</h1><p class="muted small">예약·홈페이지·토스 이용권과 일반 단말기 결제의 매출을 모았습니다. 결제 전 예약은 미수금으로 따로 보여 줍니다.</p></div>
+        <div><h1>매출</h1><p class="muted small">기본은 이용일 기준입니다. 예약은 이용일, 이용권·사무실은 이용 시작일에 환불액을 차감한 금액을 합산합니다. 이용일이 없는 내역은 별도로 표시합니다.</p></div>
         <div class="acts">
           <select class="select select-sm" id="sl-year" aria-label="연도"></select>
           <select class="select select-sm" id="sl-provider" aria-label="결제사"><option value="all">전체 결제사</option><option value="payapp">페이앱만 보기</option></select>
-          <div class="seg" id="sl-basis" role="group" aria-label="집계 기준"><button type="button" data-basis="use">이용일 기준</button><button type="button" data-basis="paid" class="on">결제일 기준</button></div>
-          <label class="chk small"><input type="checkbox" id="sl-orders" checked> 홈페이지·프론트 이용권 포함</label>
+          <div class="seg" id="sl-basis" role="group" aria-label="집계 기준"><button type="button" data-basis="use" class="on">이용일 기준</button><button type="button" data-basis="paid">결제일 기준</button></div>
+          <label class="chk small"><input type="checkbox" id="sl-orders" checked> 홈페이지·이용권·사무실 포함</label>
           <button class="btn btn-light btn-sm" type="button" id="sl-csv">CSV 내려받기</button>
         </div>
       </header>
       <div class="kpis kpis-5" id="sl-kpis"></div>
       <div id="sl-summary-status" class="small muted" role="status"></div>
-      <p class="tiny muted">주차권 원가 차감 후 금액은 매출에서 주차권 판매 금액과 마진의 차이를 뺀 값입니다. 주차권 판매 금액은 결제일 기준으로 환불을 차감합니다. 시간권 마진은 등록 원가 확인 전까지 최초 1시간 무료 기준으로 계산합니다.</p>
+      <div class="note mt" id="sl-unassigned" role="status" hidden></div>
+      <p class="tiny muted">주차권 원가 차감 후 금액은 매출에서 주차권 판매 금액과 마진의 차이를 뺀 값입니다. 주차권 판매 금액도 선택한 이용일·결제일 기준에 맞춰 환불을 차감합니다. 시간권 마진은 등록 원가 확인 전까지 최초 1시간 무료 기준으로 계산합니다.</p>
       <div class="grid2 sl-grid">
         <div class="card"><h2 class="ch"><span>결제수단별 <small id="sl-year-label"></small></span></h2><div id="sl-methods" class="bars"></div></div>
         <div class="card"><h2 class="ch"><span>월별 추이</span></h2><div id="sl-chart" class="mchart"></div><div id="sl-chart-legend" class="mlegend small"></div></div>
@@ -240,7 +242,7 @@
         <div class="card"><h2 class="ch"><span>공간별</span></h2><div id="sl-spaces" class="bars"></div></div>
         <div class="card"><h2 class="ch"><span>채널별 매출 · 비중</span></h2><div id="sl-channels" class="bars"></div><details class="mt-s"><summary>채널별 상세보기</summary><div class="tbl-wrap" id="sl-channel-details"></div></details><p class="tiny muted mt" id="sl-channel-note"></p></div>
       </div>
-      <p class="tiny muted mt">매출 = 결제 완료 · 환불 예약의 (결제 금액 − 환불 금액). 취소했어도 환불하지 않은 금액은 매출로 남습니다. 결제일 기준은 결제일을 적지 않은 예약을 이용일로 셉니다. 홈페이지 이용권은 결제일 기준이며 부분 환불액을 차감하고 테스트 결제와 환불 · 취소 주문은 빠집니다.</p>
+      <p class="tiny muted mt">합계는 환불액을 이미 차감한 금액입니다. 취소수수료 등 남은 금액은 매출에 포함됩니다. 기간권·사무실은 이용 시작일에 합산하며, 여러 날짜의 일괄 대관은 개별 이용일로 나눕니다. 이용일 미등록 금액은 월별·연도별 합계에서 제외하고 전체 기간의 미등록 금액으로 따로 표시합니다(누적 총매출에는 포함). 결제일 기준은 직접 선택할 수 있습니다. 테스트 결제는 제외합니다.</p>
       <div class="card mt" id="payapp-sales-panel">
         <h2>페이앱 결제 내역</h2>
         <p class="small muted">홈페이지 결제와 판매자센터 직접 결제를 모았습니다. 직접 결제는 소셜팩토리 매출인지 확인한 뒤 합산하세요. 기존 예약에 이미 포함된 결제·메가스팟·주차·테스트는 제외할 수 있습니다.</p>
@@ -525,7 +527,7 @@
     <!-- 주문 · 결제 -->
     <section class="view" id="view-parking" hidden><div class="view-head"><div><h1>주차권 관리</h1><p class="muted">서버 자동 등록 상태와 차량별 처리 결과를 확인합니다. 확인이 필요한 건은 아마노 내역을 대조해 처리합니다. 결제 취소는 페이앱 판매자센터에서 처리하며 통보 결과가 자동 반영됩니다.</p></div><button class="btn btn-light" id="pk-admin-reload" type="button">새로고침</button></div><div id="pk-admin-status" class="note" role="status" aria-live="polite"></div>
 <section class="panel mt-24" id="pk-automation"><h2>아마노 서버 자동 등록</h2><p class="muted mt-16">기존 메가스팟 서버에 연결된 한아름건물 아마노 계정과 잔액을 사용합니다. 정상 결제 승인 후 아마노 입차를 바로 확인해 등록합니다. 주말·공휴일·야간을 포함해 미입차·미처리 차량은 1분 간격으로 다시 확인합니다.</p><p class="note mt-16" id="pk-automation-status" role="status">서버 연결 확인 중</p><p class="note mt-16" id="pk-paid-alert-status" role="status">관리자 결제 문자 연결 확인 중</p><ul class="small muted mt-16" id="pk-paid-alert-history"></ul><p class="note mt-16" id="pk-automation-alert-status" role="status">관리자 오류 문자 연결 확인 중</p><ul class="small muted mt-16" id="pk-automation-alert-history"></ul><p class="small muted mt-16">무료 1시간 우선 적용 · 주문별 최대 차감: 1/2/3시간권 3,000/6,000/9,000원, 당일권·24시간권 20,000원. 추가 충전 없음. 환불·정정 문의·중복 입차·등록 결과 불명은 자동 재등록을 중지합니다.</p><div class="toolbar mt-16"><button class="btn btn-primary" id="pk-automation-enable" data-pk-auto="enable" type="button" disabled>서버 자동 등록 켜기</button><button class="btn btn-light" id="pk-automation-disable" data-pk-auto="disable" type="button" disabled>자동 등록 중지</button><button class="btn btn-light" id="pk-automation-check" data-pk-auto="check" type="button">연결 확인</button></div></section><details class="panel mt-24"><summary>주차권 판매·운영 조건</summary><form id="pk-admin-settings" class="mt-24"><div class="pk-admin-grid"><label class="chk"><input type="checkbox" name="enabled"> 온라인 판매 켜기</label><label class="chk"><input type="checkbox" name="confirmed"> 운영 조건 확인 완료</label><label class="chk"><input type="checkbox" name="dailyEnabled"> 당일권 판매 (이용일 자정 종료)</label><label class="f">최대 처리 시간(분)<input class="input" name="process" type="number" min="1" max="180" required></label><label class="f">당일권 종료·재입차·초과 조건<textarea class="input" name="dailyDetails" rows="3" maxlength="400"></textarea></label></div><p class="small muted mt-16">자동 등록은 주말·공휴일·야간을 포함해 매일 24시간 처리합니다. 판매는 페이앱 연결과 주차 알림톡 4종 승인을 확인한 뒤 켤 수 있습니다.</p><button class="btn btn-primary mt-16" type="submit">운영 조건 저장</button><p id="pk-settings-message" role="status" aria-live="polite"></p></form></details>
-<div class="toolbar mt-24" style="flex-wrap:wrap" aria-label="빠른 기간 조회"><button class="btn btn-light" type="button" data-pk-period="today">오늘</button><button class="btn btn-light" type="button" data-pk-period="yesterday">어제</button><button class="btn btn-light" type="button" data-pk-period="week" title="월요일부터 일요일까지">이번 주</button><button class="btn btn-light" type="button" data-pk-period="month">이번 달</button></div><div class="toolbar mt-16" style="flex-wrap:wrap"><label class="f">날짜 기준<select class="select" id="pk-admin-date-basis"><option value="paid">결제일</option><option value="visit">이용일</option></select></label><label class="f">시작일<input class="input" style="min-width:0;max-width:100%" type="date" id="pk-admin-start"></label><label class="f">종료일<input class="input" style="min-width:0;max-width:100%" type="date" id="pk-admin-end"></label><button class="btn btn-light" id="pk-admin-period-reset" type="button">기간 초기화</button></div><p class="note mt-16" id="pk-admin-summary" role="status" aria-live="polite">기간을 선택하면 결제 차량 대수와 결제금액 합계를 확인할 수 있습니다.</p><div class="toolbar mt-16" style="flex-wrap:wrap"><div class="panel" style="flex:1 1 180px;min-width:0"><small>결제금액</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-paid">—</strong></div><div class="panel" style="flex:1 1 180px;min-width:0"><small>환불금액</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-refunded">—</strong></div><div class="panel" style="flex:1 1 180px;min-width:0"><small>실매출 (환불 차감 후)</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-net">—</strong></div></div><div class="toolbar mt-24"><select class="select" id="pk-admin-filter" aria-label="주차권 상태"><option value="all">전체 구매 내역</option><option value="paid">결제 완료</option><option value="applied">등록 완료</option><option value="queue">처리 대기</option><option value="requested">입차 접수</option></select><input class="input" id="pk-admin-q" placeholder="차량번호·주문번호·이름·휴대폰" aria-label="주차권 검색"><button class="btn btn-light" id="pk-admin-search" type="button">검색</button><button class="btn btn-light" id="pk-admin-export" type="button">엑셀 다운로드</button></div><div class="table-wrap mt-16"><table class="table"><thead><tr><th>차량 · 고객</th><th>이용일 · 주차권</th><th>결제일시 · 금액 · 등록</th><th>처리</th></tr></thead><tbody id="pk-admin-rows"></tbody></table></div><div id="pk-admin-editor" class="panel mt-24" hidden></div><h2 class="mt-24">주차 알림톡 발송 이력</h2><p class="small muted">‘발송 접수’는 업체가 요청을 받은 상태입니다. 실제 도착은 알리고 전송내역에서 확인합니다. 결과 미확인 건은 자동 재발송하지 않습니다.</p><div class="table-wrap mt-16"><table class="table"><thead><tr><th>주문번호</th><th>종류</th><th>결과</th><th>시각 · 메시지 번호</th></tr></thead><tbody id="pk-admin-events"></tbody></table></div></section>
+<div class="toolbar mt-24" style="flex-wrap:wrap" aria-label="빠른 기간 조회"><button class="btn btn-light" type="button" data-pk-period="today">오늘</button><button class="btn btn-light" type="button" data-pk-period="yesterday">어제</button><button class="btn btn-light" type="button" data-pk-period="week" title="월요일부터 일요일까지">이번 주</button><button class="btn btn-light" type="button" data-pk-period="month">이번 달</button></div><div class="toolbar mt-16" style="flex-wrap:wrap"><label class="f">날짜 기준<select class="select" id="pk-admin-date-basis"><option value="visit">이용일</option><option value="paid">결제일</option></select></label><label class="f">시작일<input class="input" style="min-width:0;max-width:100%" type="date" id="pk-admin-start"></label><label class="f">종료일<input class="input" style="min-width:0;max-width:100%" type="date" id="pk-admin-end"></label><button class="btn btn-light" id="pk-admin-period-reset" type="button">기간 초기화</button></div><p class="note mt-16" id="pk-admin-summary" role="status" aria-live="polite">기간을 선택하면 결제 차량 대수와 결제금액 합계를 확인할 수 있습니다.</p><div class="toolbar mt-16" style="flex-wrap:wrap"><div class="panel" style="flex:1 1 180px;min-width:0"><small>결제금액</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-paid">—</strong></div><div class="panel" style="flex:1 1 180px;min-width:0"><small>환불금액</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-refunded">—</strong></div><div class="panel" style="flex:1 1 180px;min-width:0"><small>실매출 (환불 차감 후)</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-net">—</strong></div></div><div class="toolbar mt-24"><select class="select" id="pk-admin-filter" aria-label="주차권 상태"><option value="all">전체 구매 내역</option><option value="paid">결제 완료</option><option value="applied">등록 완료</option><option value="queue">처리 대기</option><option value="requested">입차 접수</option></select><input class="input" id="pk-admin-q" placeholder="차량번호·주문번호·이름·휴대폰" aria-label="주차권 검색"><button class="btn btn-light" id="pk-admin-search" type="button">검색</button><button class="btn btn-light" id="pk-admin-export" type="button">엑셀 다운로드</button></div><div class="table-wrap mt-16"><table class="table"><thead><tr><th>차량 · 고객</th><th>이용일 · 주차권</th><th>결제일시 · 금액 · 등록</th><th>처리</th></tr></thead><tbody id="pk-admin-rows"></tbody></table></div><div id="pk-admin-editor" class="panel mt-24" hidden></div><h2 class="mt-24">주차 알림톡 발송 이력</h2><p class="small muted">‘발송 접수’는 업체가 요청을 받은 상태입니다. 실제 도착은 알리고 전송내역에서 확인합니다. 결과 미확인 건은 자동 재발송하지 않습니다.</p><div class="table-wrap mt-16"><table class="table"><thead><tr><th>주문번호</th><th>종류</th><th>결과</th><th>시각 · 메시지 번호</th></tr></thead><tbody id="pk-admin-events"></tbody></table></div></section>
     <section class="view" id="view-ord" hidden>
       <header class="vh"><div><h1>주문 · 결제</h1><p class="muted small">대관 결제링크와 홈페이지 온라인 결제 내역을 확인합니다. 페이앱 취소·환불 결과는 통보에 따라 반영됩니다.</p></div></header>
       <div class="filters">
@@ -784,6 +786,7 @@
         <form id="office-invoice-form" class="form">
           <div class="f"><label for="office-inquiry">상담 접수 내역</label><select class="input" id="office-inquiry" name="inquiry_id" required><option value="">불러오는 중</option></select></div>
           <div class="f"><label for="office-invoice-label">청구 항목 · 이용기간</label><input class="input" id="office-invoice-label" name="label" maxlength="80" placeholder="예: B호 12월 월 이용료" required></div>
+          <div class="f"><label for="office-use-date">이용 시작일</label><input class="input" id="office-use-date" name="use_date" type="date" required><small class="muted">매출을 합산할 이용 시작일을 입력해 주세요.</small></div>
           <div class="f"><label for="office-invoice-amount">이번 청구금액 (부가세 포함, 원)</label><input class="input" id="office-invoice-amount" name="amount" type="number" min="1000" max="100000000" step="1" required></div>
           <label class="chk"><input type="checkbox" name="contract_confirmed" required> <span>공실·입주일·이용기간·납부 방식과 이번 청구금액을 고객과 확인했습니다.</span></label>
           <div class="acts"><button class="btn btn-primary" type="submit" id="office-invoice-submit">페이앱 결제 링크 만들기</button></div>
@@ -955,8 +958,8 @@
 </div>
 <script src="/js/booking-rates.js?v=customer-audit-20261106"></script>
 <script src="/js/site-config.js?v=payapp-gu-20261116"></script>
-<script src="/js/admin.js?v=spacecloud-selected-options-20261202"></script>
-<script src="/js/admin-bookings.js?v=operator-sms-options-20261202"></script>
+<script src="/js/admin.js?v=sales-use-date-20261202"></script>
+<script src="/js/admin-bookings.js?v=sales-use-date-20261202"></script>
 <script src="/js/admin-booking-bundles.js?v=bundle-contact-reuse-20261202"></script>
 <script src="/js/admin-booking-cloud.js?v=20261118-continuous-sync"></script>
 <script src="/js/admin-toss-sales.js?v=20261106-sort"></script>
@@ -969,9 +972,9 @@
 <script src="/js/admin-passes.js?v=guest20261103"></script>
 <script src="/js/admin-kiosk-products.js?v=20261030-products-submenu"></script>
 <script src="/js/admin-board-devices.js?v=20261031-direct"></script>
-<script src="/js/admin-kpi.js?v=kpi-20261116"></script>
+<script src="/js/admin-kpi.js?v=sales-use-date-20261202"></script>
 <script src="/js/admin-community.js?v=cm-20261117"></script>
 <script src="/js/vendor/qrcode.js?v=mk-20261121"></script>
 <script src="/js/admin-meet.js?v=mk-20261121"></script>
-<script src="/js/parking-periods.js?v=20261116"></script><script src="/js/admin-parking.js?v=period-24h-20261116"></script><script src="/js/admin-parking-automation.js?v=instant-guidance-20261114"></script></body>
+<script src="/js/parking-periods.js?v=20261116"></script><script src="/js/admin-parking.js?v=sales-use-date-20261202"></script><script src="/js/admin-parking-automation.js?v=instant-guidance-20261114"></script></body>
 </html>

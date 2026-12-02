@@ -7,7 +7,7 @@ import { kstToday,addDaysIso } from '../functions/_lib/admin.js';
 import { payappConfig,createPayment,ensurePayappSchema,validateFeedback,recordFeedback,validPayappUrl,parseProviderTime,cancelBookingPayment } from '../functions/_lib/booking-payapp.js';
 import { onRequestPost as feedback } from '../functions/api/booking/payapp-feedback.js';
 import { onRequestGet as paymentStatus,onRequestPost as acceptPayment } from '../functions/api/booking/payment-status.js';
-import { onRequestGet as officeList,onRequestPost as officeCreate } from '../functions/api/admin/booking-payapp.js';
+import { onRequestGet as officeList,onRequestPost as officeCreate,onRequestPatch as officeDate } from '../functions/api/admin/booking-payapp.js';
 import { onRequestPost as submit } from '../functions/api/booking/requests.js';
 import { getBooking } from '../functions/_lib/booking.js';
 
@@ -21,7 +21,7 @@ function fixture(configured=true) {
 }
 const stamp=(time=Date.now())=>new Date(time+9*3600000).toISOString().slice(0,19).replace(/\D/g,'');
 const post=(path,body,{admin=false,origin=ORIGIN}={})=>new Request(ORIGIN+path,{method:'POST',headers:{'content-type':'application/json',origin,...(admin?{authorization:'Bearer test-only-admin'}:{})},body:JSON.stringify(body)});
-const payment=(extra={})=>({code:'OF-TEST-0001',kind:'office',label:'독립사무실 월 이용료',amount:275000,phone:'01012345678',...extra});
+const payment=(extra={})=>({code:'OF-TEST-0001',kind:'office',label:'독립사무실 월 이용료',amount:275000,phone:'01012345678',use_date:'2026-11-01',...extra});
 const row=(env,code='OF-TEST-0001')=>env.sqlite.prepare('SELECT * FROM booking_payapp_requests WHERE code=?').get(code);
 async function issue(env,options=payment()) {
   const previous=globalThis.fetch;globalThis.fetch=async()=>new Response('state=1&mul_no=123456&payurl=https%3A%2F%2Fpayapp.kr%2Ftest-payment');
@@ -59,6 +59,8 @@ test('payment issuance returns only its own consent checkout URL and retries do 
     const first=await createPayment(env,payment()),second=await createPayment(env,payment());assert.deepEqual(second,first);assert.equal(calls,1);
     assert(first.url.startsWith(ORIGIN+'/booking-status?'));assert(!first.url.includes('payapp.kr'));assert.equal(new URL(first.url).searchParams.get('t'),row(env).token);
     await assert.rejects(createPayment(env,payment({amount:999000})),error=>error.code==='PAYMENT_MISMATCH');assert.equal(calls,1);
+    assert.equal(row(env).use_date,'2026-11-01');
+    await assert.rejects(createPayment(env,payment({use_date:'2026-12-01'})),error=>error.code==='PAYMENT_MISMATCH');assert.equal(calls,1);
   }finally{globalThis.fetch=previous;}
   for(const url of ['http://payapp.kr/x','https://payapp.kr.evil.test/x','https://user:pass@payapp.kr/x','javascript:alert(1)'])assert.equal(validPayappUrl(url),false);
 });
@@ -122,16 +124,19 @@ test('office invoices require admin access, a real office inquiry and explicit c
   env.sqlite.prepare(`INSERT INTO inquiries(receipt,submission_id,purpose,name,phone,message,consent) VALUES ('SF-TEST-OFFICE','test-office-submission','office','입주 담당자','01012345678','입주 상담',1)`).run();
   env.sqlite.prepare(`INSERT INTO inquiries(receipt,submission_id,purpose,name,phone,message,consent) VALUES ('SF-TEST-ROOM','test-room-submission','rental','대관 담당자','01012345678','대관 문의',1)`).run();
   const inquiry=env.sqlite.prepare("SELECT id FROM inquiries WHERE purpose='office'").get(),nonOffice=env.sqlite.prepare("SELECT id FROM inquiries WHERE purpose='rental'").get();
-  const body={inquiry_id:inquiry.id,amount:275000,label:'독립사무실 B호 월 이용료',contract_confirmed:true};
+  const body={inquiry_id:inquiry.id,amount:275000,label:'독립사무실 B호 월 이용료',contract_confirmed:true,use_date:'2026-11-01'};
   try {
     assert.equal((await officeCreate({request:post('/api/admin/booking-payapp',body),env})).status,401);
     assert.equal((await officeCreate({request:post('/api/admin/booking-payapp',{...body,contract_confirmed:false},{admin:true}),env})).status,400);
     assert.equal((await officeCreate({request:post('/api/admin/booking-payapp',{...body,inquiry_id:nonOffice.id},{admin:true}),env})).status,404);
     assert.equal((await officeCreate({request:post('/api/admin/booking-payapp',{...body,amount:1},{admin:true}),env})).status,400);assert.equal(calls,0);
+    for(const use_date of [null,'','2026-02-30','2026-13-01','2026-1-01'])assert.equal((await officeCreate({request:post('/api/admin/booking-payapp',{...body,use_date},{admin:true}),env})).status,400);
+    assert.equal(calls,0);
     const response=await officeCreate({request:post('/api/admin/booking-payapp',body,{admin:true}),env});assert.equal(response.status,200);const data=await response.json();assert(data.url.startsWith(ORIGIN+'/booking-status?'));assert.equal(calls,1);
     const listing=await officeList({request:new Request(ORIGIN+'/api/admin/booking-payapp',{headers:{authorization:'Bearer test-only-admin'}}),env});const list=await listing.json();
     assert.equal(list.results.length,1);assert(list.results[0].pay_url.startsWith(ORIGIN+'/booking-status?'));assert(!('token'in list.results[0]));
     assert.equal(list.inquiries.length,1);
+    assert.equal(list.results[0].use_date,body.use_date);
   }finally{globalThis.fetch=previous;}
 });
 
@@ -155,6 +160,38 @@ test('pending then paid feedback confirms a room once, ignores duplicate and old
   assert.equal((await deliver(env,mismatch)).status,403);assert.equal(row(env,code).refund_amount,8000);
   assert.equal(await(await deliver(env,paid)).text(),'SUCCESS');assert.equal(row(env,code).status,'partial_refund');
   assert.equal(await(await deliver(env,await signed(env,row(env,code),{pay_state:'9'}))).text(),'SUCCESS');assert.equal(row(env,code).status,'refunded');assert.equal((await getBooking(env,code)).status,'cancelled');
+});
+
+test('legacy office invoices gain an empty use date through the administrator API without inventing a payment-date fallback',async()=>{
+  const env=fixture();
+  env.sqlite.exec('ALTER TABLE booking_payapp_requests DROP COLUMN use_date');
+  env.sqlite.prepare("INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status,paid_at,merchant_userid) VALUES('OF-LEGACY','office','기존 청구',275000,'legacy-token','paid','2026-10-30 12:00:00',?)").run(env.PAYAPP_USERID);
+  const response=await officeList({request:new Request(ORIGIN+'/api/admin/booking-payapp',{headers:{authorization:'Bearer test-only-admin'}}),env});
+  assert.equal(response.status,200);const result=await response.json();
+  assert.equal(result.results.find(item=>item.code==='OF-LEGACY').use_date,null);
+  const legacy=row(env,'OF-LEGACY');assert.equal(legacy.amount,275000);assert.equal(legacy.paid_at,'2026-10-30 12:00:00');
+  assert.equal(legacy.merchant_account,'blank');assert.equal(legacy.merchant_userid,env.PAYAPP_USERID);
+  await ensurePayappSchema(env);assert.equal(row(env,'OF-LEGACY').use_date,null);
+});
+
+test('office use-date corrections preserve merchant, payment and refund data and cannot edit room or bundle invoices',async()=>{
+  const env=fixture(),previous=globalThis.fetch;let calls=0;
+  env.sqlite.prepare("INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status,paid_at,refund_amount,merchant_userid) VALUES('OF-LEGACY','office','기존 청구',275000,'legacy-token','partial_refund','2026-10-30 12:00:00',5000,?)").run(env.PAYAPP_USERID);
+  for(const [code,kind] of [['ROOM-LEGACY','room'],['BUNDLE-LEGACY','room_bundle']])env.sqlite.prepare("INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status) VALUES(?,?,'기존 청구',30000,'room-token','paid')").run(code,kind);
+  const patch=(body,admin=true)=>officeDate({request:new Request(ORIGIN+'/api/admin/booking-payapp',{method:'PATCH',headers:{'content-type':'application/json',origin:ORIGIN,...(admin?{authorization:'Bearer test-only-admin'}:{})},body:JSON.stringify(body)}),env});
+  globalThis.fetch=async()=>{calls++;throw new Error('date corrections must not contact PayApp');};
+  try {
+    assert.equal((await patch({code:'OF-LEGACY',use_date:'2026-11-01'},false)).status,401);
+    for(const use_date of [null,'','2026-02-30','2026-11-31'])assert.equal((await patch({code:'OF-LEGACY',use_date})).status,400);
+    for(const extra of [{amount:1},{status:'paid'},{paid_at:'2026-12-01'},{refund_amount:0},{merchant_account:'gu'},{merchant_userid:'other'}])assert.equal((await patch({code:'OF-LEGACY',use_date:'2026-11-01',...extra})).status,400);
+    for(const code of ['ROOM-LEGACY','BUNDLE-LEGACY','OF-UNKNOWN'])assert.equal((await patch({code,use_date:'2026-11-01'})).status,404);
+    await ensurePayappSchema(env);const before=row(env,'OF-LEGACY');
+    const response=await patch({code:'OF-LEGACY',use_date:'2026-11-01'});assert.equal(response.status,200);
+    const after=row(env,'OF-LEGACY');assert.equal(after.use_date,'2026-11-01');
+    for(const key of Object.keys(before).filter(key=>!['use_date','updated_at'].includes(key)))assert.equal(after[key],before[key],key);
+    assert.equal((await patch({code:'OF-LEGACY',use_date:'2028-02-29'})).status,200);
+    assert.equal(calls,0);
+  }finally{globalThis.fetch=previous;}
 });
 
 test('a rejected excess partial refund does not poison the ledger for later valid events',async()=>{

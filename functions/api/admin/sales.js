@@ -1,3 +1,4 @@
+import { salesBasis,useDateSQL,orderUseDateSQL,passUseSource,bundleUseSalesSource,unassignedSales } from '../../_lib/sales-basis.js';
 import { netOrderAmount } from "../../_lib/payapp.js";
 import { ensureAutomation } from "../../_lib/parking-automation.js";
 import {ensurePayappSales,payappSource,payappOnlySummary} from '../../_lib/payapp-sales.js';
@@ -7,7 +8,7 @@ import { calendarPaymentGaps, calendarReservationId, ensureSpacecloudSales, rese
  *
  * - 예약 매출: 결제 완료 · 환불 건의 (금액 − 환불 금액). 결제 전(미수) 건은 매출에 넣지 않고 미수금으로 따로 셉니다.
  *   취소했어도 환불하지 않은 금액(취소 수수료)은 매출로 남습니다.
- * - basis=use  : 이용일 기준  · basis=paid : 결제일 기준 (기본)
+ * - basis=use  : 이용일 기준 (기본)  · basis=paid : 결제일 기준
  * - orders=1   : 홈페이지에서 온라인으로 결제한 주문도 '홈페이지 온라인 결제'로 함께 더합니다 (테스트 결제 제외).
  *               토스프론트 · 관리자 직접 발급 이용권(pass_payments)도 '토스프론트 이용권'으로 함께 더합니다 (결제일 기준, 환불 차감).
  */
@@ -17,12 +18,13 @@ import { adminGate, PAY_METHODS, SPACES, CHANNELS, kstToday } from "../../_lib/a
 import { ensureTossSales, TOSS_SOURCE, PASS_SALES_SOURCE } from "../../_lib/toss-sales.js";
 import { OFFICE_SALES_FROM, BUNDLE_SALES_FROM } from '../../_lib/booking-payapp.js';
 
-async function parkingSalesSummary(env, year, thisYm, lastYm) {
+async function parkingSalesSummary(env, year, thisYm, lastYm, basis) {
+  const date = basis === "paid" ? "o.paid_at" : useDateSQL("CASE WHEN MIN(p.visit_date)=MAX(p.visit_date) THEN MIN(p.visit_date) END");
   // A payment can cover several vehicles. Count the sale and its refunds once per payment.
   // Until registration confirms the cost, hourly tickets assume the first hour is free.
   const row = await env.DB.prepare(`
     WITH parking_payments AS (
-      SELECT substr(o.paid_at, 1, 7) AS ym,
+      SELECT substr(${date}, 1, 7) AS ym,
         o.amount - pg.refunded_amount AS sales,
         SUM(CASE
           WHEN pg.refunded_amount > 0 THEN 0
@@ -78,6 +80,7 @@ export async function onRequestGet({ request, env }) {
   const today = kstToday();
   const year = /^\d{4}$/.test(u.searchParams.get("year") || "") ? u.searchParams.get("year") : today.slice(0, 4);
   const provider=u.searchParams.get('provider')||'all';
+  const basis=salesBasis(u.searchParams.get("basis"));
   if(!['all','payapp'].includes(provider))return json({ok:false,message:'결제사 필터를 확인해 주세요.'},400);
   await ensureSpacecloudSales(env);
   const part = u.searchParams.get("part");
@@ -90,18 +93,19 @@ export async function onRequestGet({ request, env }) {
   const lastYm = new Date(Date.parse(thisYm + "-01T00:00:00Z") - 864e5).toISOString().slice(0, 7);
   const withOrders = u.searchParams.get("orders") !== "0";
   const parking = provider === "payapp" || withOrders
-    ? await parkingSalesSummary(env, year, thisYm, lastYm) : { parkingMargin: null, parkingSales: null };
-  if (provider === "payapp") return json({ ...await payappOnlySummary(env, year, today), ...parking });
+    ? await parkingSalesSummary(env, year, thisYm, lastYm, basis) : { parkingMargin: null, parkingSales: null };
+  if (provider === "payapp") return json({ ...await payappOnlySummary(env, year, today, basis), ...parking });
   const PAYAPP_DIRECT=payappSource(env);
-  const basis = clean(u.searchParams.get("basis") || "", 6) === "use" ? "use" : "paid";
-  const dcol = basis === "paid" ? "COALESCE(paid_at, date)" : "date";
+  const dcol = basis === "paid" ? "COALESCE(paid_at, date)" : useDateSQL("date");
+  const orderDate=basis==="paid"?"paid_at":orderUseDateSQL(), kioskDate=basis==="paid"?"paid_at":useDateSQL("starts_at"), invoiceDate=basis==="paid"?"paid_kst":useDateSQL("use_date"), directDate=basis==="paid"?"paid_at":"NULL";
+  const BUNDLE=basis==="paid"?BUNDLE_SALES_FROM:bundleUseSalesSource();
   const NET = "MAX(amount - refund_amount, 0)";
   const PAID = "pay_status IN ('paid', 'refunded')";
   const all = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).all()).results || []; } catch (e) { console.error("sales", e && e.message); return []; } };
   const one = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).first()) || {}; } catch (e) { console.error("sales", e && e.message); return {}; } };
 
   const methods = Object.keys(PAY_METHODS).concat(['toss_terminal','payapp_direct'], withOrders ? ["orders", "kiosk", "office_payapp", "room_bundle"] : []);
-  const KIOSK = `FROM ${PASS_SALES_SOURCE} WHERE channel <> 'website' AND status IN ('paid', 'refunded') AND test_mode = 0 AND paid_at IS NOT NULL`;
+  const KIOSK = `FROM ${basis==="paid"?PASS_SALES_SOURCE:passUseSource(PASS_SALES_SOURCE)} WHERE channel <> 'website' AND status IN ('paid', 'refunded') AND test_mode = 0 AND paid_at IS NOT NULL`;
   const KNET = "MAX(amount - sales_refund, 0)";
   const ONET = 'MAX(amount-refund_amount,0)',OFFICE=OFFICE_SALES_FROM;
   const blank = () => { const o = {}; methods.forEach((k) => { o[k] = 0; }); return o; };
@@ -120,29 +124,29 @@ export async function onRequestGet({ request, env }) {
   }
   // 홈페이지 온라인 결제 (결제일 기준)
   if (withOrders) {
-    for (const r of await all(`SELECT substr(paid_at, 1, 7) AS ym, COUNT(*) AS n, SUM(${netOrderAmount}) AS s FROM orders WHERE status IN ('paid', 'used', 'refund_requested') AND test_mode = 0 AND paid_at IS NOT NULL AND substr(paid_at, 1, 4) = ?1 GROUP BY ym`, year)) {
+    for (const r of await all(`SELECT substr(${orderDate}, 1, 7) AS ym, COUNT(*) AS n, SUM(${netOrderAmount}) AS s FROM orders WHERE status IN ('paid', 'used', 'refund_requested') AND test_mode = 0 AND paid_at IS NOT NULL AND substr(${orderDate}, 1, 4) = ?1 GROUP BY ym`, year)) {
       const m = byYm[r.ym]; if (!m) continue;
       m.byMethod.orders += Number(r.s) || 0; m.count.orders += Number(r.n) || 0;
     }
-    for (const r of await all(`SELECT substr(paid_at, 1, 7) AS ym, COUNT(*) AS n, SUM(${KNET}) AS s, SUM(sales_refund) AS rf ${KIOSK} AND substr(paid_at, 1, 4) = ?1 GROUP BY ym`, year)) {
+    for (const r of await all(`SELECT substr(${kioskDate}, 1, 7) AS ym, COUNT(*) AS n, SUM(${KNET}) AS s, SUM(sales_refund) AS rf ${KIOSK} AND substr(${kioskDate}, 1, 4) = ?1 GROUP BY ym`, year)) {
       const m = byYm[r.ym]; if (!m) continue;
       m.byMethod.kiosk += Number(r.s) || 0; m.count.kiosk += Number(r.n) || 0; m.refunds += Number(r.rf) || 0;
     }
-    for (const [key, source] of [['office_payapp',OFFICE],['room_bundle',BUNDLE_SALES_FROM]]) {
-      for (const r of await all(`SELECT substr(paid_kst,1,7) ym,COUNT(*) n,SUM(${ONET}) s,SUM(refund_amount) rf ${source}
-        AND substr(paid_kst,1,4)=?1 GROUP BY ym`,year)) {
+    for (const [key, source] of [['office_payapp',OFFICE],['room_bundle',BUNDLE]]) {
+      for (const r of await all(`SELECT substr(${invoiceDate},1,7) ym,${key==='room_bundle'?'COUNT(DISTINCT code)':'COUNT(*)'} n,SUM(${ONET}) s,SUM(refund_amount) rf ${source}
+        AND substr(${invoiceDate},1,4)=?1 GROUP BY ym`,year)) {
         const m=byYm[r.ym]; if(!m)continue;
         m.byMethod[key]+=Number(r.s)||0; m.count[key]+=Number(r.n)||0; m.refunds+=Number(r.rf)||0;
       }
     }
   }
   // General terminal sales always remain included, independently of the website/pass checkbox.
-  for (const r of await all(`SELECT substr(paid_at,1,7) AS ym,COUNT(*) AS n,SUM(amount-refund_amount) AS s,SUM(refund_amount) AS rf FROM ${TOSS_SOURCE} WHERE substr(paid_at,1,4)=?1 GROUP BY ym`,year)) {
+  for (const r of await all(`SELECT substr(${directDate},1,7) AS ym,COUNT(*) AS n,SUM(amount-refund_amount) AS s,SUM(refund_amount) AS rf FROM ${TOSS_SOURCE} WHERE substr(${directDate},1,4)=?1 GROUP BY ym`,year)) {
     const m=byYm[r.ym]; if (!m) continue;
     m.byMethod.toss_terminal=Number(r.s)||0; m.count.toss_terminal=Number(r.n)||0; m.refunds+=Number(r.rf)||0;
   }
   const byMethod = blank(), countBy = blank();
-  for(const r of await all(`SELECT substr(paid_at,1,7) ym,COUNT(*) n,SUM(amount-refund_amount) s,SUM(refund_amount) rf FROM ${PAYAPP_DIRECT} WHERE substr(paid_at,1,4)=?1 GROUP BY ym`,year)){
+  for(const r of await all(`SELECT substr(${directDate},1,7) ym,COUNT(*) n,SUM(amount-refund_amount) s,SUM(refund_amount) rf FROM ${PAYAPP_DIRECT} WHERE substr(${directDate},1,4)=?1 GROUP BY ym`,year)){
     const m=byYm[r.ym];if(!m)continue;m.byMethod.payapp_direct=r.s||0;m.count.payapp_direct=r.n||0;m.refunds+=r.rf||0;
   }
   let total = 0, n = 0, refunds = 0;
@@ -159,7 +163,7 @@ export async function onRequestGet({ request, env }) {
   if (withOrders) {
     bySpace.office.amount += byMethod.office_payapp;
     bySpace.office.n += countBy.office_payapp;
-    for (const r of await all(`SELECT room,COUNT(*) n,SUM(${ONET}) s ${BUNDLE_SALES_FROM} AND substr(paid_kst,1,4)=?1 GROUP BY room`,year)) {
+    for (const r of await all(`SELECT room,COUNT(DISTINCT code) n,SUM(${ONET}) s ${BUNDLE} AND substr(${invoiceDate},1,4)=?1 GROUP BY room`,year)) {
       if (!bySpace[r.room]) continue;
       bySpace[r.room].amount += Number(r.s) || 0;
       bySpace[r.room].n += Number(r.n) || 0;
@@ -185,40 +189,44 @@ export async function onRequestGet({ request, env }) {
   Object.values(byChannel).forEach(x => { x.share = total ? x.amount / total * 100 : 0; });
 
   // 각 결제 원장을 한 번씩 읽고, 기간별 결과를 합칩니다.
-  const periodTotals = (date, amount, source) => env.DB.prepare(`
-    SELECT COALESCE(SUM(${amount}), 0) AS total, COUNT(*) AS n,
+  const periodTotals = (date, amount, source, count = "*") => env.DB.prepare(`
+    SELECT COALESCE(SUM(${amount}), 0) AS total, COUNT(${count}) AS n,
       COALESCE(SUM(${amount}) FILTER (WHERE substr(${date}, 1, 7) = ?1), 0) AS thisTotal,
-      COUNT(*) FILTER (WHERE substr(${date}, 1, 7) = ?1) AS thisCount,
+      COUNT(${count}) FILTER (WHERE substr(${date}, 1, 7) = ?1) AS thisCount,
       COALESCE(SUM(${amount}) FILTER (WHERE substr(${date}, 1, 7) = ?2), 0) AS lastTotal,
-      COUNT(*) FILTER (WHERE substr(${date}, 1, 7) = ?2) AS lastCount
+      COUNT(${count}) FILTER (WHERE substr(${date}, 1, 7) = ?2) AS lastCount
     ${source}`).bind(thisYm, lastYm).first();
   const requests = [
     periodTotals(dcol, NET, `FROM ${SALES_SOURCE} WHERE ${PAID}`),
-    periodTotals("paid_at", "amount-refund_amount", `FROM ${TOSS_SOURCE}`),
-    periodTotals("paid_at", "amount-refund_amount", `FROM ${PAYAPP_DIRECT}`)
+    periodTotals(directDate, "amount-refund_amount", `FROM ${TOSS_SOURCE}`),
+    periodTotals(directDate, "amount-refund_amount", `FROM ${PAYAPP_DIRECT}`)
   ];
   if (withOrders) requests.push(
-    periodTotals("paid_at", netOrderAmount, "FROM orders WHERE status IN ('paid', 'used', 'refund_requested') AND test_mode = 0"),
-    periodTotals("paid_at", KNET, KIOSK),
-    periodTotals("paid_kst", ONET, OFFICE),
-    periodTotals("paid_kst", ONET, BUNDLE_SALES_FROM)
+    periodTotals(orderDate, netOrderAmount, "FROM orders WHERE status IN ('paid', 'used', 'refund_requested') AND test_mode = 0"),
+    periodTotals(kioskDate, KNET, KIOSK),
+    periodTotals(invoiceDate, ONET, OFFICE),
+    periodTotals(invoiceDate, ONET, BUNDLE,"DISTINCT code")
   );
   const totals = { total: 0, n: 0, thisTotal: 0, thisCount: 0, lastTotal: 0, lastCount: 0 };
   for (const row of await Promise.all(requests)) {
     for (const key of Object.keys(totals)) totals[key] += Number(row[key]) || 0;
   }
   const unpaid = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS s FROM ${SALES_SOURCE} WHERE pay_status = 'unpaid' AND status = 'confirmed'`);
-  const ys = (await all(`SELECT DISTINCT substr(date, 1, 4) AS y FROM ${SALES_SOURCE} UNION SELECT DISTINCT substr(paid_at, 1, 4) AS y FROM ${SALES_SOURCE} WHERE paid_at IS NOT NULL UNION SELECT DISTINCT substr(paid_at, 1, 4) AS y FROM orders WHERE paid_at IS NOT NULL AND status IN ('paid', 'used', 'refund_requested') AND test_mode = 0`))
-    .concat(await all(`SELECT DISTINCT substr(paid_at, 1, 4) AS y ${KIOSK}`),await all(`SELECT DISTINCT substr(paid_at,1,4) AS y FROM ${TOSS_SOURCE}`));
-  ys.push(...await all(`SELECT DISTINCT substr(paid_at,1,4) y FROM ${PAYAPP_DIRECT}`));
-  if(withOrders)ys.push(...await all(`SELECT DISTINCT substr(paid_kst,1,4) y ${OFFICE} UNION SELECT DISTINCT substr(paid_kst,1,4) y ${BUNDLE_SALES_FROM}`));
+  const sources=[{date:dcol,amount:NET,source:`FROM ${SALES_SOURCE} WHERE ${PAID}`},
+    {date:directDate,amount:'amount-refund_amount',source:`FROM ${TOSS_SOURCE} WHERE 1=1`},
+    {date:directDate,amount:'amount-refund_amount',source:`FROM ${PAYAPP_DIRECT} WHERE 1=1`}];
+  if(withOrders)sources.push({date:orderDate,amount:netOrderAmount,source:"FROM orders WHERE status IN ('paid','used','refund_requested') AND test_mode=0"},
+    {date:kioskDate,amount:KNET,source:KIOSK},{date:invoiceDate,amount:ONET,source:OFFICE},{date:invoiceDate,amount:ONET,source:BUNDLE});
+  const unassigned=basis==='use'?await unassignedSales(one,sources):{n:0,amount:0};
+  const ys=[];
+  for(const source of sources)ys.push(...await all(`SELECT DISTINCT substr(${source.date},1,4) y ${source.source}`));
   const years = Array.from(new Set(ys.map((r) => r.y).filter((y) => /^\d{4}$/.test(y || "")).concat([today.slice(0, 4), year]))).sort().reverse();
 
   const calendar = part === "summary" ? {} : await spacecloudPaymentSummary(env, year);
   return json({
     ok: true, today, year, basis, withOrders, years,
     methods: methods.map((k) => ({ key: k, label: k==='room_bundle'?'공간대관 일괄 결제':k==='office_payapp'?'독립사무실 페이앱':k==='payapp_direct'?'페이앱 직접 결제':k === 'toss_terminal' ? '토스 일반 단말기' : k === "orders" ? "홈페이지 온라인 결제" : k === "kiosk" ? "토스프론트 이용권" : PAY_METHODS[k] })),
-    months, byMethod, countBy, total, n, refunds, ...parking,
+    months, byMethod, countBy, total, n, refunds, unassigned, ...parking,
     bySpace, byChannel, channelTotal: total, ...calendar,
     allTime: { total: Number(totals.total) || 0, n: Number(totals.n) || 0 },
     unpaid: { n: Number(unpaid.n) || 0, amount: Number(unpaid.s) || 0 },

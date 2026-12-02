@@ -444,7 +444,7 @@ test('SpaceCloud actual revenue is idempotent and included in totals, channel sh
   const again=await(await post({sourceCode,amount:900000,paid_at:'2026-10-20'})).json();assert(again.already);assert.equal(again.item.amount,100000);
   assert.equal(e.sqlite.prepare('SELECT COUNT(*) AS n FROM reservations').get().n,1);
   e.sqlite.exec("INSERT INTO reservations (code,status,space,date,start_min,end_min,customer_name,channel,amount,pay_method,pay_status,paid_at) VALUES ('NAVER1','confirmed','r2','2026-10-24',600,720,'네이버 고객','naver',50000,'card_online','paid','2026-10-22')");
-  e.sqlite.exec("INSERT INTO orders (oid,status,product_id,product_name,qty,amount,buyer_name,buyer_phone,pay_method,device,test_mode,paid_at) VALUES ('WEB1','paid','cowork-day','이용권',1,10000,'홈페이지','01012345678','card','pc',0,'2026-10-23')");
+  e.sqlite.exec("INSERT INTO orders (oid,status,product_id,product_name,qty,amount,buyer_name,buyer_phone,pay_method,device,test_mode,paid_at,start_date) VALUES ('WEB1','paid','cowork-day','이용권',1,10000,'홈페이지','01012345678','card','pc',0,'2026-10-23','2026-10-24')");
   const {onRequestGet:getSales}=await import('../functions/api/admin/sales.js');
   const query=async tail=>(await getSales({request:new Request('https://test.invalid/api/admin/sales?year=2026'+tail,{headers}),env:e})).json();
   const sales=await query('');assert.equal(sales.total,160000);assert.equal(sales.byChannel.spacecloud.amount,100000);assert.equal(sales.byChannel.naver.amount,50000);assert.equal(sales.byChannel.web.amount,10000);assert.equal(sales.unrecordedSpacecloud,0);
@@ -570,9 +570,9 @@ test('pre-settlement payment and later settlement share one ID; future use is co
  const call=(rows,source)=>importSales({env:e,request:new Request('https://example.test/',{method:'POST',headers,body:JSON.stringify({action:'commit',rows,source})})});
  await call([row],'host-draft');await call([row],'settlement-xlsx');
  const get=async basis=>(await(await sales({env:e,request:new Request('https://example.test/?year=2026'+(basis?'&basis='+basis:''),{headers})})).json());
- const paid=await get();assert.equal(paid.basis,'paid');assert.equal(paid.total,45000);assert.equal(paid.n,1);assert.equal(paid.months[9].total,45000);assert.equal(paid.months[10].total,0);
- const use=await get('use');assert.equal(use.months[9].total,0);assert.equal(use.months[10].total,45000);
- const d=await(await getDashboard({env:e,request:new Request('https://example.test/',{headers})})).json();assert.equal(d.month.total,45000);
+ const paid=await get('paid');assert.equal(paid.basis,'paid');assert.equal(paid.total,45000);assert.equal(paid.n,1);assert.equal(paid.months[9].total,45000);assert.equal(paid.months[10].total,0);
+ const use=await get();assert.equal(use.basis,'use');assert.equal(use.months[9].total,0);assert.equal(use.months[10].total,45000);
+ const d=await(await getDashboard({env:e,request:new Request('https://example.test/',{headers})})).json();assert.equal(d.basis,'use');assert.equal(d.month.total,0);
  assert.equal((await call([{...row,refund_amount:45000}],'host-draft')).status,409);
  assert.equal(e.sqlite.prepare('SELECT COUNT(*) n FROM spacecloud_sales').get().n,1);
 });
@@ -727,13 +727,16 @@ test('own overnight SpaceCloud blocks stay out of schedules and manual sales aft
   assert.deepEqual(searched.results.filter(row => row.external).map(row => row.space + '/' + row.start_min).sort(),['r1/0','r1/840','r2/0']);
   const dashboard = await get(getDashboard,'/api/admin/dashboard');
   assert.equal(dashboard.counts.today,5);
-  assert.equal(dashboard.month.total,15000);
+  assert.equal(dashboard.basis,'use');
+  assert.equal(dashboard.month.total,0); // October-start overnight bookings do not become November revenue.
   const monitor = await get(getBoard,'/api/admin/reservation-board');
   assert.equal(monitor.reservations.length,5);
   assert.equal(monitor.reservations.filter(row => row.room === 'r1' && row.continued).length,1);
   assert.deepEqual((await get(getPublicBoard,'/api/board/schedule')).reservations,monitor.reservations);
   const beforeSales = await get(getSales,'/api/admin/sales?year=2026');
   assert.equal(beforeSales.total,15000);
+  assert.equal(beforeSales.months[9].total,15000);
+  assert.equal(beforeSales.months[10].total,0);
   assert.equal(beforeSales.byChannel.web.amount,15000);
   assert.equal(beforeSales.unrecordedSpacecloud,4);
 

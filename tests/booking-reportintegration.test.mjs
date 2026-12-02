@@ -65,32 +65,38 @@ test('room and office common PayApp notifications cannot duplicate booked revenu
   invoice(f,'ROOM-PAID',{kind:'room',mul:'210004',amount:80000,refund:20000,status:'partial_refund'});room(f,'ROOM-PAID');
   for(const [mul,amount,refund] of [['210001',100000,0],['210002',200000,50000],['210003',100000,100000],['210004',80000,20000]])common(f,mul,{amount,refund});
   assert.equal(f.db.prepare('SELECT COUNT(*) n FROM '+payappSource(f.env,true)).get().n,0);
-  const result=await f.summary(),month=result.months.find(m=>m.ym===ym),dash=(await f.dash()).month;
+  const result=await f.summary('&basis=paid'),month=result.months.find(m=>m.ym===ym),dashboardResult=await f.dash(),dash=dashboardResult.month;
   assert.equal(result.total,310000);assert.equal(result.allTime.total,310000);assert.equal(result.n,4);assert.equal(result.refunds,170000);
   assert.equal(month.byMethod.office_payapp,250000);assert.equal(month.count.office_payapp,3);assert.equal(month.byMethod.card_online,60000);assert.equal(month.byMethod.payapp_direct,0);
   assert.equal(result.bySpace.office.amount,250000);assert.equal(result.byChannel.web.amount,310000);assert.equal(result.thisMonth.total,310000);
-  assert.equal(dash.office,250000);assert.equal(dash.officeN,3);assert.equal(dash.officeGross,400000);assert.equal(dash.officeRefunds,150000);assert.equal(dash.payapp,0);assert.equal(dash.total,310000);
-  const filtered=await f.summary('&provider=payapp');assert.equal(filtered.total,310000);assert.equal(filtered.refunds,170000);assert.equal(filtered.byMethod.booking_room,60000);assert.equal(filtered.byMethod.office_payapp,250000);
+  const use=await f.summary();assert.equal(use.basis,'use');assert.equal(use.total,60000);assert.equal(use.allTime.total,310000);
+  assert.deepEqual(use.unassigned,{n:3,amount:250000});assert.deepEqual(dashboardResult.unassigned,use.unassigned);
+  assert.equal(dash.office,0);assert.equal(dash.officeN,0);assert.equal(dash.officeGross,0);assert.equal(dash.officeRefunds,0);assert.equal(dash.payapp,0);assert.equal(dash.total,use.thisMonth.total);
+  const filtered=await f.summary('&provider=payapp&basis=paid');assert.equal(filtered.total,310000);assert.equal(filtered.refunds,170000);assert.equal(filtered.byMethod.booking_room,60000);assert.equal(filtered.byMethod.office_payapp,250000);
 });
 
 test('production Toss, legacy website orders and approved direct PayApp sales remain intact beside new bookings',async t=>{
   const f=fixture(t);await seedMixed(f);
-  const result=await f.summary(),dash=(await f.dash()).month;
+  const result=await f.summary('&basis=paid'),dashboardResult=await f.dash(),dash=dashboardResult.month;
   assert.equal(result.total,193500);assert.equal(result.allTime.total,193500);assert.equal(result.thisMonth.total,193500);
   assert.equal(result.byMethod.orders,5000);assert.equal(result.byMethod.payapp_direct,13000);assert.equal(result.byMethod.toss_terminal,6500);assert.equal(result.byMethod.office_payapp,100000);assert.equal(result.byMethod.card_online,69000);
-  assert.equal(dash.total,193500);assert.equal(dash.terminal,6500);assert.equal(dash.payapp,13000);assert.equal(dash.office,100000);
-  const filtered=await f.summary('&provider=payapp');assert.equal(filtered.total,178000);assert.equal(filtered.byMethod.orders,5000);assert.equal(filtered.byMethod.payapp_direct,13000);assert.equal(filtered.byMethod.booking_room,60000);assert.equal(filtered.byMethod.office_payapp,100000);
+  const use=await f.summary();assert.equal(use.basis,'use');assert.equal(use.total,69000);assert.equal(use.allTime.total,193500);
+  assert.deepEqual(use.unassigned,{n:4,amount:124500});assert.deepEqual(dashboardResult.unassigned,use.unassigned);
+  assert.equal(dash.total,use.thisMonth.total);assert.equal(dash.terminal,0);assert.equal(dash.payapp,0);assert.equal(dash.office,0);
+  const filtered=await f.summary('&provider=payapp&basis=paid');assert.equal(filtered.total,178000);assert.equal(filtered.byMethod.orders,5000);assert.equal(filtered.byMethod.payapp_direct,13000);assert.equal(filtered.byMethod.booking_room,60000);assert.equal(filtered.byMethod.office_payapp,100000);
   assert(!('toss_terminal' in filtered.byMethod));assert.equal(filtered.n,4);
 });
 
 test('orders=0 excludes office invoice amounts, refunds and years while preserving rooms and existing direct/terminal sales',async t=>{
   const f=fixture(t);await seedMixed(f);
   invoice(f,'OFFICE-HISTORY',{mul:'220001',amount:50000,refund:10000,status:'partial_refund',paid:'2001-01-01 12:00:00'});
-  const result=await f.summary('&orders=0');
+  const result=await f.summary('&orders=0&basis=paid');
   assert.equal(result.total,88500);assert.equal(result.allTime.total,88500);assert.equal(result.thisMonth.total,88500);assert.equal(result.n,4);
   assert(!result.methods.some(m=>m.key==='office_payapp'));assert(!('office_payapp' in result.byMethod));assert(!result.years.includes('2001'));
   assert.equal(result.bySpace.office.amount,0);assert.equal(result.byMethod.card_online,69000);assert.equal(result.byMethod.payapp_direct,13000);assert.equal(result.byMethod.toss_terminal,6500);
   assert.equal(result.refunds,22500);
+  const use=await f.summary('&orders=0');assert.equal(use.basis,'use');assert.equal(use.total,69000);assert.equal(use.allTime.total,88500);
+  assert.deepEqual(use.unassigned,{n:2,amount:19500});assert.equal(use.bySpace.office.amount,0);
 });
 
 test('an unconfirmed room payment is excluded from direct sales and is not yet booked income',async t=>{

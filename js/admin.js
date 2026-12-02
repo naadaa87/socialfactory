@@ -265,6 +265,7 @@
   function viewFromHash() { var v = location.hash.replace("#", ""); return LOAD[v] ? v : "dash"; }
   function go(v) {
     if (!LOAD[v]) v = "dash";
+    if (v === "sales" && CUR !== "sales") SL.basis = "use";
     CUR = v;
     $$(".view").forEach(function (s) { s.hidden = s.id !== "view-" + v; });
     $$("#nav [data-view]").forEach(function (b) { b.classList.toggle("on", b.dataset.view === v); });
@@ -326,6 +327,7 @@
     return api("/api/admin/dashboard").then(function (d) {
       renderSpacecloudStatus(d.spacecloud);
       var c = d.counts || {}, mo = d.month || {};
+      showUnassigned("#dash-unassigned", d.unassigned);
       applyCounts(c);
       remember(d.todayList); remember(d.tomorrowList); remember(d.upcoming); remember(d.unpaid);
       $("#dash-kpis").innerHTML =
@@ -928,23 +930,25 @@
     var list = vis.slice().sort(function (a, b) { return rel(a).s - rel(b).s || (a.space < b.space ? -1 : 1); });
     var act = list.filter(function (r) { return r.status !== "cancelled" && r.date === D; });   // 전날 밤 예약은 그날 매출로 셉니다
     $("#bd-sum-title").textContent = kdate(D) + " 예약";
-    $("#bd-sum").textContent = "예약 " + act.length + "건 · 매출 " + won(act.reduce(function (a, r) { return a + net(r); }, 0)) + " · 결제 전 " + won(act.filter(function (r) { return r.pay_status === "unpaid"; }).reduce(function (a, r) { return a + r.amount; }, 0));
+    var sales = BD.items.filter(function (r) { return r.date === D; }).reduce(function (a, r) { return a + net(r); }, 0);
+    $("#bd-sum").textContent = "예약 " + act.length + "건 · 매출 " + won(sales) + " (이용일 기준·환불 차감) · 결제 전 " + won(act.filter(function (r) { return r.pay_status === "unpaid"; }).reduce(function (a, r) { return a + r.amount; }, 0));
     $("#bd-list").innerHTML = list.length ? list.map(function (r) { return resRow(r, { day: D, payBtn: true }); }).join("") : emptyMsg("이 날 예약이 없습니다. 위 시간표의 빈 칸을 눌러 바로 등록할 수 있습니다.");
     $("#bd-sum-card").hidden = false;
   }
   function drawMonth() {
     var ym = BD.date.slice(0, 7), first = parseIso(ym + "-01"), days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), padN = first.getDay(), t = todayIso(), show = $("#bd-cancel").checked;
     var by = {};
-    BD.items.forEach(function (r) { if (r.date.slice(0, 7) !== ym || (!show && r.status === "cancelled")) return; (by[r.date] = by[r.date] || []).push(r); });
+    BD.items.forEach(function (r) { if (r.date.slice(0, 7) !== ym) return; (by[r.date] = by[r.date] || []).push(r); });
     var h = DOW.map(function (d, i) { return '<div class="dw' + (i === 0 ? " sun" : i === 6 ? " sat" : "") + '">' + d + "</div>"; }).join("");
     for (var i = 0; i < padN; i++) h += '<div class="dc empty"></div>';
     var mSum = 0, mN = 0;
     for (var d = 1; d <= days; d++) {
-      var iso = ym + "-" + pad(d), w = (padN + d - 1) % 7, list = (by[iso] || []).sort(function (a, b) { return a.start_min - b.start_min; });
+      var iso = ym + "-" + pad(d), w = (padN + d - 1) % 7, all = by[iso] || [];
+      var list = all.filter(function (r) { return show || r.status !== "cancelled"; }).sort(function (a, b) { return a.start_min - b.start_min; });
       var extraOptions = list.slice(4).filter(function (r) { return selectedOptions(r).length || calendarRequestNote(r); }), hiddenCount = list.length - Math.min(list.length, 4) - extraOptions.length;
-      var act = list.filter(function (r) { return r.status !== "cancelled"; }), sum = act.reduce(function (a, r) { return a + net(r); }, 0);
+      var act = all.filter(function (r) { return r.status !== "cancelled"; }), sum = all.reduce(function (a, r) { return a + net(r); }, 0);
       mSum += sum; mN += act.length;
-      h += '<div class="dc' + (iso === t ? " today" : "") + (iso < t ? " past" : "") + (isOff(iso) && w !== 6 ? " off" : "") + (w === 6 ? " sat" : "") + '" data-day="' + iso + '"><div class="dn"><b>' + d + "</b>" + (act.length ? "<small>" + act.length + "건 · " + manwon(sum) + "</small>" : (HOL[iso] ? "<small>공휴일</small>" : "")) + "</div>"
+      h += '<div class="dc' + (iso === t ? " today" : "") + (iso < t ? " past" : "") + (isOff(iso) && w !== 6 ? " off" : "") + (w === 6 ? " sat" : "") + '" data-day="' + iso + '"><div class="dn"><b>' + d + "</b>" + (act.length || sum ? "<small>" + act.length + "건 · " + manwon(sum) + "</small>" : (HOL[iso] ? "<small>공휴일</small>" : "")) + "</div>"
         + list.slice(0, 4).map(function (r) { return '<i class="ev' + (r.external ? ' sc-external' : '') + (r.status === "cancelled" ? " cancelled" : r.pay_status === "unpaid" ? " unpaid" : "") + '" data-ev="' + esc(r.code) + '">' + esc(hm(r.start_min)) + " " + esc((SPL[r.space] || "").replace("번룸", "룸")) + ' <span class="nm">' + esc(bookerLabel(r)) + "</span>" + optionBadges(r) + calendarRequestNote(r) + "</i>"; }).join("")
         + extraOptions.map(function (r) { return '<i class="ev option-overflow' + (r.status === "cancelled" ? ' cancelled' : '') + '" data-ev="' + esc(r.code) + '">' + esc(hm(r.start_min) + " " + ((SPL[r.space] || "").replace("번룸", "룸"))) + optionBadges(r) + calendarRequestNote(r) + '</i>'; }).join("")
         + (hiddenCount ? '<span class="more">+' + hiddenCount + "건 더</span>" : "") + "</div>";
@@ -1069,11 +1073,19 @@
   });
 
   /* =================== 매출 =================== */
-  var SL = { year: null, basis: "paid", data: null,requestSeq:0 };
+  var SL = { year: null, basis: "use", data: null,requestSeq:0 };
+  function showUnassigned(id, value) {
+    var el = $(id), missing = value || {};
+    el.hidden = !missing.n;
+    el.innerHTML = missing.n ? "이용일 미등록: 전체 기간 " + num(missing.n) + "건 · " + won(missing.amount)
+      + "은 월별·연도별 매출에서 제외했습니다. 누적 총매출에는 포함됩니다. "
+      + '<button type="button" class="btn btn-light btn-xs" data-go="ord">온라인 주문 이용일 입력</button> '
+      + '<button type="button" class="btn btn-light btn-xs" data-go="booking">사무실 이용일 입력</button>' : "";
+  }
   function loadSales() {
     if (!SL.year) SL.year = todayIso().slice(0, 4);
     var onlyPayapp=$("#sl-provider").value==='payapp';
-    $$("#sl-basis [data-basis]").forEach(function (b) { b.classList.toggle("on", b.dataset.basis === (onlyPayapp?'paid':SL.basis));b.disabled=onlyPayapp; });
+    $$("#sl-basis [data-basis]").forEach(function (b) { b.classList.toggle("on", b.dataset.basis === SL.basis);b.disabled=false; });
     $("#sl-orders").disabled=onlyPayapp;
     var requestSeq=++SL.requestSeq;
     var url = "/api/admin/sales?year=" + SL.year;
@@ -1131,7 +1143,7 @@
   function drawSalesChannelNote(d) {
     var note = "채널별 비중은 선택한 연도 총매출 기준입니다. 홈페이지 이용권 포함 여부도 동일하게 적용합니다.";
     if (d.provider === "payapp") {
-      note = "페이앱 거래번호로 확인한 결제를 결제일 기준으로 집계합니다. 기존 예약에 반영된 페이앱 결제도 여기에는 포함하며, 전체 매출에는 중복 가산하지 않습니다.";
+      note = "페이앱 거래번호로 확인한 결제를 " + (d.basis === "paid" ? "결제일" : "이용일") + " 기준으로 집계합니다. 기존 예약에 반영된 페이앱 결제도 여기에는 포함하며, 전체 매출에는 중복 가산하지 않습니다.";
     } else if (d.unrecordedSpacecloud == null) {
       note += " 스페이스클라우드 금액 미등록 일정을 확인 중입니다.";
     } else {
@@ -1141,10 +1153,11 @@
   }
   function drawSales() {
     var d = SL.data, ms = d.methods || [], cur = todayIso().slice(0, 7);
+    showUnassigned("#sl-unassigned", d.unassigned);
     drawSpacecloudPaymentGaps(d);
     $("#sl-year").innerHTML = (d.years || [d.year]).map(function (y) { return '<option value="' + y + '"' + (y === d.year ? " selected" : "") + ">" + y + "년</option>"; }).join("");
     $("#sl-year-label").textContent = d.year + "년 · " + (d.basis === "paid" ? "결제일" : "이용일") + " 기준";
-    $('#sl-table-help').textContent=d.provider==='payapp'?'페이앱 거래번호로 확인된 결제 · 결제일 기준':'월을 누르면 그 달의 예약 목록이 열립니다';
+    $('#sl-table-help').textContent=d.provider==='payapp'?'페이앱 거래번호로 확인된 결제 · '+(d.basis==='paid'?'결제일':'이용일')+' 기준':'월을 누르면 그 달의 예약 목록이 열립니다';
     function afterParkingCost(period, total) {
       var cost = d.parkingSales && d.parkingMargin ? d.parkingSales[period] - d.parkingMargin[period] : 0;
       return '<span class="parking-adjusted"><strong>주차권 원가 차감 후</strong> ' + won(total - cost) + "</span>";
@@ -1194,6 +1207,7 @@
     var d = SL.data; if (!d) return; var ms = d.methods;
     var rows = d.months.map(function (m) { return [m.ym].concat(ms.map(function (k) { return m.byMethod[k.key] || 0; })).concat([m.total, m.n, m.refunds, m.unpaid]); });
     rows.push([d.year + " 합계"].concat(ms.map(function (k) { return d.byMethod[k.key] || 0; })).concat([d.total, d.n, d.refunds, d.months.reduce(function (a, m) { return a + m.unpaid; }, 0)]));
+    if (d.unassigned && d.unassigned.n) rows.push(["이용일 미등록 (전체 기간·월별 합계 제외)"].concat(ms.map(function () { return ""; })).concat([d.unassigned.amount, d.unassigned.n, "", ""]));
     csvDownload("소셜팩토리_매출_" + d.year + "_" + (d.basis === "paid" ? "결제일기준" : "이용일기준") + ".csv", ["월"].concat(ms.map(function (k) { return k.label; })).concat(["합계", "건수", "환불 차감", "미수금"]), rows);
   });
 
@@ -1270,11 +1284,21 @@
         + '<td class="nw"><b>' + won(o.amount) + "</b>" + (o.refunded_amount ? "<small>환불 " + won(o.refunded_amount) + "원 · 잔액 " + won(o.amount-o.refunded_amount) + "원</small>" : "") + "</td>"
         + "<td>" + esc(o.buyer_name) + (tel ? '<small><a href="tel:' + esc(tel) + '">' + esc(o.buyer_phone) + "</a></small>" : "") + (o.buyer_email ? "<small>" + esc(o.buyer_email) + "</small>" : "") + "</td>"
         + "<td>" + esc(PGM[o.pg_method] || (o.pay_method === "bank" ? "계좌이체" : "카드")) + (o.card_name ? " · " + esc(o.card_name) : "") + (o.card_num ? "<small>" + esc(o.card_num) + "</small>" : "") + (o.paid_at ? "<small>" + esc(o.paid_at) + "</small>" : "") + (o.tid ? '<small class="mono">TID ' + esc(o.tid) + "</small>" : "") + "<small>" + (o.device === "mobile" ? "모바일" : "PC") + "</small></td>"
-        + "<td>" + (o.start_date ? "<b>" + esc(o.start_date) + "</b>" : "-") + (o.memo ? "<small>" + esc(o.memo) + "</small>" : "") + "</td>"
+        + '<td><input class="input" type="date" data-ord-use="' + o.id + '" value="' + esc(o.start_date || "") + '" aria-label="이용 시작일 ' + esc(o.oid) + '">' + (o.memo ? "<small>" + esc(o.memo) + "</small>" : "") + "</td>"
         + '<td><textarea class="memo" data-ord-memo="' + o.id + '" placeholder="메모 (예: 11/8 입실, 환불 4,000원 취소 완료)">' + esc(o.admin_memo || "") + "</textarea></td></tr>";
     }).join("") : '<tr><td colspan="8">' + emptyMsg("주문이 없습니다.") + "</td></tr>";
   }
   $("#ord-rows").addEventListener("change", function (e) {
+    var use = e.target.closest("[data-ord-use]");
+    if (use) {
+      if (!use.value || !use.checkValidity()) { toast("유효한 이용 시작일을 입력해 주세요."); return; }
+      use.disabled = true;
+      api("/api/admin/orders", { method: "PATCH", body: { id: +use.dataset.ordUse, start_date: use.value } }).then(function () {
+        var item = ORD.find(function (o) { return o.id === +use.dataset.ordUse; }); if (item) item.start_date = use.value;
+        toast("이용 시작일을 저장했습니다. 해당 이용월 매출에 반영됩니다."); refreshCounts();
+      }).catch(function (x) { if (!guard(x)) toast(x.message); }).finally(function () { use.disabled = false; });
+      return;
+    }
     var s = e.target.closest("[data-ord-st]");
     if (s) {
       if (s.value === "refunded" && !confirm("결제사 가맹점관리자에서 결제 취소를 마쳤나요? 여기서는 상태만 기록됩니다.")) { loadOrd(); return; }

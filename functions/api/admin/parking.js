@@ -6,7 +6,7 @@ import {parkingWorkbook} from '../../_lib/parking-xlsx.js';
 import {payConfig} from '../../_lib/shop.js';
 export async function onRequestGet({request,env}){
  const deny=await adminGate(request,env);if(deny)return deny;await ensureParking(env);
- const params=new URL(request.url).searchParams,q=clean(params.get('q'),60),filter=params.get('filter')||'all',start=params.get('start')||'',end=params.get('end')||'',basis=params.get('basis')||'paid';
+ const params=new URL(request.url).searchParams,q=clean(params.get('q'),60),filter=params.get('filter')||'all',start=params.get('start')||'',end=params.get('end')||'',basis=params.get('basis')||'visit';
  const validDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
  if(start&&!validDate(start)||end&&!validDate(end)||start&&end&&start>end||!['paid','visit'].includes(basis))return json({ok:false,message:'조회 기간을 확인해 주세요.'},400);
  const exporting=params.get('export')==='xlsx';

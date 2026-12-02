@@ -6,6 +6,7 @@ import { segments, union, occupancy, peopleOf, parsePeriod, bucketKeys } from '.
 import { classifyRef, normalizePath, parseVisitEvent, deviceOf, isBot } from '../functions/_lib/visits.js';
 import { onRequestGet as kpi } from '../functions/api/admin/kpi.js';
 import { onRequestPost as visit } from '../functions/api/visit.js';
+import { onRequestGet as stats } from '../functions/api/admin/stats.js';
 
 function setup() {
   const sqlite = new DatabaseSync(':memory:');
@@ -71,6 +72,50 @@ test('KPI totals: room sales by basis, occupancy, people with half-capacity esti
   const year = (await get(env, '?from=2026-01-01&to=2026-12-31')).data;
   assert.equal(year.period.bucket, 'month'); assert.equal(year.buckets.length, 12); assert.equal(year.sales.series['2026-11'].r1, 80000);
   assert.equal((await get(env, '?from=2026-11-30&to=2026-11-01')).status, 400);
+});
+
+test('KPI uses real start dates for online orders, passes and offices, leaving undated terminal payments separate', async () => {
+  const env = setup();
+  await get(env, '?from=2026-11-01&to=2026-11-30');
+  env.sqlite.prepare(`INSERT INTO orders(oid,product_id,product_name,amount,buyer_name,buyer_phone,status,paid_at,start_date)
+    VALUES(?, 'legacy', '이용권', ?, '고객','01000000000','paid',?,?)`)
+    .run('USE-NOV',8000,'2026-10-25 12:00:00','2026-11-03');
+  env.sqlite.prepare(`INSERT INTO orders(oid,product_id,product_name,amount,buyer_name,buyer_phone,status,paid_at)
+    VALUES('UNDATED','legacy','미등록',2000,'고객','01000000000','paid','2026-11-02 12:00:00')`).run();
+  env.sqlite.exec("INSERT INTO customers(id,phone) VALUES(1,'01000000000')");
+  env.sqlite.exec(`INSERT INTO pass_payments(id,payment_key,status,channel,customer_id,product_id,product_name,amount,paid_at)
+    VALUES(1,'KPI-PASS','paid','toss_front',1,'cowork-2h','2시간권',4000,'2026-10-25 12:00:00')`);
+  env.sqlite.exec(`INSERT INTO passes(code,payment_id,customer_id,product_id,product_name,starts_at,ends_at)
+    VALUES('KPI-PASS',1,1,'cowork-2h','2시간권','2026-11-03 12:00:00','2026-11-03 14:00:00')`);
+  env.sqlite.exec(`INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status,paid_at,use_date,refund_amount)
+    VALUES('OF-KPI','office','사무실',9000,'private-token','partial_refund','2026-10-25 12:00:00','2026-11-03',1000)`);
+  env.sqlite.exec(`INSERT INTO toss_payments(merchant_id,payment_id,order_id,state,source_type,payment_method,amount,refund_amount,approval_no,transaction_id,paid_at,provider_updated,origin,review_state)
+    VALUES('42','43','44','APPROVED','CARD','CARD_IC',12000,0,'987654','KPI-TID','2026-11-02 12:00:00',1,'import','include')`);
+  const use = (await get(env, '?from=2026-11-01&to=2026-11-30')).data;
+  assert.equal(use.period.basis,'use');
+  assert.equal(use.sales.total,20000);
+  assert.equal(use.sales.series['2026-11-03'].orders,8000);
+  assert.equal(use.sales.series['2026-11-03'].kiosk,4000);
+  assert.equal(use.sales.series['2026-11-03'].office,8000);
+  assert.deepEqual(use.unassigned,{n:2,amount:14000});
+  const paid = (await get(env, '?from=2026-11-01&to=2026-11-30&basis=paid')).data;
+  assert.equal(paid.sales.total,14000);
+  assert.deepEqual(paid.unassigned,{n:0,amount:0});
+  const october = (await get(env, '?from=2026-10-01&to=2026-10-31')).data;
+  assert.equal(october.sales.total,0);
+});
+
+test('legacy order stats default to the use day, including the actual visit date for parking', async () => {
+  const env=setup(),today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+  const insert=env.sqlite.prepare(`INSERT INTO orders(oid,product_id,product_name,amount,buyer_name,buyer_phone,status,paid_at,start_date)
+    VALUES(?,'legacy','이용권',?,'고객','01000000000','paid',?,?)`);
+  insert.run('TODAY-USE',8000,'2025-01-01 12:00:00',today);
+  insert.run('TODAY-PAID',6000,today+' 12:00:00','2025-01-01');
+  insert.run('UNDATED-PAID',4000,today+' 12:00:00',null);
+  const response=await stats({env,request:new Request('https://example.test/api/admin/stats',{headers:{authorization:'Bearer kpi-admin'}})});
+  assert.equal(response.status,200);
+  const data=await response.json();assert.equal(data.basis,'use');
+  assert.equal(data.periods.today.sales,8000);assert.equal(data.periods.today.orders,1);
 });
 
 test('visit endpoint records page views, active time and clicks without cookies and the KPI aggregates them', async () => {

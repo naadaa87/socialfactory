@@ -1,3 +1,4 @@
+import {salesBasis,useDateSQL,orderUseDateSQL,bundleUseSalesSource} from './sales-basis.js';
 import {ensurePayapp,payappAccounts,payappConfig} from './payapp.js';
 import {stamp} from './toss-sales.js';
 import {ensureBookingPayappSchema,OFFICE_SALES_FROM,BUNDLE_SALES_FROM} from './booking-payapp.js';
@@ -78,32 +79,36 @@ export function payappSource(env,withReservationDuplicates=false){
   return `(SELECT s.* FROM payapp_sales s WHERE s.seller_id IN (${sellers}) AND s.review_state IN (${withReservationDuplicates?"'include','duplicate'":"'include'"}) AND s.state IN ('paid','refunded') AND s.paid_at IS NOT NULL AND NOT ${payappWebsiteMatch(env)})`;
 }
 
-export async function payappOnlySummary(env,year,today){
+export async function payappOnlySummary(env,year,today,basis="use"){
+  basis=salesBasis(basis);
+  const orderDate=basis==='paid'?'o.paid_at':orderUseDateSQL('o'),roomDate=basis==='paid'?'r.paid_at':useDateSQL('r.date'),directDate=basis==='paid'?'paid_at':'NULL',invoiceDate=basis==='paid'?'paid_kst':useDateSQL('use_date'),bundle=basis==='paid'?BUNDLE_SALES_FROM:bundleUseSalesSource();
   await ensurePayappSales(env);
   const standaloneRoom=await bundleReservationRevenueFilter(env,'r');
-  const direct=payappSource(env,true),web=`SELECT o.paid_at,o.amount-p.refunded_amount AS net,'orders' AS method FROM orders o JOIN payapp_payments p ON p.oid=o.oid WHERE o.status IN ('paid','used','refund_requested') AND o.test_mode=0 AND o.paid_at IS NOT NULL`;
+  const direct=payappSource(env,true),web=`SELECT ${orderDate} AS paid_at,o.amount-p.refunded_amount AS net,'orders' AS method,o.oid AS count_id FROM orders o JOIN payapp_payments p ON p.oid=o.oid WHERE o.status IN ('paid','used','refund_requested') AND o.test_mode=0 AND o.paid_at IS NOT NULL`;
   const room=`FROM reservations r JOIN booking_payapp_requests b ON b.code=r.code AND b.kind='room'
     WHERE b.status IN ('paid','partial_refund','refunded') AND r.pay_status IN ('paid','refunded') AND r.paid_at IS NOT NULL AND ${standaloneRoom}`;
-  const source=`(${web} UNION ALL SELECT paid_at,amount-refund_amount AS net,'payapp_direct' AS method FROM ${direct}
-    UNION ALL SELECT r.paid_at,MAX(r.amount-r.refund_amount,0) AS net,'booking_room' AS method ${room}
-    UNION ALL SELECT paid_kst AS paid_at,MAX(amount-refund_amount,0) AS net,'office_payapp' AS method ${OFFICE_SALES_FROM}
-    UNION ALL SELECT paid_kst AS paid_at,MAX(amount-refund_amount,0) AS net,'room_bundle' AS method ${BUNDLE_SALES_FROM})`;
+  const source=`(${web} UNION ALL SELECT ${directDate} AS paid_at,amount-refund_amount AS net,'payapp_direct' AS method,seller_id||':'||mul_no AS count_id FROM ${direct}
+    UNION ALL SELECT ${roomDate} AS paid_at,MAX(r.amount-r.refund_amount,0) AS net,'booking_room' AS method,r.code AS count_id ${room}
+    UNION ALL SELECT ${invoiceDate} AS paid_at,MAX(amount-refund_amount,0) AS net,'office_payapp' AS method,code AS count_id ${OFFICE_SALES_FROM}
+    UNION ALL SELECT ${invoiceDate} AS paid_at,MAX(amount-refund_amount,0) AS net,'room_bundle' AS method,code AS count_id ${bundle})`;
   const all=async(sql,...args)=>(await env.DB.prepare(sql).bind(...args).all()).results||[];
   const methods=[{key:'orders',label:'페이앱 · 홈페이지'},{key:'payapp_direct',label:'페이앱 · 직접 결제'},
     {key:'booking_room',label:'페이앱 · 공간대관'},{key:'room_bundle',label:'페이앱 · 공간대관 일괄 결제'},{key:'office_payapp',label:'독립사무실 페이앱'}];
   const blank=()=>Object.fromEntries(methods.map(m=>[m.key,0])),months=Array.from({length:12},(_,i)=>({ym:year+'-'+String(i+1).padStart(2,'0'),byMethod:blank(),count:blank(),total:0,n:0,refunds:0,unpaid:0}));
-  const grouped=await all(`SELECT substr(paid_at,1,7) ym,method,COUNT(*) n,SUM(net) amount FROM ${source} GROUP BY ym,method`);
-  const byMethod=blank(),countBy=blank();let allTotal=0,allN=0;
-  for(const r of grouped){allTotal+=r.amount;allN+=r.n;const m=months.find(m=>m.ym===r.ym);if(!m)continue;m.byMethod[r.method]=r.amount;m.count[r.method]=r.n;m.total+=r.amount;m.n+=r.n;byMethod[r.method]+=r.amount;countBy[r.method]+=r.n;}
+  const grouped=await all(`SELECT substr(paid_at,1,7) ym,method,COUNT(DISTINCT count_id) n,SUM(net) amount FROM ${source} GROUP BY ym,method`);
+  const byMethod=blank(),countBy=blank(),unassigned={n:0,amount:0};let allTotal=0,allN=0;
+  for(const r of grouped){allTotal+=r.amount;allN+=r.n;if(!r.ym){unassigned.n+=r.n;unassigned.amount+=r.amount;continue;}const m=months.find(m=>m.ym===r.ym);if(!m)continue;m.byMethod[r.method]=r.amount;m.count[r.method]=r.n;m.total+=r.amount;m.n+=r.n;byMethod[r.method]+=r.amount;countBy[r.method]+=r.n;}
+  const cumulative=await env.DB.prepare(`SELECT COUNT(DISTINCT method||':'||count_id) n,SUM(net) amount FROM ${source}`).first();
+  allTotal=Number(cumulative.amount)||0;allN=Number(cumulative.n)||0;
   const month=ym=>({ym,total:grouped.filter(r=>r.ym===ym).reduce((n,r)=>n+r.amount,0),n:grouped.filter(r=>r.ym===ym).reduce((n,r)=>n+r.n,0)});
   const total=months.reduce((n,m)=>n+m.total,0),n=months.reduce((n,m)=>n+m.n,0),byChannel={};
   methods.forEach(m=>byChannel[m.key]={label:m.label,amount:byMethod[m.key],n:countBy[m.key],share:total?byMethod[m.key]/total*100:0});
   const thisYm=today.slice(0,7),lastYm=new Date(Date.parse(thisYm+'-01T00:00:00Z')-864e5).toISOString().slice(0,7);
-  const refundRows=await all(`SELECT substr(o.paid_at,1,7) ym,SUM(p.refunded_amount) amount FROM orders o JOIN payapp_payments p ON p.oid=o.oid WHERE o.test_mode=0 AND o.paid_at IS NOT NULL AND o.status IN ('paid','used','refund_requested','refunded') GROUP BY ym
-    UNION ALL SELECT substr(paid_at,1,7) ym,SUM(refund_amount) amount FROM ${direct} GROUP BY ym
-    UNION ALL SELECT substr(r.paid_at,1,7) ym,SUM(r.refund_amount) amount ${room} GROUP BY ym
-    UNION ALL SELECT substr(paid_kst,1,7) ym,SUM(refund_amount) amount ${OFFICE_SALES_FROM} GROUP BY ym
-    UNION ALL SELECT substr(paid_kst,1,7) ym,SUM(refund_amount) amount ${BUNDLE_SALES_FROM} GROUP BY ym`);
+  const refundRows=await all(`SELECT substr(${orderDate},1,7) ym,SUM(p.refunded_amount) amount FROM orders o JOIN payapp_payments p ON p.oid=o.oid WHERE o.test_mode=0 AND o.paid_at IS NOT NULL AND o.status IN ('paid','used','refund_requested','refunded') GROUP BY ym
+    UNION ALL SELECT substr(${directDate},1,7) ym,SUM(refund_amount) amount FROM ${direct} GROUP BY ym
+    UNION ALL SELECT substr(${roomDate},1,7) ym,SUM(r.refund_amount) amount ${room} GROUP BY ym
+    UNION ALL SELECT substr(${invoiceDate},1,7) ym,SUM(refund_amount) amount ${OFFICE_SALES_FROM} GROUP BY ym
+    UNION ALL SELECT substr(${invoiceDate},1,7) ym,SUM(refund_amount) amount ${bundle} GROUP BY ym`);
   refundRows.forEach(r=>{const m=months.find(m=>m.ym===r.ym);if(m)m.refunds+=r.amount||0;});
-  return {ok:true,today,year,basis:'paid',withOrders:true,provider:'payapp',years:[...new Set([year,today.slice(0,4),...grouped.map(r=>r.ym.slice(0,4))])].sort().reverse(),methods,months,byMethod,countBy,total,n,refunds:months.reduce((n,m)=>n+m.refunds,0),bySpace:{},byChannel,channelTotal:total,unrecordedSpacecloud:0,allTime:{total:allTotal,n:allN},unpaid:{n:0,amount:0},thisMonth:month(thisYm),lastMonth:month(lastYm)};
+  return {ok:true,today,year,basis,unassigned,withOrders:true,provider:'payapp',years:[...new Set([year,today.slice(0,4),...grouped.filter(r=>r.ym).map(r=>r.ym.slice(0,4))])].sort().reverse(),methods,months,byMethod,countBy,total,n,refunds:months.reduce((n,m)=>n+m.refunds,0),bySpace:{},byChannel,channelTotal:total,unrecordedSpacecloud:0,allTime:{total:allTotal,n:allN},unpaid:{n:0,amount:0},thisMonth:month(thisYm),lastMonth:month(lastYm)};
 }

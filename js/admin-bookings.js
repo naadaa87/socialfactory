@@ -86,7 +86,7 @@
       var selected=$('#office-inquiry').value;
       $('#office-inquiry').innerHTML='<option value="">상담 접수 내역 선택</option>'+(payments.inquiries || []).map(function(i){return '<option value="'+i.id+'">'+esc(i.receipt+' · '+i.name+' · '+i.phone+(i.company?' · '+i.company:''))+'</option>';}).join('');
       $('#office-inquiry').value=selected;
-      $('#office-invoice-list').innerHTML=(payments.results || []).map(function(p){return '<div class="card mt"><b>'+esc(p.label)+'</b><p>'+esc(p.name || '')+' · '+esc(p.merchant_account==='gu'?'지유공간개발':'블랭크')+' · '+A.won(p.amount)+' · '+esc(p.status==='requested'?'결제 대기':labels[p.status] || p.status)+'</p>'+paymentLink(p.pay_url)+(['requested','pending','failed'].includes(p.status)?'<button type="button" class="btn btn-light btn-sm" data-office-cancel="'+esc(p.code)+'">미결제 청구 취소</button>':'')+'</div>';}).join('') || A.emptyMsg('독립사무실 청구 내역이 없습니다.');
+      $('#office-invoice-list').innerHTML=(payments.results || []).map(function(p){return '<div class="card mt"><b>'+esc(p.label)+'</b><p>'+esc(p.name || '')+' · '+esc(p.merchant_account==='gu'?'지유공간개발':'블랭크')+' · '+A.won(p.amount)+' · '+esc(p.status==='requested'?'결제 대기':labels[p.status] || p.status)+'</p><div class="row"><label class="small">이용 시작일 <input class="input" type="date" required data-office-use-date value="'+esc(p.use_date || '')+'"></label><button type="button" class="btn btn-light btn-sm" data-office-save-date="'+esc(p.code)+'">이용일 저장</button></div>'+(!p.use_date?'<p class="small muted">이용 시작일을 입력하면 이용일 기준 매출에 반영됩니다.</p>':'')+paymentLink(p.pay_url)+(['requested','pending','failed'].includes(p.status)?'<button type="button" class="btn btn-light btn-sm" data-office-cancel="'+esc(p.code)+'">미결제 청구 취소</button>':'')+'</div>';}).join('') || A.emptyMsg('독립사무실 청구 내역이 없습니다.');
     }).catch(function(e){$('#booking-request-list').textContent=(e.data && e.data.message) || e.message;err(e);});
   }
   $('#booking-test-sms')?.addEventListener('click',function(event){
@@ -111,12 +111,13 @@
       if(action==='add-laptop')change.expected_amount=Number(b.dataset.expectedAmount);
       b.disabled=true;api('/api/admin/booking-requests',{method:'PATCH',body:change}).then(function(result){A.toast(result.message || (action==='approve'?(syncEnabled?'일정 확인 후 결제 링크를 준비합니다.':'승인했습니다. 공간대관 알림에서 결제 안내 문자 상태를 확인할 수 있습니다.'):(syncEnabled?'신청 취소와 외부 시간 해제를 처리합니다.':'신청을 취소했습니다.')));return load();}).catch(err).finally(function(){b.disabled=false;});return;
     }
+    b=event.target.closest('[data-office-save-date]');if(b){var dateInput=b.closest('.card').querySelector('[data-office-use-date]');if(!dateInput.reportValidity())return;var saveButton=b;saveButton.disabled=true;api('/api/admin/booking-payapp',{method:'PATCH',body:{code:saveButton.dataset.officeSaveDate,use_date:dateInput.value}}).then(function(j){A.toast(j.message);return load();}).catch(err).finally(function(){saveButton.disabled=false;});return;}
     b=event.target.closest('[data-office-cancel]');if(b){b.disabled=true;api('/api/admin/booking-payapp',{method:'POST',body:{action:'cancel',code:b.dataset.officeCancel}}).then(load).catch(err).finally(function(){b.disabled=false;});}
   });
   $('#office-invoice-form').addEventListener('submit',function(event){
     event.preventDefault();var form=event.currentTarget;if(!form.reportValidity())return;
     var b=$('#office-invoice-submit'),msg=$('#office-invoice-message');b.disabled=true;msg.textContent='결제 링크를 만들고 있습니다…';
-    api('/api/admin/booking-payapp',{method:'POST',body:{inquiry_id:Number(form.elements.inquiry_id.value),label:form.elements.label.value,amount:Number(form.elements.amount.value),contract_confirmed:form.elements.contract_confirmed.checked}}).then(function(j){msg.textContent=j.message;form.elements.contract_confirmed.checked=false;return load();}).catch(function(e){msg.textContent=(e.data && e.data.message) || e.message;err(e);}).finally(function(){b.disabled=!ready;});
+    api('/api/admin/booking-payapp',{method:'POST',body:{inquiry_id:Number(form.elements.inquiry_id.value),label:form.elements.label.value,amount:Number(form.elements.amount.value),use_date:form.elements.use_date.value,contract_confirmed:form.elements.contract_confirmed.checked}}).then(function(j){msg.textContent=j.message;form.elements.contract_confirmed.checked=false;return load();}).catch(function(e){msg.textContent=(e.data && e.data.message) || e.message;err(e);}).finally(function(){b.disabled=!ready;});
   });
   A.LOAD.booking=load;
 })();

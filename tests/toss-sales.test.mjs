@@ -51,7 +51,7 @@ function fixture(t){
   const request=(body,auth=true)=>new Request('https://example.test/api/admin/toss-sales',{method:'POST',headers:{'content-type':'application/json',...(auth?{authorization:'Bearer admin-test'}:{})},body:JSON.stringify(body)});
   const post=async body=>admin({env,request:request(body)});
   const get=path=>new Request('https://example.test'+path,{headers:{authorization:'Bearer admin-test'}});
-  const getSales=async(extra='')=>(await sales({env,request:get('/api/admin/sales?year='+year+extra)})).json();
+  const getSales=async(extra='')=>{const url=new URL('https://example.test/api/admin/sales?year='+year+'&basis=paid');for(const [key,value] of new URLSearchParams(extra.replace(/^&/,'')))url.searchParams.set(key,value);return (await sales({env,request:get(url.pathname+url.search)})).json();};
   const send=async(p=payment(),eventId='evt-1',options={})=>{
     const event={id:eventId,type:p.state==='CANCELLED'?'payment.payment.cancelled.v1':'payment.payment.approved.v1',createdAt:paidAt,merchantId:42,data:{payment:p},...options.event};
     const raw=JSON.stringify(event),timestamp=String(options.timestamp??Date.now());
@@ -120,7 +120,7 @@ test('batch exclusions remove other-store and parking revenue, survive reimport/
   assert.equal(d.total,2);assert(d.rows.every(r=>r.disposition==='exclude'&&r.review_note.includes('메가스팟')));
   assert.equal((await f.post({action:'review',paymentIds:[p.id,q.id],decision:'include',note:'소셜팩토리 결제로 재확인'})).status,200);
   assert.equal((await f.getSales()).total,12000);
-  const dash=await(await dashboard({env:f.env,request:f.get('/api/admin/dashboard')})).json();assert.equal(dash.month.terminal,12000);
+  const dash=await(await dashboard({env:f.env,request:f.get('/api/admin/dashboard')})).json();assert.equal(dash.month.terminal,0);assert.deepEqual(dash.unassigned,{n:2,amount:12000});
   for(const table of ['passes','pass_payments','reservations','notification_jobs'])assert.equal(f.db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
 });
 
@@ -253,13 +253,14 @@ test('payment webhook saves revenue even when background product lookup fails',a
   assert.match(f.db.prepare('SELECT items_json FROM toss_order_products').get().items_json,/메가스팟/);
 });
 
-test('general terminal appears in all totals/months/channels/dashboard even with passes unchecked',async t=>{
+test('general terminal remains in paid-date totals and undated cumulative revenue independently of the pass checkbox',async t=>{
   const f=fixture(t);await f.post({action:'commit',payments:[payment()]});
-  for(const extra of ['','&orders=0','&basis=use']){
+  for(const extra of ['','&orders=0']){
     const d=await f.getSales(extra);assert.equal(d.total,12000);assert.equal(d.allTime.total,12000);assert.equal(d.thisMonth.total,12000);assert.equal(d.byMethod.toss_terminal,12000);assert.equal(d.countBy.toss_terminal,1);assert.equal(d.byChannel.toss_terminal.amount,12000);
     assert.equal(d.months.find(m=>m.ym===currentDay.slice(0,7)).total,12000);
   }
-  const d=await(await dashboard({env:f.env,request:f.get('/api/admin/dashboard')})).json();assert.equal(d.month.total,12000);assert.equal(d.month.terminal,12000);
+  const d=await(await dashboard({env:f.env,request:f.get('/api/admin/dashboard')})).json();assert.equal(d.month.total,0);assert.equal(d.month.terminal,0);assert.deepEqual(d.unassigned,{n:1,amount:12000});
+  const use=await f.getSales("&basis=use");assert.equal(use.total,0);assert.equal(use.allTime.total,12000);assert.deepEqual(use.unassigned,{n:1,amount:12000});
 });
 
 test('signed webhook repeats once and rejects tampered, stale, wrong merchant or state events',async t=>{

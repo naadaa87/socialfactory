@@ -233,7 +233,8 @@
         var x = sv.series[k], roomSum = rooms.reduce(function (s, r) { return s + x[r.key]; }, 0);
         return "<tr><td>" + esc(p.bucket === "day" ? bucketLong(k).slice(5) : k.replace("-", ".")) + "</td>" + rooms.map(function (r) { return '<td class="r">' + (x[r.key] ? num(x[r.key]) : '<span class="muted">0</span>') + "</td>"; }).join("") + '<td class="r"><b>' + num(roomSum) + '</b></td><td class="r">' + num(otherVals[i]) + '</td><td class="r"><b>' + num(roomSum + otherVals[i]) + "</b></td></tr>";
       }).join("") + "</tbody></table>";
-    $("#kpi-basis-note").textContent = p.basis === "paid" ? "결제일 기준: 결제(입금) 확인된 날짜로 묶습니다." : "이용일 기준: 룸 대관은 이용한 날짜로 묶습니다. 이용권 · 사무실 · 단말기 매출은 이용일이 따로 없어 결제일로 묶습니다.";
+    $("#kpi-basis-note").textContent = p.basis === "paid" ? "결제일 기준: 결제(입금) 확인된 날짜로 묶습니다." : "이용일 기준: 룸 대관은 이용한 날짜, 기간 이용권·사무실은 이용 시작일로 묶습니다. 이용일이 없는 내역은 합계에서 제외하고 별도로 표시합니다.";
+    if (d.unassigned && d.unassigned.n) $("#kpi-basis-note").textContent += " 이용일 미등록: 전체 기간 " + num(d.unassigned.n) + "건 · " + won(d.unassigned.amount) + " (기간 합계 제외).";
 
     /* 예약률 */
     var oc = d.occupancy;
@@ -357,6 +358,7 @@
       return [k].concat(d.rooms.map(function (r) { return s[r.key]; }), [s.space_other + s.orders + s.kiosk + s.office + s.terminal + s.payapp, o.rate.toFixed(2)], d.rooms.map(function (r) { return o.roomRate[r.key].toFixed(2); }),
         [p.recorded, p.estimated, p.bookings, c.cancelled, c.rate.toFixed(1), v.visitors, v.sessions, v.pageviews]);
     });
+    if (d.unassigned && d.unassigned.n) rows.push(["이용일 미등록 (전체 기간·기간 합계 제외)"].concat(d.rooms.map(function () { return ""; }), [d.unassigned.amount]));
     A.csvDownload("socialfactory-kpi_" + d.period.from + "_" + d.period.to + "_" + d.period.basis + ".csv", cols, rows);
   }
 

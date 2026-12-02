@@ -3,7 +3,7 @@
  *
  * 매출   룸 대관은 기존 '매출' 메뉴와 같은 원본(SALES_SOURCE: 관리자 기록 + 홈페이지 결제 + 스페이스클라우드 정산)에서
  *        결제 완료 · 환불 건의 (금액 − 환불)을 셉니다. basis=use 이용일 기준, basis=paid 결제일 기준.
- *        이용권 · 독립사무실 · 단말기 · 페이앱 직접 결제는 이용일이 따로 없어 항상 결제일 기준입니다.
+ *        이용권 · 독립사무실은 이용 시작일, 다회차 대관은 회차별 이용일을 따릅니다. 이용일 미등록 금액은 별도 표시합니다.
  * 예약률 1~5번룸 × 24시간 × 기간 일수 중 확정 예약(관리자 기록 + 스페이스클라우드 일정)이 차지한 시간.
  * 이용인원 확정 예약의 기록 인원, 기록이 없으면 그 방 최대 인원의 절반.
  * 취소율 이용일이 기간 안인 예약 중 취소(스페이스클라우드는 전액 환불) 비율.
@@ -17,6 +17,8 @@ import { ensurePayappSales, payappSource } from '../../_lib/payapp-sales.js';
 import { ensureSpacecloudSales, reservationRevenueSource, calendarReservationId } from '../../_lib/spacecloud-sales.js';
 import { ensureTossSales, TOSS_SOURCE, PASS_SALES_SOURCE } from '../../_lib/toss-sales.js';
 import { OFFICE_SALES_FROM, BUNDLE_SALES_FROM } from '../../_lib/booking-payapp.js';
+import { ensureParking } from '../../_lib/parking.js';
+import { useDateSQL, orderUseDateSQL, passUseSource, bundleUseSalesSource, unassignedSales } from '../../_lib/sales-basis.js';
 import { mergeCalendarRows } from '../../_lib/spacecloud.js';
 import { loadCalendarDisplay } from '../../_lib/spacecloud-display.js';
 import { ensureVisitSchema, CLICK_KINDS, REF_TYPES } from '../../_lib/visits.js';
@@ -32,6 +34,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const period = parsePeriod(new URL(request.url).searchParams, kstToday());
   if (period.error) return json({ ok: false, error: 'invalid', message: period.error }, 400);
   await ensurePayapp(env); await ensurePayappSales(env); await ensureSpacecloudSales(env); await ensureTossSales(env);
+  await ensureParking(env);
   await ensureVisitSchema(env).catch(() => {});
   try {
     const current = await compute(env, period, { waitUntil, full: true });
@@ -72,18 +75,35 @@ async function compute(env, { from, to, basis, bucket }, { waitUntil, full }) {
       if (series[r.b]) series[r.b][cat] += n(r.s);
     }
   };
-  await other('orders', `SELECT ${B('paid_at')} AS b, COUNT(*) AS c, SUM(${netOrderAmount}) AS s FROM orders WHERE status IN ('paid','used','refund_requested') AND test_mode = 0 AND paid_at IS NOT NULL AND ${IN('paid_at')} GROUP BY b`);
-  await other('kiosk', `SELECT ${B('paid_at')} AS b, COUNT(*) AS c, SUM(MAX(amount - sales_refund, 0)) AS s FROM ${PASS_SALES_SOURCE} WHERE channel <> 'website' AND status IN ('paid','refunded') AND test_mode = 0 AND paid_at IS NOT NULL AND ${IN('paid_at')} GROUP BY b`);
-  await other('office', `SELECT ${B('paid_kst')} AS b, COUNT(*) AS c, SUM(MAX(amount - refund_amount, 0)) AS s ${OFFICE_SALES_FROM} AND ${IN('paid_kst')} GROUP BY b`);
-  for (const r of await all(`SELECT room, ${B('paid_kst')} AS b, COUNT(*) AS c, SUM(MAX(amount-refund_amount,0)) AS s,
-    SUM(refund_amount) AS rf ${BUNDLE_SALES_FROM} AND ${IN('paid_kst')} GROUP BY room,b`, from, to)) {
+  const orderDate = basis === 'paid' ? 'paid_at' : orderUseDateSQL();
+  const passSource = basis === 'paid' ? PASS_SALES_SOURCE : passUseSource(PASS_SALES_SOURCE);
+  const passDate = basis === 'paid' ? 'paid_at' : useDateSQL('starts_at');
+  const officeDate = basis === 'paid' ? 'paid_kst' : useDateSQL('use_date');
+  const bundleSource = basis === 'paid' ? BUNDLE_SALES_FROM : bundleUseSalesSource();
+  const bundleDate = basis === 'paid' ? 'paid_kst' : useDateSQL('use_date');
+  const terminalDate = basis === 'paid' ? 'paid_at' : 'NULL';
+  const ordersFrom = "FROM orders WHERE status IN ('paid','used','refund_requested') AND test_mode=0 AND paid_at IS NOT NULL";
+  const passesFrom = `FROM ${passSource} WHERE channel <> 'website' AND status IN ('paid','refunded') AND test_mode=0 AND paid_at IS NOT NULL`;
+  await other('orders', `SELECT ${B(orderDate)} AS b, COUNT(*) AS c, SUM(${netOrderAmount}) AS s ${ordersFrom} AND ${IN(orderDate)} GROUP BY b`);
+  await other('kiosk', `SELECT ${B(passDate)} AS b, COUNT(*) AS c, SUM(MAX(amount - sales_refund, 0)) AS s ${passesFrom} AND ${IN(passDate)} GROUP BY b`);
+  await other('office', `SELECT ${B(officeDate)} AS b, COUNT(*) AS c, SUM(MAX(amount - refund_amount, 0)) AS s ${OFFICE_SALES_FROM} AND ${IN(officeDate)} GROUP BY b`);
+  for (const r of await all(`SELECT room, ${B(bundleDate)} AS b, COUNT(*) AS c, SUM(MAX(amount-refund_amount,0)) AS s,
+    SUM(refund_amount) AS rf ${bundleSource} AND ${IN(bundleDate)} GROUP BY room,b`, from, to)) {
     cats.rooms.amount += n(r.s); cats.rooms.n += n(r.c);
     if (byRoom[r.room]) { byRoom[r.room].amount += n(r.s); byRoom[r.room].n += n(r.c); byRoom[r.room].refunds += n(r.rf); }
     if (series[r.b]) { series[r.b].rooms += n(r.s); if (byRoom[r.room]) series[r.b][r.room] += n(r.s); }
   }
-  await other('terminal', `SELECT ${B('paid_at')} AS b, COUNT(*) AS c, SUM(amount - refund_amount) AS s FROM ${TOSS_SOURCE} WHERE ${IN('paid_at')} GROUP BY b`);
+  await other('terminal', `SELECT ${B(terminalDate)} AS b, COUNT(*) AS c, SUM(amount - refund_amount) AS s FROM ${TOSS_SOURCE} WHERE ${IN(terminalDate)} GROUP BY b`);
   let payappFrom = ''; try { payappFrom = payappSource(env); } catch { payappFrom = ''; }
-  if (payappFrom) await other('payapp', `SELECT ${B('paid_at')} AS b, COUNT(*) AS c, SUM(amount - refund_amount) AS s FROM ${payappFrom} WHERE ${IN('paid_at')} GROUP BY b`);
+  if (payappFrom) await other('payapp', `SELECT ${B(terminalDate)} AS b, COUNT(*) AS c, SUM(amount - refund_amount) AS s FROM ${payappFrom} WHERE ${IN(terminalDate)} GROUP BY b`);
+  const unassigned = basis === 'paid' ? { n: 0, amount: 0 } : await unassignedSales(one, [
+    { date: orderDate, amount: netOrderAmount, source: ordersFrom },
+    { date: passDate, amount: 'MAX(amount-sales_refund,0)', source: passesFrom },
+    { date: officeDate, amount: 'MAX(amount-refund_amount,0)', source: OFFICE_SALES_FROM },
+    { date: bundleDate, amount: 'MAX(amount-refund_amount,0)', source: bundleSource },
+    { date: terminalDate, amount: 'amount-refund_amount', source: `FROM ${TOSS_SOURCE} WHERE 1=1` },
+    ...(payappFrom ? [{ date: terminalDate, amount: 'amount-refund_amount', source: `FROM ${payappFrom} WHERE 1=1` }] : [])
+  ]);
   const salesTotal = Object.values(cats).reduce((s, x) => s + x.amount, 0);
 
   /* ---------- 예약 (예약률 · 인원 · 취소) ---------- */
@@ -171,8 +191,8 @@ async function compute(env, { from, to, basis, bucket }, { waitUntil, full }) {
   if (!full) return { summary };
   ROOMS.forEach(k => { byRoom[k].hours = occ.byRoom[k].minutes / 60; byRoom[k].perHour = byRoom[k].hours ? byRoom[k].amount / byRoom[k].hours : 0; byRoom[k].share = cats.rooms.amount ? byRoom[k].amount / cats.rooms.amount * 100 : 0; });
   return {
-    summary, buckets: keys,
-    sales: { total: salesTotal, categories: Object.entries(cats).map(([key, x]) => ({ key, label: CATEGORY_LABELS[key], ...x, share: salesTotal ? x.amount / salesTotal * 100 : 0 })), byRoom, series },
+    summary, buckets: keys, unassigned,
+    sales: { total: salesTotal, unassigned, categories: Object.entries(cats).map(([key, x]) => ({ key, label: CATEGORY_LABELS[key], ...x, share: salesTotal ? x.amount / salesTotal * 100 : 0 })), byRoom, series },
     occupancy: { ...occ, untimed, calendar: { configured: !!external.info?.configured, error: external.info?.error || null } },
     people, cancel, webBooking: web, visits
   };

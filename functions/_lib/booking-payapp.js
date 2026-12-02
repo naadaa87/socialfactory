@@ -3,7 +3,7 @@ import { clean, randomToken, safeEqual, sha256Hex } from './auth.js';
 import { payappConfig as merchantConfig, payappPaymentConfig, payappFeedbackConfig, ensurePayappMerchantColumns } from './payapp.js';
 
 const API = 'https://api.payapp.kr/oapi/v2';
-const invoiceSales = kind => `FROM (SELECT p.amount,COALESCE(p.refund_amount,0) AS refund_amount,b.room,CASE
+const invoiceSales = kind => `FROM (SELECT p.code,p.amount,p.use_date,COALESCE(p.refund_amount,0) AS refund_amount,b.room,CASE
   WHEN length(paid_at)=14 AND paid_at NOT GLOB '*[^0-9]*' THEN datetime(substr(paid_at,1,4)||'-'||substr(paid_at,5,2)||'-'||substr(paid_at,7,2)||' '||substr(paid_at,9,2)||':'||substr(paid_at,11,2)||':'||substr(paid_at,13,2))
   WHEN upper(substr(paid_at,-1))='Z' OR (substr(paid_at,-6,1) IN ('+','-') AND substr(paid_at,-3,1)=':') THEN datetime(paid_at,'+9 hours')
   ELSE datetime(paid_at) END AS paid_kst FROM booking_payapp_requests p LEFT JOIN booking_bundles b ON b.code=p.code
@@ -17,7 +17,7 @@ export const PAYAPP_SCHEMA = [
     amount INTEGER NOT NULL, token TEXT NOT NULL, mul_no TEXT UNIQUE, pay_url TEXT,
     merchant_account TEXT NOT NULL DEFAULT 'blank' CHECK(merchant_account IN ('blank','gu')), merchant_userid TEXT,
     status TEXT NOT NULL DEFAULT 'creating', provider_state TEXT, provider_stamp TEXT,
-    paid_at TEXT, accepted_at TEXT, consent_version TEXT, refund_amount INTEGER NOT NULL DEFAULT 0, failure TEXT, replaced_for TEXT,
+    paid_at TEXT, use_date TEXT, accepted_at TEXT, consent_version TEXT, refund_amount INTEGER NOT NULL DEFAULT 0, failure TEXT, replaced_for TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')), updated_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS booking_bundles (
     code TEXT PRIMARY KEY, draft_hash TEXT UNIQUE, name TEXT NOT NULL, room TEXT NOT NULL,
@@ -37,6 +37,11 @@ export const PAYAPP_SCHEMA = [
 export function paymentError(code, message, status = 409) {
   return Object.assign(new Error(message), { code, status });
 }
+export function validUseDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const time = Date.parse(value + 'T00:00:00Z');
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
 export function payappConfig(env, account) {
   const cfg = merchantConfig(env, account);
   const origin = String(env.PAYAPP_SITE_URL || '').replace(/\/$/, '');
@@ -51,6 +56,13 @@ export async function ensurePayappSchema(env) {
       await env.DB.batch(PAYAPP_SCHEMA.map(sql=>env.DB.prepare(sql)));
       await ensurePayappMerchantColumns(env, 'booking_payapp_requests');
       const {results}=await env.DB.prepare('PRAGMA table_info(booking_payapp_requests)').all();
+      if(!results.some(column=>column.name==='use_date')) {
+        try{await env.DB.prepare('ALTER TABLE booking_payapp_requests ADD COLUMN use_date TEXT').run();}
+        catch(error){
+          const current=(await env.DB.prepare('PRAGMA table_info(booking_payapp_requests)').all()).results || [];
+          if(!current.some(column=>column.name==='use_date'))throw error;
+        }
+      }
       if(!results.some(column=>column.name==='replaced_for')) {
         try{await env.DB.prepare('ALTER TABLE booking_payapp_requests ADD COLUMN replaced_for TEXT').run();}
         catch(error){if(!/duplicate column/i.test(error.message))throw error;}
@@ -122,27 +134,29 @@ async function callPayapp(env, fields, cfg = payappConfig(env), requireLive = tr
   } finally { clearTimeout(timer); }
 }
 // A retry always retains the original invoice, even while the new account is not ready.
-function existingPayment(env, row, {amount, kind}) {
-  if (row.amount !== amount || row.kind !== kind) throw paymentError('PAYMENT_MISMATCH', '이미 생성한 청구 내용과 다릅니다. 기존 결제내역을 확인해 주세요.');
+function existingPayment(env, row, {amount, kind, use_date}) {
+  if (row.amount !== amount || row.kind !== kind || (kind === 'office' && row.use_date !== use_date)) throw paymentError('PAYMENT_MISMATCH', '이미 생성한 청구 내용과 다릅니다. 기존 결제내역을 확인해 주세요.');
   if (row.mul_no && validPayappUrl(row.pay_url) && ['requested','pending','paid'].includes(row.status)) return { id: row.mul_no, url: checkoutUrl(env,row) };
   throw paymentError('PAYAPP_REVIEW', '이미 결제요청을 처리한 기록이 있습니다. 페이앱 판매자 결제내역을 확인해 주세요.');
 }
-export async function createPayment(env, { code, kind, label, amount, phone, email = '', inquiry_id = null }) {
+export async function createPayment(env, { code, kind, label, amount, phone, email = '', inquiry_id = null, use_date = null }) {
   await ensurePayappSchema(env);
   if (!/^[A-Za-z0-9_-]{4,64}$/.test(code) || !['room','office','room_bundle'].includes(kind) || !Number.isSafeInteger(amount) || amount < 1000 || amount > 100000000 || !/^0\d{8,10}$/.test(phone.replace(/\D/g, '')))
     throw paymentError('INVALID_PAYMENT', '청구금액과 연락처를 확인해 주세요.', 400);
+  if (kind === 'office' && !validUseDate(use_date)) throw paymentError('INVALID_USE_DATE', '이용 시작일을 확인해 주세요.', 400);
+  const useDate = kind === 'office' ? use_date : null;
   const existing = await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE code=?1').bind(code).first();
-  if (existing) return existingPayment(env, existing, {amount, kind});
+  if (existing) return existingPayment(env, existing, {amount, kind, use_date:useDate});
   const cfg = payappConfig(env);
   if (!cfg.ready) throw paymentError('PAYAPP_NOT_CONFIGURED', '페이앱 연결 설정을 먼저 완료해 주세요.', 503);
   const token = randomToken(32);
-  await env.DB.prepare(`INSERT OR IGNORE INTO booking_payapp_requests (code,kind,inquiry_id,label,amount,token,merchant_account,merchant_userid)
-    SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE ?2<>'room_bundle' OR EXISTS (
+  await env.DB.prepare(`INSERT OR IGNORE INTO booking_payapp_requests (code,kind,inquiry_id,label,amount,token,merchant_account,merchant_userid,use_date)
+    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9 WHERE ?2<>'room_bundle' OR EXISTS (
       SELECT 1 FROM booking_bundles WHERE code=?1 AND voided=0)`)
-    .bind(code, kind, inquiry_id, clean(label, 80), amount, token, cfg.account, cfg.userid).run();
+    .bind(code, kind, inquiry_id, clean(label, 80), amount, token, cfg.account, cfg.userid, useDate).run();
   let row = await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE code=?1').bind(code).first();
   if (!row) throw paymentError('BUNDLE_CLOSED', '이 결제 링크는 사용할 수 없습니다.');
-  if (row.token !== token) return existingPayment(env, row, {amount, kind});
+  if (row.token !== token) return existingPayment(env, row, {amount, kind, use_date:useDate});
   try {
     const result = await callPayapp(env, { cmd: 'payrequest', goodname: row.label, price: String(amount), recvphone: phone.replace(/\D/g, ''),
       recvemail: email, reqaddr: '0', feedbackurl: cfg.origin + '/api/booking/payapp-feedback', var1: code, var2: token,

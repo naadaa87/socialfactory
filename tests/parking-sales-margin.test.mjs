@@ -57,12 +57,15 @@ test('sales cards count parking sales per payment and margins per vehicle by pay
 
   const margin = { allTime: 108000, annual: 78000, thisMonth: 78000, lastMonth: 10000 };
   const salesAmounts = { allTime: 262000, annual: 192000, thisMonth: 192000, lastMonth: 30000 };
-  for (const query of ['year=2026', 'year=2026&basis=use', 'year=2026&provider=payapp&orders=0']) {
+  for (const query of ['year=2026&basis=paid', 'year=2026&basis=paid&provider=payapp&orders=0']) {
     const report = await summary(query);
     assert.deepEqual(report.parkingMargin, margin);
     assert.deepEqual(report.parkingSales, salesAmounts);
   }
-  const priorYear = await summary('year=2025');
+  const useReport=await summary('year=2026&basis=use');
+  assert.deepEqual(useReport.parkingMargin,{allTime:108000,annual:108000,thisMonth:0,lastMonth:0});
+  assert.deepEqual(useReport.parkingSales,{allTime:262000,annual:262000,thisMonth:0,lastMonth:0});
+  const priorYear = await summary('year=2025&basis=paid');
   assert.deepEqual(priorYear.parkingMargin, { ...margin, annual: 10000 });
   assert.deepEqual(priorYear.parkingSales, { ...salesAmounts, annual: 30000 });
   const withoutOrders = await summary('year=2026&orders=0');

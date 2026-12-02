@@ -19,7 +19,7 @@ function fixture(t){
  const save=rows=>post({env,request:req('/api/admin/payapp-sales',{action:'import',rows})});
  const review=(id,decision='include')=>post({env,request:req('/api/admin/payapp-sales',{action:'review',mulNo:id,decision,note:'소셜팩토리 확인'})});
  const list=async(q='')=>(await(await get({env,request:req('/api/admin/payapp-sales'+q)})).json());
- const summary=async(provider='all')=>(await(await sales({env,request:req('/api/admin/sales?year='+year+'&provider='+provider)})).json());
+ const summary=async(provider='all')=>(await(await sales({env,request:req('/api/admin/sales?year='+year+'&basis=paid&provider='+provider)})).json());
  const send=async(extra={},auth=true)=>{const responsedate=kstStamp(),f={userid:'seller',linkkey:'key',linkval:'value',responsedate,hash:createHash('sha256').update('seller'+responsedate+'request').digest('hex'),goodname:'공간대여',price:'15000',mul_no:'119000001',pay_state:'4',pay_date:at,reqdate:at,pay_type:'1',payauthcode:'01234567',recvphone:'private-phone',card_num:'private-card',...extra};if(!auth)f.hash='wrong';return feedback({env,request:new Request('https://example.test/api/pay/payapp/sales-feedback',{method:'POST',body:new URLSearchParams(f)})});};
  return {db,env,req,save,review,list,summary,send};
 }
@@ -32,7 +32,7 @@ test('direct sales wait for review; exclusion survives reimport and approval rep
  const f=fixture(t);await f.save([sale()]);assert.equal((await f.summary()).total,0);assert.equal((await f.list()).rows[0].disposition,'review');
  await f.review(sale().mulNo,'exclude');await f.save([sale()]);await f.send();assert.equal((await f.list()).rows[0].disposition,'exclude');assert.equal((await f.summary()).total,0);
  await f.review(sale().mulNo);assert.equal((await f.summary()).total,15000);assert.equal((await f.summary('payapp')).total,15000);
- const d=await(await dashboard({env:f.env,request:f.req('/api/admin/dashboard')})).json();assert.equal(d.month.payapp,15000);assert.equal(d.month.total,15000);
+ const d=await(await dashboard({env:f.env,request:f.req('/api/admin/dashboard')})).json();assert.equal(d.month.payapp,0);assert.equal(d.month.total,0);assert.deepEqual(d.unassigned,{n:1,amount:15000});
  for(const table of ['orders','passes','reservations','notification_jobs'])assert.equal(f.db.prepare('SELECT COUNT(*) n FROM '+table).get().n,0);
 });
 test('website orders appear before common connection and common notifications never duplicate their sales',async t=>{
@@ -94,7 +94,7 @@ test('merchant switch retains old sales and authenticated refunds while separati
  await f.send();assert.equal((await f.summary()).total,13000);
  assert.equal((await f.list('?sellerId=guspacedev')).total,1);assert.equal((await f.list('?sellerId=seller')).total,1);
  assert.equal((await get({env:f.env,request:f.req('/api/admin/payapp-sales?sellerId=foreign')})).status,400);
- const d=await(await dashboard({env:f.env,request:f.req('/api/admin/dashboard')})).json();assert.equal(d.month.payapp,13000);
+ const d=await(await dashboard({env:f.env,request:f.req('/api/admin/dashboard')})).json();assert.equal(d.month.payapp,0);assert.deepEqual(d.unassigned,{n:2,amount:13000});
 });
 test('website deduplication includes the merchant identity and mixed-account imports remain atomic',async t=>{
  const f=fixture(t);activateGu(f.env);await ensurePayappSales(f.env);

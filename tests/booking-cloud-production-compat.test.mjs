@@ -25,7 +25,7 @@ test('booking PayApp uses existing production credentials without replacing the 
   env.sqlite.prepare("INSERT INTO payapp_refunds(mul_no,oid,amount) VALUES('112','OLD-ORDER',1000)").run();
   let sent;
   t.mock.method(globalThis,'fetch',async(url,options)=>{assert.equal(url,'https://api.payapp.kr/oapi/v2');sent=new URLSearchParams(options.body);return new Response('state=1&mul_no=222&payurl=https%3A%2F%2Fpayapp.kr%2Ffixture');});
-  await createPayment(env,{code:'OF-PRODUCTION-COMPAT',kind:'office',label:'상담 확정 청구',amount:10000,phone:'01012345678'});
+  await createPayment(env,{code:'OF-PRODUCTION-COMPAT',kind:'office',label:'상담 확정 청구',amount:10000,phone:'01012345678',use_date:'2026-11-01'});
   assert.equal(sent.get('feedbackurl'),'https://socialfactory.test/api/booking/payapp-feedback');
   assert.equal(sent.get('linkkey'),env.PAYAPP_LINKKEY);
   assert.equal(sent.get('hash'),await sha256Hex(env.PAYAPP_USERID+sent.get('requestdate')+env.PAYAPP_REQUESTKEY));
