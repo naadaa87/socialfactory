@@ -325,3 +325,72 @@ test('a refund ledger write failure defers callback processing and its committed
   assert.equal(f.db.prepare('SELECT status,refund_amount FROM booking_payapp_requests WHERE code=?').get(invoice.code).refund_amount,5000);
   assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=? AND status='confirmed'").get(invoice.code).n,9);assert.equal(sends.length,0);
 });
+
+async function skippedConfirmation(t) {
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();await f.pay(invoice);await notifyBundle(f,invoice);verifyHolds(f);
+  await reconcileBookingBundle(f.env,invoice.code,{send:false});
+  f.db.prepare("UPDATE booking_bundle_notifications SET state='skipped' WHERE code=? AND message_id IS NULL").run(invoice.code);
+  return {f,sends,invoice};
+}
+
+test('only an explicit notify-customer action resumes an unchanged, unsubmitted skipped bundle confirmation once',async t=>{
+  const {f,sends,invoice}=await skippedConfirmation(t);
+  await notifyBundle(f,invoice);await runBookingBundleConfirmations(f.env);await runBookingBundleConfirmations(f.env,{code:invoice.code});
+  await f.adminCall({action:'reconcile',code:invoice.code,recoverSkipped:true});
+  assert.equal(sends.length,0);assert.equal(f.db.prepare('SELECT state FROM booking_bundle_notifications WHERE code=?').get(invoice.code).state,'skipped');
+  const replies=await Promise.all([f.adminCall({action:'notify-customer',code:invoice.code}),f.adminCall({action:'notify-customer',code:invoice.code})]);
+  assert(replies.every(response=>response.status===200));assert.equal(sends.length,1);
+  assert.equal(f.db.prepare('SELECT state,message_id FROM booking_bundle_notifications WHERE code=?').get(invoice.code).state,'accepted');
+  await f.adminCall({action:'notify-customer',code:invoice.code});await runBookingBundleConfirmations(f.env);assert.equal(sends.length,1);
+});
+
+test('manual skipped recovery requires the original recipient, transaction, unsent state and every owned paid hold',async t=>{
+  const cases=[
+    ['changed recipient',f=>f.db.exec("UPDATE booking_bundle_notifications SET recipient_hash='different'")],
+    ['changed transaction',f=>f.db.exec("UPDATE booking_payapp_requests SET mul_no='different'")],
+    ['changed confirmation details',f=>f.db.exec("UPDATE booking_bundles SET details=json_set(details,'$.people',5)")],
+    ['existing provider message id',f=>f.db.exec("UPDATE booking_bundle_notifications SET message_id='already-submitted'")],
+    ['partial refund',f=>f.db.exec("UPDATE booking_payapp_requests SET status='partial_refund',refund_amount=5000")],
+    ['committed refund receipt',f=>f.db.exec("INSERT INTO booking_payapp_refunds(mul_no,code,amount) SELECT 'partial',code,5000 FROM booking_bundles")],
+    ['one unverified hold',f=>f.db.exec("UPDATE spacecloud_blocks SET verified_at=NULL WHERE code=(SELECT sync_code FROM spacecloud_admin_links LIMIT 1)")],
+    ['one foreign hold marker',f=>f.db.exec("UPDATE spacecloud_blocks SET marker='FOREIGN' WHERE code=(SELECT sync_code FROM spacecloud_admin_links LIMIT 1)")],
+    ...['failed','unknown','test','accepted'].map(state=>[state,f=>f.db.prepare('UPDATE booking_bundle_notifications SET state=?').run(state)])
+  ];
+  for(const [name,change] of cases)await t.test(name,async sub=>{
+    const {f,sends,invoice}=await skippedConfirmation(sub);change(f);
+    const response=await f.adminCall({action:'notify-customer',code:invoice.code});assert.equal(response.status,200);assert.equal(sends.length,0);
+    const job=f.db.prepare('SELECT state FROM booking_bundle_notifications WHERE code=?').get(invoice.code);
+    assert.equal(job.state,['failed','unknown','test','accepted'].includes(name)?name:'skipped');
+  });
+});
+
+test('a temporarily unverified calendar leaves paid registration pending and cron registers it exactly once after recovery',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();await f.pay(invoice);f.setCalendarFailure(true);
+  assert.equal(await(await notifyBundle(f,invoice)).text(),'SUCCESS');
+  const pending=f.db.prepare('SELECT confirmation_state,confirmation_error FROM booking_bundles WHERE code=?').get(invoice.code);
+  assert.equal(pending.confirmation_state,'paid');assert.equal(pending.confirmation_error,'BUNDLE_CALENDAR_UNAVAILABLE');
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions').get().n,0);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM reservations').get().n,0);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_notifications').get().n,0);assert.equal(sends.length,0);
+  const retry=await runBookingBundleConfirmations(f.env);assert.equal(retry.results[0].state,'paid');assert.equal(retry.results[0].pending,true);
+  f.setCalendarFailure(false);const recovered=await runBookingBundleConfirmations(f.env);
+  assert.equal(recovered.results[0].state,'sync_pending');assert.equal(recovered.results[0].registered,9);assert.equal(sends.length,0);
+  assert.equal(f.db.prepare('SELECT confirmation_error FROM booking_bundles WHERE code=?').get(invoice.code).confirmation_error,null);
+  await runBookingBundleConfirmations(f.env);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions').get().n,9);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM reservations').get().n,9);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_payapp_requests').get().n,1);assert.equal(f.provider.length,1);
+  verifyHolds(f);assert.equal((await runBookingBundleConfirmations(f.env)).accepted,1);
+  await runBookingBundleConfirmations(f.env);assert.equal(sends.length,1);
+});
+
+test('a real reservation conflict still requires manual review when other dates have unverified calendars',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();await f.pay(invoice);
+  f.db.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,amount,pay_method,pay_status)
+    VALUES('R-CONFLICT','confirmed','r3',?,600,780,'other customer',35000,'card_offline','paid')`).run(dates[0]);f.setCalendarFailure(true);
+  assert.equal(await(await notifyBundle(f,invoice)).text(),'SUCCESS');
+  const row=f.db.prepare('SELECT confirmation_state,confirmation_error FROM booking_bundles WHERE code=?').get(invoice.code);
+  assert.equal(row.confirmation_state,'review');assert.equal(row.confirmation_error,'BUNDLE_CONFLICT');
+  f.setCalendarFailure(false);assert.deepEqual((await runBookingBundleConfirmations(f.env)).results,[]);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions').get().n,0);assert.equal(sends.length,0);
+});

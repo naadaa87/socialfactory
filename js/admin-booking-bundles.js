@@ -12,6 +12,7 @@
   var historyRows = [];
   var confirmations = {awaiting_payment:'결제 대기',paid:'결제 완료 · 예약 등록 대기',registering:'예약 등록 중',sync_pending:'결제 완료 · 일정 확보 중',confirmed:'결제 완료 · 예약 확정',review:'결제 완료 · 일정 확인 필요',refunded:'환불 완료 · 예약 취소'};
   var notices = {queued:'발송 대기',sending:'전송 중',accepted:'발송사 접수',failed:'접수 실패',unknown:'전송 결과 확인 필요',skipped:'발송 종료',test:'시험 요청'};
+  var confirmationErrors = {BUNDLE_CALENDAR_UNAVAILABLE:'외부 일정 조회가 지연되어 자동으로 다시 확인합니다.',BUNDLE_CONFLICT:'일부 날짜가 기존 예약과 겹칩니다. 해당 일정을 확인해 주세요.',BUNDLE_PAST:'이미 시작한 일정이 있어 등록 내역을 확인해야 합니다.',BUNDLE_REGISTRATION:'일정 충돌 또는 등록 상태를 확인해 주세요.',BUNDLE_SESSION_REVIEW:'등록된 회차의 일정과 결제 연결을 확인해 주세요.','sync-disabled':'외부 일정 연동 설정을 확인해 주세요.','hold-review':'시간 확보 결과를 확인해 주세요.','payment-not-settled':'결제·환불 상태를 확인해 주세요.'};
   var availability = {
     available:'예약 가능', admin_conflict:'기존 예약과 겹침', spacecloud_conflict:'스페이스클라우드 예약 불가', unverified:'외부 일정 확인 필요'
   };
@@ -171,7 +172,7 @@
         var paid = row.status==='paid' && !Number(row.refund_amount), registered = Number(row.registered_sessions || 0), verified = Number(row.verified_sessions || 0);
         var progress = paid ? '<p class="small">예약현황 등록 '+registered+'/'+bundle.sessions.length+'회 · 일정 확보 '+verified+'/'+bundle.sessions.length+'회</p>' : '';
         if(row.notification_state)progress+='<p class="small">고객 예약 확정 알림톡 · 끝번호 '+esc(row.payer_last4 || '확인 필요')+' · '+esc(notices[row.notification_state] || row.notification_state)+'</p>';
-        if(row.confirmation_error)progress+='<p class="small warn">'+esc(row.confirmation_error)+'</p>';
+        if(row.confirmation_error)progress+='<p class="small warn">'+esc(confirmationErrors[row.confirmation_error] || '처리 상태를 확인해 주세요.')+'</p>';
         var verify = paid && !row.payer_verified ? '<fieldset class="mt" data-bundle-payer="'+esc(row.code)+'"><legend>기존 결제 고객번호 확인</legend><label class="f">페이앱 결제요청번호<input class="input" name="mul_no" value="'+esc(row.mul_no || '')+'" inputmode="numeric"></label><label class="f">페이앱에서 확인한 고객 휴대폰<input class="input" name="phone" type="tel" autocomplete="off"></label><label class="chk"><input type="checkbox" name="payer_verified"> 이 결제 건의 페이앱 구매자 번호와 대조했습니다.</label><button class="btn btn-light btn-sm" type="button" data-bundle-action="verify-payer" data-code="'+esc(row.code)+'">고객번호 저장 · 예약 처리</button></fieldset>' : '';
         var reconcile = paid && row.payer_verified && row.confirmation_state!=='confirmed' ? '<button class="btn btn-primary btn-sm" type="button" data-bundle-action="reconcile" data-code="'+esc(row.code)+'">예약 등록 · 확정 확인</button>' : '';
         var notify = paid && row.confirmation_state==='confirmed' && (!row.notification_state || ['queued','skipped'].includes(row.notification_state)) ? '<button class="btn btn-primary btn-sm" type="button" data-bundle-action="notify-customer" data-code="'+esc(row.code)+'">고객 예약 확정 알림톡 보내기</button>' : '';

@@ -66,6 +66,9 @@ async function registerSessions(env,row) {
   if(bundle.sessions.some(session=>Date.parse(session.date+'T00:00:00+09:00')+bundle.start_min*60000<=Date.now()))
     throw paymentError('BUNDLE_PAST','이미 시작한 일정이 포함되어 있습니다. 운영자가 등록 내역을 확인해 주세요.');
   const availability=await checkBookingBundle(env,bundle);
+  if(availability.some(session=>session.availability==='unverified')
+    && availability.every(session=>['available','unverified'].includes(session.availability)))
+    throw paymentError('BUNDLE_CALENDAR_UNAVAILABLE','외부 일정 조회를 다시 확인하고 있습니다. 확인이 끝날 때까지 예약 등록과 확정 안내를 보류합니다.',503);
   if(availability.some(session=>session.availability!=='available'))throw paymentError('BUNDLE_CONFLICT','일부 날짜의 예약 가능 여부를 확인해야 합니다. 결제 원장을 유지하고 일괄 등록을 보류합니다.');
   const statements=[];
   for(const session of bundle.sessions) {
@@ -106,9 +109,10 @@ function confirmationMessage(row,bundle) {
   return renderAligoMessage(BOOKING_TEMPLATES.confirmed,{예약번호:row.code,조회키:row.access_token,공간:bundle.room.slice(1)+'번룸',
     이용일시:schedule,인원:bundle.people,결제금액:Number(row.total).toLocaleString('ko-KR')});
 }
-async function sendConfirmation(env,code) {
+async function sendConfirmation(env,code,{recoverSkipped=false}={}) {
   const job=await env.DB.prepare('SELECT * FROM booking_bundle_notifications WHERE code=?1').bind(code).first();
-  if(!job || job.state!=='queued')return {accepted:0};
+  const recovering=recoverSkipped===true && job?.state==='skipped' && job.message_id===null;
+  if(!job || (job.state!=='queued' && !recovering))return {accepted:0};
   if(env.BOOKING_NOTIFY_CUSTOMER!=='1' || env.BOOKING_NOTIFY_LIVE!=='1' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(env.BOOKING_NOTIFY_START||'') || kstTimestamp()<env.BOOKING_NOTIFY_START)return {accepted:0,pending:true};
   if(!await approvedWebsiteTemplate(env,BOOKING_TEMPLATES.confirmed))return {accepted:0,pending:true};
   const row=await read(env,code),proof=row?await evidence(env,row):null;
@@ -120,6 +124,18 @@ async function sendConfirmation(env,code) {
   }
   const message=confirmationMessage(row,proof.bundle);
   if(message.text.length>1000)throw paymentError('BUNDLE_MESSAGE','전체 일정이 알림톡 허용 길이를 초과합니다. 담당자가 안내 내용을 확인해 주세요.');
+  if(recovering) {
+    // Only an explicit admin send may resume a never-submitted, unchanged notice.
+    const resumed=await env.DB.prepare(`UPDATE booking_bundle_notifications SET state='queued',updated_at=datetime('now','+9 hours')
+      WHERE code=?1 AND state='skipped' AND message_id IS NULL AND recipient_hash=?2 AND confirmation_hash=?3
+      AND EXISTS(SELECT 1 FROM booking_bundles b JOIN booking_payapp_requests p ON p.code=b.code
+        WHERE b.code=?1 AND b.voided=0 AND b.confirmation_state='confirmed' AND b.confirmed_at IS NOT NULL
+        AND b.payer_phone=?4 AND b.details=?5 AND p.mul_no=?6 AND p.kind='room_bundle' AND p.replaced_for IS NULL
+        AND p.status='paid' AND p.paid_at IS NOT NULL AND p.amount=b.total AND p.refund_amount=0
+        AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds f WHERE f.code=p.code))`)
+      .bind(code,recipient,hash,row.payer_phone,row.details,row.mul_no).run();
+    if(!Number(resumed.meta?.changes))return {accepted:0};
+  }
   const claim=await env.DB.prepare(`UPDATE booking_bundle_notifications SET state='sending',updated_at=datetime('now','+9 hours')
     WHERE code=?1 AND state='queued' AND confirmation_hash=?2 AND EXISTS(SELECT 1 FROM booking_payapp_requests p
       JOIN booking_bundles b ON b.code=p.code WHERE p.code=?1 AND p.status='paid' AND p.refund_amount=0 AND b.confirmation_state='confirmed'
@@ -159,7 +175,7 @@ async function cleanupRefundedBundle(env,row) {
   return true;
 }
 
-export async function reconcileBookingBundle(env,code,{send=true,wake=true}={}) {
+export async function reconcileBookingBundle(env,code,{send=true,wake=true,recoverSkipped=false}={}) {
   await prepareBookings(env);
   let row=await read(env,code);
   if(!row)throw paymentError('BUNDLE_NOT_FOUND','일괄 결제 내역을 찾지 못했습니다.',404);
@@ -172,7 +188,11 @@ export async function reconcileBookingBundle(env,code,{send=true,wake=true}={}) 
   }
   let registration;
   try {registration=await registerSessions(env,row);}
-  catch(error){await mark(env,code,'review',error.code||'registration-review');return {accepted:0,state:'review',error:error.code||'registration-review'};}
+  catch(error){
+    const retryable=error.code==='BUNDLE_CALENDAR_UNAVAILABLE',state=retryable?'paid':'review';
+    await mark(env,code,state,error.code||'registration-review');
+    return {accepted:0,state,error:error.code||'registration-review',...(retryable?{pending:true,registered:0,verified:0}:{})};
+  }
   if(!syncEnabled(env)){await mark(env,code,'review','sync-disabled');return {accepted:0,state:'review'};}
   await reconcileAdminReservations(env);
   row=await read(env,code);
@@ -183,7 +203,7 @@ export async function reconcileBookingBundle(env,code,{send=true,wake=true}={}) 
       AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds f WHERE f.code=p.code))`).bind(code).run();
   row=await read(env,code);
   await enqueueConfirmation(env,row,proof.bundle);
-  return {state:'confirmed',registered:proof.rows.length,verified:proof.verified,...(send?await sendConfirmation(env,code):{accepted:0})};
+  return {state:'confirmed',registered:proof.rows.length,verified:proof.verified,...(send?await sendConfirmation(env,code,{recoverSkipped}):{accepted:0})};
 }
 export async function runBookingBundleConfirmations(env,{code=null,limit=5}={}) {
   await prepareBookings(env);
