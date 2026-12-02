@@ -32,7 +32,7 @@ export async function onRequestPost({request,env}) {
       if(!/^G[A-Za-z0-9_-]{16}$/.test(code))return json({ok:false,code:'INVALID_BUNDLE',message:'일괄 결제번호를 확인해 주세요.'},400);
       let result={};
       if(body.action==='verify-payer')await verifyBookingBundlePayer(env,{code,mul_no:body.mul_no,phone:body.phone,payer_verified:body.payer_verified});
-      else result=await reconcileBookingBundle(env,code);
+      else result=await reconcileBookingBundle(env,code,{recoverSkipped:body.action==='notify-customer'});
       return json({ok:true,item:(await listBookingBundles(env,{code}))[0],result});
     }
     if (body?.action === 'cancel') {
