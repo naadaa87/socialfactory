@@ -137,6 +137,7 @@
   document.addEventListener("input", function (e) { var el = e.target; if (el && el.tagName === "INPUT" && el.type === "tel") { var v = fmtPhone(el.value); if (v !== el.value) el.value = v; } });
 
   /* ---------- 공통 표시 ---------- */
+  function spacecloudRow(r) { return !!(r && (r.external || r.channel === "spacecloud" || ["ready", "stale", "unknown"].indexOf(r.details_state) >= 0)); }
   function canonicalOptionLine(text) {
     var match = /^\[선택 옵션\][ \t]*([^\r\n]*)/.exec(text), known = ["마이크 대여", "전신거울 대여", "노트북 1대", "스피커 대여", "음료·다과"];
     if (!match) return null;
@@ -145,13 +146,13 @@
   }
   function selectedOptions(r) {
     r = r || {};
-    var names = { microphone: "마이크 대여", mirror: "전신거울 대여", laptop: "노트북 1대" }, source;
+    var names = { microphone: "마이크 대여", mirror: "전신거울 대여", laptop: "노트북 1대" }, source, external = spacecloudRow(r);
     if (Array.isArray(r.selected_options)) source = r.selected_options;
-    else if (typeof r.options_json === "string") { try { var parsed = JSON.parse(r.options_json); if (Array.isArray(parsed)) source = parsed; } catch (e) {} }
-    if (!source && r.bundle && Array.isArray(r.bundle.options)) source = r.bundle.options;
-    if (!source && Array.isArray(r.options)) source = r.options;
+    else if (!external && typeof r.options_json === "string") { try { var parsed = JSON.parse(r.options_json); if (Array.isArray(parsed)) source = parsed; } catch (e) {} }
+    if (!source && !external && r.bundle && Array.isArray(r.bundle.options)) source = r.bundle.options;
+    if (!source && !external && Array.isArray(r.options)) source = r.options;
     var authoritative = !!source;
-    if (!source && !r.external) {
+    if (!source && !external) {
       // Only the server's leading option note is structured selection evidence.
       var note = canonicalOptionLine(String(r.memo || r.requests || ""));
       if (note) source = note;
@@ -165,25 +166,43 @@
     }
     source = source || [];
     var labels = source.map(function (option) {
-      if (typeof option === "string") return names[option] || (authoritative && typeof r.options_json === "string" && !Array.isArray(r.selected_options) ? "" : option.trim());
+      if (typeof option === "string") return external ? "" : names[option] || (authoritative && typeof r.options_json === "string" && !Array.isArray(r.selected_options) ? "" : option.trim());
       if (!option || typeof option !== "object") return "";
-      var label = String(option.label || names[option.id] || "").trim();
-      return label ? label + (Number(option.fee) > 0 ? " (" + won(option.fee) + ")" : option.fee === 0 ? " (무료)" : "") : "";
+      var label = (typeof option.label === "string" ? option.label : external ? "" : names[option.id] || "").trim(), quantity = "";
+      if (option.quantity != null) {
+        if (typeof option.quantity !== "number" && !(typeof option.quantity === "string" && /^\d+$/.test(option.quantity))) return "";
+        var count = Number(option.quantity);
+        if (!Number.isSafeInteger(count) || count <= 0) return "";
+        quantity = " × " + count;
+      }
+      return label ? label + quantity + (!external && Number(option.fee) > 0 ? " (" + won(option.fee) + ")" : !external && option.fee === 0 ? " (무료)" : "") : "";
     }).filter(Boolean);
     var hasLaptop = labels.some(function (label) { return /^노트북 1대(?:\s|$)/.test(label); });
-    if (!hasLaptop && Number(r.laptop_fee) > 0) labels.push("노트북 1대 (" + won(r.laptop_fee) + ")");
-    else if (!hasLaptop && !authoritative && !r.external && /^홈페이지 페이앱 결제 · [^\r\n]* · 노트북 1대 [\d,]+원(?:\r?\n|$)/.test(String(r.memo || ""))) labels.push("노트북 1대");
+    if (!hasLaptop && !external && Number(r.laptop_fee) > 0) labels.push("노트북 1대 (" + won(r.laptop_fee) + ")");
+    else if (!hasLaptop && !authoritative && !external && /^홈페이지 페이앱 결제 · [^\r\n]* · 노트북 1대 [\d,]+원(?:\r?\n|$)/.test(String(r.memo || ""))) labels.push("노트북 1대");
     return labels.filter(function (label, index) { return labels.indexOf(label) === index; });
   }
   function optionBadges(r) {
     var labels = selectedOptions(r);
     return labels.length ? '<span class="option-badges" aria-label="선택 옵션"><strong class="option-label">선택 옵션</strong>' + labels.map(function (label) { return '<span class="option-badge">' + esc(label) + '</span>'; }).join("") + '</span>' : "";
   }
-  function requestNote(r) {
-    var text = String(r.requests || r.memo || "");
-    if (canonicalOptionLine(text)) text = text.replace(/^\[선택 옵션\][^\r\n]*(?:\r?\n|$)/, "");
+  function requestNote(r, options) {
+    var request = typeof r.requests === "string" ? r.requests.trim() : "", text = request || String(r.memo || ""), customer = spacecloudRow(r) && !!request;
+    if (!spacecloudRow(r) && canonicalOptionLine(text)) text = text.replace(/^\[선택 옵션\][^\r\n]*(?:\r?\n|$)/, "");
     text = text.trim();
-    return text ? '<span class="reservation-note"><b>요청·메모</b> ' + esc(text) + '</span>' : "";
+    var compact = options && options.compact, visible = compact && text.length > 32 ? text.slice(0, 32) + "…" : text;
+    return text ? '<span class="reservation-note"' + (compact ? ' title="' + esc(text) + '"' : '') + '><b>' + (customer ? '고객 요청' : '요청·메모') + '</b> ' + esc(visible) + '</span>' : "";
+  }
+  function calendarRequestNote(r) { return spacecloudRow(r) ? requestNote(r, { compact: true }) : ""; }
+  function spacecloudDetailStatus(r) {
+    if (!spacecloudRow(r)) return "";
+    var state = r.details_state, text;
+    if (state === "stale") text = "스페이스클라우드 옵션·요청 재확인 중 (이전 확인 정보)";
+    else if (state === "unknown" || !Array.isArray(r.selected_options) || typeof r.requests !== "string") text = "선택 옵션·고객 요청 확인 중";
+    else if (!selectedOptions(r).length && !r.requests.trim()) text = "선택 옵션 없음 · 고객 요청 없음";
+    var checked = Number(r.details_checked_at);
+    if (text && Number.isFinite(checked) && checked > 0) text += " · 마지막 확인 " + new Date(checked).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+    return text ? '<p class="small ' + (state === "stale" ? 'warn' : 'muted') + '">' + esc(text) + '</p>' : "";
   }
   var spaceName = function (r) { return r.space === "other" && r.space_note ? r.space_note : (SPL[r.space] || r.space) + (r.space !== "other" && r.space_note ? " · " + r.space_note : ""); };
   var pmTag = function (k) { return '<span class="pm" style="--pm:var(--m-' + esc(k) + ')">' + esc(PAYL[k] || k || "—") + "</span>"; };
@@ -604,6 +623,7 @@
     $("#dt-title").textContent = "스페이스클라우드 일정";
     $("#dt-body").innerHTML = '<div class="dt-top"><span class="st sc-tag">' + (r.history_source === 'host_verified' ? '호스트센터 이용완료' : r.historical ? '보관된 외부 일정' : '외부 일정') + '</span></div>'
       + '<div class="dt-when">' + esc(kdateY(r.date)) + " " + esc(timeText(r)) + '<small>' + esc(spaceName(r)) + '</small></div>'
+      + spacecloudDetailStatus(r) + optionBadges(r) + requestNote(r)
       + '<div class="sec"><h3>스페이스클라우드</h3>' + kv("예약자", esc(bookerLabel(r))) + kv("마지막 확인", esc(stamp))
       + (p ? '<div class="sec"><h3>수집된 결제내역</h3>' + kv('스페이스클라우드 예약번호', esc(p.reservation_id)) + kv('결제금액 (예약 전체)', won(p.amount)) + kv('환불금액', won(p.refund_amount)) + kv('순결제금액', won(Math.max(0, p.amount - p.refund_amount))) + kv('실제 결제일', esc(p.paid_at)) + '<p class="small muted">예약 전체의 결제금액입니다. 여러 날짜·공간에 표시돼도 매출에는 한 번만 합산됩니다. 환불 변경은 다음 자동 동기화 후 반영됩니다.</p></div>'
         : '<p class="small muted">' + (r.payment_conflict ? '같은 예약번호의 결제내역이 있지만 이용일이 달라 자동 연결하지 않았습니다. 호스트센터에서 일정 변경 여부를 확인해 주세요.' : '캘린더에는 결제금액이 없습니다. 아직 연결된 결제내역이 없어 금액을 확인할 수 없습니다.') + '</p>')
@@ -629,7 +649,7 @@
     var rule = refundRule(r), sug = r.pay_status === "unpaid" ? 0 : Math.round(r.amount * rule.rate / 100 / 100) * 100;
     var h = '<div class="dt-top">' + resStTag(r) + pstTag(r) + '<span class="mono small muted">' + esc(r.code) + "</span></div>"
       + '<div class="dt-when">' + esc(kdateY(r.date)) + " " + esc(timeText(r)) + "<small>" + esc(spaceName(r)) + (room ? " · 최대 " + room.max + "명" : "") + " · " + esc(dur(r.end_min - r.start_min)) + (r.end_min > 1440 ? " · " + esc(kdate(addDays(r.date, 1))) + "까지" : "") + "</small></div>"
-      + optionBadges(r) + requestNote(r)
+      + spacecloudDetailStatus(r) + optionBadges(r) + requestNote(r)
       + (r.spacecloud_sync ? '<div class="alert '+(r.spacecloud_sync.state==='review'?'bad':'')+'">'+esc(r.spacecloud_sync.message)+'</div>' : '')
       + '<div class="dt-acts"><button class="btn btn-primary btn-sm" type="button" id="dt-edit">수정</button><button class="btn btn-light btn-sm" type="button" id="dt-copy">고객 안내문 복사</button>'
       + (tel ? '<a class="btn btn-light btn-sm" href="tel:' + esc(tel) + '">전화</a><a class="btn btn-light btn-sm" href="sms:' + esc(tel) + '">문자</a>' : "") + "</div>"
@@ -884,13 +904,14 @@
     rows.forEach(function (sp) {
       var p = ROOMS[sp], blocks = vis.filter(function (r) { return r.space === sp; }).sort(function (a, b) { return rel(a).s - rel(b).s; });
       var optionCount = Math.max.apply(null, blocks.map(function (r) { return selectedOptions(r).length; }).concat([0]));
-      html += '<div class="tl-row' + (optionCount ? ' has-options' : '') + '"' + (optionCount ? ' style="--timeline-option-count:' + optionCount + '"' : '') + '><div class="tl-room"><b>' + esc(SPL[sp] || sp) + "</b><small>" + (p ? "최대 " + p.max + "명" : "인원 · 금액 직접") + "</small></div>"
+      var hasRequests = blocks.some(function (r) { return !!calendarRequestNote(r); });
+      html += '<div class="tl-row' + (optionCount ? ' has-options' : '') + (hasRequests ? ' has-requests' : '') + '"' + (optionCount || hasRequests ? ' style="--timeline-option-count:' + optionCount + '"' : '') + '><div class="tl-room"><b>' + esc(SPL[sp] || sp) + "</b><small>" + (p ? "최대 " + p.max + "명" : "인원 · 금액 직접") + "</small></div>"
         + '<div class="tl-track" data-space="' + esc(sp) + '"><div class="tl-ghost"></div>'
         + blocks.map(function (r) {
           var x = rel(r), s = Math.max(0, x.s), e = Math.min(1440, x.e);
           var cls = "blk" + (r.external ? " sc-external" : "") + (r.status === "cancelled" ? " cancelled" : r.pay_status === "unpaid" ? " unpaid" : "") + (x.s < 0 ? " cont-l" : "") + (x.e > 1440 ? " cont-r" : "");
           return '<button type="button" class="' + cls + '" data-blk="' + esc(r.code) + '" style="left:' + (s / 1440 * 100).toFixed(3) + "%;width:" + ((e - s) / 1440 * 100).toFixed(3) + '%" title="' + esc(bookerLabel(r) + " · " + timeText(r) + " · " + (r.external ? "외부 일정 · " + externalAmount(r) : won(r.amount)) + " · " + (PAYL[r.pay_method] || "") + " · " + (PST[r.pay_status] || [""])[0] + (selectedOptions(r).length ? " · 선택 옵션: " + selectedOptions(r).join(", ") : "")) + '">'
-            + "<b>" + esc(bookerLabel(r)) + (r.people ? " · " + r.people + "명" : "") + "</b><span>" + esc((x.s < 0 ? "← " : "") + timeText(r) + (x.e > 1440 ? " →" : "")) + "</span>" + optionBadges(r) + "<span>" + esc((r.external ? externalAmount(r) : won(r.amount)) + " · " + (r.pay_status === "unpaid" ? "결제 전" : PAYL[r.pay_method] || "")) + "</span></button>";
+            + "<b>" + esc(bookerLabel(r)) + (r.people ? " · " + r.people + "명" : "") + "</b><span>" + esc((x.s < 0 ? "← " : "") + timeText(r) + (x.e > 1440 ? " →" : "")) + "</span>" + optionBadges(r) + calendarRequestNote(r) + "<span>" + esc((r.external ? externalAmount(r) : won(r.amount)) + " · " + (r.pay_status === "unpaid" ? "결제 전" : PAYL[r.pay_method] || "")) + "</span></button>";
         }).join("")
         + (isToday ? '<div class="tl-now" style="left:' + (nm / 1440 * 100).toFixed(3) + '%"></div>' : "") + "</div></div>";
     });
@@ -920,12 +941,12 @@
     var mSum = 0, mN = 0;
     for (var d = 1; d <= days; d++) {
       var iso = ym + "-" + pad(d), w = (padN + d - 1) % 7, list = (by[iso] || []).sort(function (a, b) { return a.start_min - b.start_min; });
-      var extraOptions = list.slice(4).filter(function (r) { return selectedOptions(r).length; }), hiddenCount = list.length - Math.min(list.length, 4) - extraOptions.length;
+      var extraOptions = list.slice(4).filter(function (r) { return selectedOptions(r).length || calendarRequestNote(r); }), hiddenCount = list.length - Math.min(list.length, 4) - extraOptions.length;
       var act = list.filter(function (r) { return r.status !== "cancelled"; }), sum = act.reduce(function (a, r) { return a + net(r); }, 0);
       mSum += sum; mN += act.length;
       h += '<div class="dc' + (iso === t ? " today" : "") + (iso < t ? " past" : "") + (isOff(iso) && w !== 6 ? " off" : "") + (w === 6 ? " sat" : "") + '" data-day="' + iso + '"><div class="dn"><b>' + d + "</b>" + (act.length ? "<small>" + act.length + "건 · " + manwon(sum) + "</small>" : (HOL[iso] ? "<small>공휴일</small>" : "")) + "</div>"
-        + list.slice(0, 4).map(function (r) { return '<i class="ev' + (r.external ? ' sc-external' : '') + (r.status === "cancelled" ? " cancelled" : r.pay_status === "unpaid" ? " unpaid" : "") + '" data-ev="' + esc(r.code) + '">' + esc(hm(r.start_min)) + " " + esc((SPL[r.space] || "").replace("번룸", "룸")) + ' <span class="nm">' + esc(bookerLabel(r)) + "</span>" + optionBadges(r) + "</i>"; }).join("")
-        + extraOptions.map(function (r) { return '<i class="ev option-overflow' + (r.status === "cancelled" ? ' cancelled' : '') + '" data-ev="' + esc(r.code) + '">' + esc(hm(r.start_min) + " " + ((SPL[r.space] || "").replace("번룸", "룸"))) + optionBadges(r) + '</i>'; }).join("")
+        + list.slice(0, 4).map(function (r) { return '<i class="ev' + (r.external ? ' sc-external' : '') + (r.status === "cancelled" ? " cancelled" : r.pay_status === "unpaid" ? " unpaid" : "") + '" data-ev="' + esc(r.code) + '">' + esc(hm(r.start_min)) + " " + esc((SPL[r.space] || "").replace("번룸", "룸")) + ' <span class="nm">' + esc(bookerLabel(r)) + "</span>" + optionBadges(r) + calendarRequestNote(r) + "</i>"; }).join("")
+        + extraOptions.map(function (r) { return '<i class="ev option-overflow' + (r.status === "cancelled" ? ' cancelled' : '') + '" data-ev="' + esc(r.code) + '">' + esc(hm(r.start_min) + " " + ((SPL[r.space] || "").replace("번룸", "룸"))) + optionBadges(r) + calendarRequestNote(r) + '</i>'; }).join("")
         + (hiddenCount ? '<span class="more">+' + hiddenCount + "건 더</span>" : "") + "</div>";
     }
     $("#bd-month").innerHTML = '<div class="cal">' + h + "</div>";
