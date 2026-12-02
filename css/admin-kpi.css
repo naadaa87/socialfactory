@@ -15,7 +15,7 @@
 .kpi-d.up { color: var(--green); }
 .kpi-d.down { color: var(--red); }
 .kpi-d.flat { color: var(--muted); font-weight: 600; }
-.kpi-sec { margin-top: 16px; scroll-margin-top: 16px; }
+.kpi-sec { margin-top: var(--section-gap); scroll-margin-top: 16px; }
 .kpi-sec .ch small { display: inline; font-weight: 600; }
 .kpi-grid2 { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; align-items: start; }
 .kpi-cap { margin: 0 0 8px; font-size: 12.5px; font-weight: 800; color: var(--navy-80); }
@@ -71,7 +71,9 @@
 @media (max-width: 560px) {
   .kpi-tiles, .kpi-minis, .kpi-minis.six { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .kpi-tile > b { font-size: 21px; }
-  .kpi-range-in .input { width: 132px; }
+  .kpi-range-in { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; }
+  .kpi-range-in .input { width: 100%; }
+  .kpi-range-in .btn { grid-column: 1 / -1; justify-self: start; }
   .kpi-hbar { grid-template-columns: 84px minmax(0, 1fr) auto; }
   .kpi-heat { grid-template-columns: 20px repeat(24, minmax(6px, 1fr)); gap: 1px; }
   .kpi-heat .hc { height: 16px; }
