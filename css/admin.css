@@ -634,6 +634,9 @@ details.help ol { padding-left: 20px; margin-bottom: 0; }
 #bundle-result tr > :last-child { white-space: nowrap; text-align: right; }
 #bundle-history:not(:empty) { margin-top: var(--section-gap); border-top: 1px solid var(--line); padding-top: var(--field-gap); }
 #bundle-history h3 { font-size: 14px; }
+#bundle-history fieldset { display: grid; gap: 12px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--r); }
+#bundle-history fieldset .input { width: 100%; min-width: 0; }
+#ord-booking-payments .irow > div { min-width: 0; overflow-wrap: anywhere; }
 #bundle-history summary, #booking-request-list summary { cursor: pointer; line-height: 1.65; }
 #booking-request-list details.card { padding: 12px 16px; }
 #booking-notice-card table { min-width: 35rem; }

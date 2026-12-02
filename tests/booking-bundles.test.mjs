@@ -116,7 +116,9 @@ test('the nine-date invoice totals 315,000 won and provides one protected PayApp
   })});
   assert.equal(await reply.text(),'SUCCESS');
   assert.equal((await (await f.get(invoice)).json()).status,'paid');
-  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM reservations').get().n,0);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM reservations').get().n,9);
+  assert.equal(f.db.prepare('SELECT SUM(amount) AS amount FROM reservations').get().amount,315000);
+  assert.equal(f.db.prepare('SELECT payer_phone FROM booking_bundles WHERE code=?').get(invoice.code).payer_phone,'01012345678');
   await ensurePayappSales(f.env);
   f.db.prepare(`INSERT INTO payapp_sales(seller_id,mul_no,product_name,state,amount,refund_amount,paid_at,origin,review_state)
     VALUES('test-seller','3150000','같은 결제','paid',315000,0,'2026-12-02 11:00:00','webhook','include')`).run();
@@ -161,4 +163,165 @@ test('expired links and cancelled drafts do not open PayApp and a cancelled draf
   assert.equal(await (await f.get(replacement)).json().then(j=>j.status),'expired');
   assert.equal((await f.pay(replacement)).status,409);
   assert.equal(f.provider.length,0);
+});
+
+// These tests use only fake provider responses and in-memory reservations.
+import { reconcileBookingBundle,runBookingBundleConfirmations } from '../functions/_lib/booking-bundle-notify.js';
+import { BOOKING_TEMPLATES } from '../functions/_lib/booking-templates.js';
+function confirmationMode(t,f,{failure=false}={}) {
+  Object.assign(f.env,{SPACECLOUD_SYNC_ENABLED:'true',BOOKING_NOTIFY_CUSTOMER:'1',BOOKING_NOTIFY_LIVE:'1',BOOKING_NOTIFY_START:'2026-11-01 00:00:00',
+    ALIGO_API_KEY:'mock-key',ALIGO_USER_ID:'mock-user',ALIGO_SENDER:'0212345678',ALIGO_SENDER_KEY:crypto.randomUUID()});
+  const previous=globalThis.fetch,sends=[];
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(String(url).includes('/template/list/'))return Response.json({code:0,list:[{templtCode:BOOKING_TEMPLATES.confirmed.code,inspStatus:'APR',status:'A',
+      templtContent:BOOKING_TEMPLATES.confirmed.text,buttons:BOOKING_TEMPLATES.confirmed.buttons.button}]});
+    if(String(url).includes('/alimtalk/send/')) {
+      sends.push(new URLSearchParams(options.body));
+      if(failure)throw Error('mock uncertain provider submission');
+      return Response.json({code:0,info:{mid:7000+sends.length,scnt:1,fcnt:0}});
+    }
+    if(String(url).includes('api.payapp.kr') && new URLSearchParams(options.body).get('cmd')==='payrequest') {
+      const code=new URLSearchParams(options.body).get('var1');
+      assert.equal(f.db.prepare('SELECT payer_phone FROM booking_bundles WHERE code=?').get(code).payer_phone,'01012345678');
+    }
+    return previous(url,options);
+  });
+  return sends;
+}
+async function notifyBundle(f,invoice,state='4',extra={}) {
+  const row=f.db.prepare('SELECT * FROM booking_payapp_requests WHERE code=?').get(invoice.code);
+  const fields={userid:'test-seller',linkkey:'test-linkkey',linkval:'test-linkval',var1:invoice.code,var2:row.token,mul_no:row.mul_no,
+    price:String(row.amount),pay_state:state,pay_date:'20261202110000',responsedate:'20261202110000',...extra};
+  fields.hash=await sha256Hex(fields.userid+fields.responsedate+f.env.PAYAPP_REQUESTKEY);
+  return feedback({env:f.env,request:new Request(origin+'/api/booking/payapp-feedback',{method:'POST',body:new URLSearchParams(fields)})});
+}
+function verifyHolds(f,count=9) {
+  const links=f.db.prepare('SELECT l.sync_code FROM booking_bundle_sessions s JOIN spacecloud_admin_links l ON l.reservation_code=s.reservation_code AND l.desired=1 ORDER BY s.date').all();
+  for(const {sync_code} of links.slice(0,count)) {
+    f.db.prepare("UPDATE spacecloud_blocks SET state='blocked',verified_at=?,receipt_json='{}' WHERE code=?").run(now,sync_code);
+    f.db.prepare("UPDATE spacecloud_sync_jobs SET state='succeeded' WHERE booking_code=?").run(sync_code);
+  }
+}
+
+test('paid multi-date invoices register all sessions but confirm the customer only after all nine owned holds are verified',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();
+  await f.pay(invoice);assert.equal(await(await notifyBundle(f,invoice)).text(),'SUCCESS');
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions WHERE bundle_code=?').get(invoice.code).n,9);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=?').get(invoice.code).n,9);
+  assert.equal(f.db.prepare('SELECT SUM(amount) AS amount FROM reservations WHERE inquiry_ref=?').get(invoice.code).amount,315000);
+  const codes=f.db.prepare('SELECT reservation_code FROM booking_bundle_sessions WHERE bundle_code=? ORDER BY date').all();
+  assert(codes.every(row=>row.reservation_code.length===20));assert.equal(sends.length,0);
+  verifyHolds(f,8);const partial=await reconcileBookingBundle(f.env,invoice.code);assert.equal(partial.state,'sync_pending');assert.equal(partial.verified,8);assert.equal(sends.length,0);
+  verifyHolds(f);await Promise.all([reconcileBookingBundle(f.env,invoice.code),reconcileBookingBundle(f.env,invoice.code)]);
+  assert.equal(sends.length,1);assert.equal(sends[0].get('receiver_1'),'01012345678');assert.equal(sends[0].get('tpl_code'),'UN_4601');assert.equal(sends[0].get('failover'),'Y');
+  for(const date of dates)assert(sends[0].get('message_1').includes(date));assert.match(sends[0].get('message_1'),/매회 10:00~13:00/);
+  assert.equal(f.db.prepare('SELECT state FROM booking_bundle_notifications WHERE code=?').get(invoice.code).state,'accepted');
+  assert.equal((await (await f.get(invoice)).json()).confirmation_state,'confirmed');
+  await notifyBundle(f,invoice);await runBookingBundleConfirmations(f.env);assert.equal(sends.length,1);
+  assert.deepEqual(f.db.prepare('SELECT reservation_code FROM booking_bundle_sessions WHERE bundle_code=? ORDER BY date').all(),codes);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_payapp_requests WHERE code=?').get(invoice.code).n,1);
+});
+
+test('a legacy paid invoice accepts only its PG-verified missing phone and never replaces a pinned payer',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();
+  f.db.prepare(`INSERT INTO booking_payapp_requests(code,kind,label,amount,token,mul_no,status,paid_at,merchant_account,merchant_userid)
+    VALUES(?,'room_bundle','legacy',315000,'legacy-provider-token','119990835','paid','2026-12-02 10:46:49','blank','test-seller')`).run(invoice.code);
+  await reconcileBookingBundle(f.env,invoice.code);assert.equal(sends.length,0);
+  assert.equal((await f.adminCall({action:'verify-payer',code:invoice.code,mul_no:'wrong',phone:'01012345678',payer_verified:true})).status,409);
+  assert.equal((await f.adminCall({action:'verify-payer',code:invoice.code,mul_no:'119990835',phone:'01012345678'})).status,400);
+  assert.equal((await f.adminCall({action:'verify-payer',code:invoice.code,mul_no:'119990835',phone:'01012345678',payer_verified:true})).status,200);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=? AND phone=?').get(invoice.code,'01012345678').n,9);
+  assert.equal((await f.adminCall({action:'verify-payer',code:invoice.code,mul_no:'119990835',phone:'01087654321',payer_verified:true})).status,409);
+  assert.equal(f.db.prepare('SELECT mul_no,merchant_account FROM booking_payapp_requests WHERE code=?').get(invoice.code).mul_no,'119990835');
+  verifyHolds(f);assert.equal((await reconcileBookingBundle(f.env,invoice.code)).accepted,1);assert.equal(sends.length,1);
+});
+
+test('an admin reservation race aborts the entire bundle registration without adopting another customer slot',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();await f.pay(invoice);
+  const prepare=f.env.DB.prepare.bind(f.env.DB);let injected=false;
+  f.env.DB.prepare=function(sql) {
+    if(!injected && sql.startsWith('INSERT INTO booking_bundle_sessions')) {
+      injected=true;f.db.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,amount,pay_method,pay_status)
+        VALUES('R-RACE','confirmed','r3',?,600,780,'other customer',35000,'card_offline','paid')`).run(dates[4]);
+    }
+    return prepare(sql);
+  };
+  assert.equal(await(await notifyBundle(f,invoice)).text(),'SUCCESS');
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions WHERE bundle_code=?').get(invoice.code).n,0);
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=?').get(invoice.code).n,0);
+  assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM reservations WHERE code='R-RACE'").get().n,1);assert.equal(sends.length,0);
+  assert.equal(f.db.prepare('SELECT confirmation_state FROM booking_bundles WHERE code=?').get(invoice.code).confirmation_state,'review');
+});
+
+test('uncertain confirmation submissions stay unknown and are never automatically resent',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f,{failure:true}),invoice=await f.issue();await f.pay(invoice);await notifyBundle(f,invoice);verifyHolds(f);
+  assert.equal((await reconcileBookingBundle(f.env,invoice.code)).unknown,1);assert.equal(sends.length,1);
+  await reconcileBookingBundle(f.env,invoice.code);await runBookingBundleConfirmations(f.env);
+  assert.equal(sends.length,1);assert.equal(f.db.prepare('SELECT state FROM booking_bundle_notifications WHERE code=?').get(invoice.code).state,'unknown');
+});
+
+test('partial refunds preserve linked reservations and full refunds cancel only their own sessions and release owned holds',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();await f.pay(invoice);await notifyBundle(f,invoice);verifyHolds(f);
+  await reconcileBookingBundle(f.env,invoice.code);assert.equal(sends.length,1);
+  f.db.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,amount,pay_method,pay_status)
+    VALUES('R-UNRELATED','confirmed','r5',?,960,1080,'other',10000,'card_offline','paid')`).run(dates[0]);
+  assert.equal(await(await notifyBundle(f,invoice,'71',{orig_mul_no:'3150000',orig_price:'315000',mul_no:'3150001',price:'5000'})).text(),'SUCCESS');
+  assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=? AND status='confirmed'").get(invoice.code).n,9);assert.equal(sends.length,1);
+  assert.equal(await(await notifyBundle(f,invoice,'9')).text(),'SUCCESS');
+  assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=? AND status='cancelled' AND pay_status='refunded' AND refund_amount=amount").get(invoice.code).n,9);
+  assert.equal(f.db.prepare('SELECT SUM(refund_amount) AS total FROM reservations WHERE inquiry_ref=?').get(invoice.code).total,315000);
+  assert.equal(f.db.prepare("SELECT status FROM reservations WHERE code='R-UNRELATED'").get().status,'confirmed');
+  assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions s JOIN spacecloud_admin_links l ON l.reservation_code=s.reservation_code WHERE s.bundle_code=? AND l.desired=1').get(invoice.code).n,0);
+  assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM booking_bundle_sessions s JOIN spacecloud_admin_links l ON l.reservation_code=s.reservation_code JOIN spacecloud_sync_jobs j ON j.booking_code=l.sync_code WHERE s.bundle_code=? AND j.action='release' AND j.state='queued'").get(invoice.code).n,9);
+  await notifyBundle(f,invoice,'9');assert.equal(sends.length,1);assert.equal(f.db.prepare('SELECT state FROM booking_bundle_notifications WHERE code=?').get(invoice.code).state,'accepted');
+});
+
+test('a refund arriving immediately after the outbox claim prevents an unsubmitted confirmation',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();await f.pay(invoice);await notifyBundle(f,invoice);verifyHolds(f);
+  const prepare=f.env.DB.prepare.bind(f.env.DB);let refunded=false;
+  f.env.DB.prepare=function(sql) {
+    const statement=prepare(sql),run=statement.run;
+    if(sql.includes("UPDATE booking_bundle_notifications SET state='sending'"))statement.run=async function(){const result=await run();
+      if(!refunded){refunded=true;f.db.prepare("UPDATE booking_payapp_requests SET status='refunded',refund_amount=amount WHERE code=?").run(invoice.code);}return result;};
+    return statement;
+  };
+  const result=await reconcileBookingBundle(f.env,invoice.code);assert.equal(result.accepted,0);assert.equal(sends.length,0);
+  assert.equal(f.db.prepare('SELECT state FROM booking_bundle_notifications WHERE code=?').get(invoice.code).state,'skipped');
+  await runBookingBundleConfirmations(f.env);assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=? AND status='cancelled'").get(invoice.code).n,9);
+});
+
+test('terminal recent invoices do not starve an older confirmation waiting for its final hold',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();await f.pay(invoice);await notifyBundle(f,invoice);verifyHolds(f);
+  f.db.prepare("UPDATE booking_bundles SET created_at='2026-01-01 00:00:00' WHERE code=?").run(invoice.code);
+  for(let index=0;index<5;index++) {
+    const code='G-terminal-'+index;
+    f.db.prepare(`INSERT INTO booking_bundles(code,name,room,total,details,access_token,payer_phone,confirmation_state,confirmed_at,created_at)
+      SELECT ?,name,room,total,details,'unused','01012345678','confirmed','2026-12-02 11:00:00','2026-12-02 11:00:00' FROM booking_bundles WHERE code=?`).run(code,invoice.code);
+    f.db.prepare(`INSERT INTO booking_payapp_requests(code,kind,label,amount,token,mul_no,status,paid_at,merchant_account,merchant_userid)
+      VALUES(?,'room_bundle','terminal',315000,'unused',?,'paid','2026-12-02 11:00:00','blank','test-seller')`).run(code,'700000'+index);
+    f.db.prepare("INSERT INTO booking_bundle_notifications(code,recipient_hash,last4,confirmation_hash,state,message_id) VALUES(?,'unused','5678','unused','accepted',?)").run(code,'old-'+index);
+  }
+  const result=await runBookingBundleConfirmations(f.env);
+  assert.deepEqual(result.results.map(item=>item.code),[invoice.code]);assert.equal(result.accepted,1);assert.equal(sends.length,1);
+});
+
+test('a refund ledger write failure defers callback processing and its committed receipt also blocks cron confirmation',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();await f.pay(invoice);await notifyBundle(f,invoice);verifyHolds(f);
+  const prepare=f.env.DB.prepare.bind(f.env.DB);
+  f.env.DB.prepare=function(sql) {
+    const statement=prepare(sql);
+    if(sql.startsWith('UPDATE booking_payapp_requests SET mul_no=COALESCE'))statement.run=async()=>{throw Error('mock ledger write unavailable');};
+    return statement;
+  };
+  const response=await notifyBundle(f,invoice,'71',{orig_mul_no:'3150000',orig_price:'315000',mul_no:'3150099',price:'5000'});
+  assert.equal(response.status,503);assert.equal(await response.text(),'RETRY');assert.equal(sends.length,0);
+  assert.equal(f.db.prepare('SELECT status FROM booking_payapp_requests WHERE code=?').get(invoice.code).status,'paid');
+  assert.equal(f.db.prepare('SELECT amount FROM booking_payapp_refunds WHERE code=?').get(invoice.code).amount,5000);
+  assert.equal(f.db.prepare('SELECT confirmation_state FROM booking_bundles WHERE code=?').get(invoice.code).confirmation_state,'sync_pending');
+  await runBookingBundleConfirmations(f.env);assert.equal(sends.length,0);
+  assert.equal(f.db.prepare('SELECT confirmation_state FROM booking_bundles WHERE code=?').get(invoice.code).confirmation_state,'review');
+  f.env.DB.prepare=prepare;
+  assert.equal(await(await notifyBundle(f,invoice,'71',{orig_mul_no:'3150000',orig_price:'315000',mul_no:'3150099',price:'5000'})).text(),'SUCCESS');
+  assert.equal(f.db.prepare('SELECT status,refund_amount FROM booking_payapp_requests WHERE code=?').get(invoice.code).refund_amount,5000);
+  assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM reservations WHERE inquiry_ref=? AND status='confirmed'").get(invoice.code).n,9);assert.equal(sends.length,0);
 });

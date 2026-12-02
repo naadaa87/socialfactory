@@ -21,7 +21,15 @@ export const PAYAPP_SCHEMA = [
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')), updated_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS booking_bundles (
     code TEXT PRIMARY KEY, draft_hash TEXT UNIQUE, name TEXT NOT NULL, room TEXT NOT NULL,
-    total INTEGER NOT NULL, details TEXT NOT NULL, access_token TEXT NOT NULL, voided INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')))`,
+    total INTEGER NOT NULL, details TEXT NOT NULL, access_token TEXT NOT NULL, voided INTEGER NOT NULL DEFAULT 0,
+    payer_phone TEXT,payer_verified_at TEXT,payer_source TEXT,confirmation_state TEXT NOT NULL DEFAULT 'awaiting_payment',confirmed_at TEXT,confirmation_error TEXT,confirmation_checked_at INTEGER, created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')))`,
+  `CREATE TABLE IF NOT EXISTS booking_bundle_sessions (
+    bundle_code TEXT NOT NULL,date TEXT NOT NULL,reservation_code TEXT NOT NULL UNIQUE,amount INTEGER NOT NULL CHECK(amount>=0),
+    PRIMARY KEY(bundle_code,date))`,
+  `CREATE TABLE IF NOT EXISTS booking_bundle_notifications (
+    code TEXT PRIMARY KEY,recipient_hash TEXT NOT NULL,last4 TEXT NOT NULL,confirmation_hash TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'queued',message_id TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')),updated_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')))`,
   'CREATE INDEX IF NOT EXISTS idx_booking_payapp_status ON booking_payapp_requests(status, created_at)',
   `CREATE TABLE IF NOT EXISTS booking_payapp_refunds (mul_no TEXT PRIMARY KEY, code TEXT NOT NULL, amount INTEGER NOT NULL,
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')))`
@@ -48,11 +56,41 @@ export async function ensurePayappSchema(env) {
         catch(error){if(!/duplicate column/i.test(error.message))throw error;}
       }
       await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_booking_payapp_replaced ON booking_payapp_requests(replaced_for) WHERE replaced_for IS NOT NULL').run();
+      await ensureBookingBundleSchema(env);
     })();
     readyDatabases.set(env.DB,task);
     task.catch(()=>readyDatabases.delete(env.DB));
   }
   await readyDatabases.get(env.DB);
+}
+async function ensureBookingBundleSchema(env) {
+  const columns={payer_phone:'TEXT',payer_verified_at:'TEXT',payer_source:'TEXT',confirmation_state:"TEXT NOT NULL DEFAULT 'awaiting_payment'",confirmed_at:'TEXT',confirmation_error:'TEXT',confirmation_checked_at:'INTEGER'};
+  const present=(await env.DB.prepare('PRAGMA table_info(booking_bundles)').all()).results;
+  for(const [name,type] of Object.entries(columns))if(!present.some(column=>column.name===name)) {
+    try {await env.DB.prepare('ALTER TABLE booking_bundles ADD COLUMN '+name+' '+type).run();}
+    catch(error){if(!/duplicate column/i.test(error.message))throw error;}
+  }
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS booking_bundle_payer_guard BEFORE UPDATE OF payer_phone ON booking_bundles
+      WHEN OLD.payer_phone IS NOT NULL AND NEW.payer_phone IS NOT OLD.payer_phone
+      BEGIN SELECT RAISE(ABORT,'bundle-payer-immutable'); END`),
+    env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS booking_bundle_session_paid_guard BEFORE INSERT ON booking_bundle_sessions
+      BEGIN SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM booking_bundles b JOIN booking_payapp_requests p ON p.code=b.code
+        JOIN json_each(b.details,'$.sessions') d
+        WHERE b.code=NEW.bundle_code AND b.voided=0 AND p.kind='room_bundle' AND p.status='paid' AND p.paid_at IS NOT NULL
+        AND p.refund_amount=0 AND p.amount=b.total AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds f WHERE f.code=p.code)
+        AND json_extract(d.value,'$.date')=NEW.date
+        AND json_extract(d.value,'$.amount')=NEW.amount)
+        THEN RAISE(ABORT,'bundle-payment-changed') END; END`),
+    ...['INSERT','UPDATE'].map(action=>env.DB.prepare(`CREATE TRIGGER IF NOT EXISTS booking_bundle_reservation_${action.toLowerCase()}_guard
+      BEFORE ${action} ON reservations WHEN NEW.status='confirmed' AND NEW.space IN ('r1','r2','r3','r4','r5')
+      BEGIN SELECT CASE WHEN EXISTS(SELECT 1 FROM reservations r WHERE r.code<>NEW.code AND r.status='confirmed'
+        AND r.space=NEW.space AND (EXISTS(SELECT 1 FROM booking_bundle_sessions s WHERE s.reservation_code=r.code)
+          OR EXISTS(SELECT 1 FROM booking_bundle_sessions s WHERE s.reservation_code=NEW.code))
+        AND (CAST(strftime('%s',r.date) AS INTEGER)/60+r.start_min)<(CAST(strftime('%s',NEW.date) AS INTEGER)/60+NEW.end_min)
+        AND (CAST(strftime('%s',NEW.date) AS INTEGER)/60+NEW.start_min)<(CAST(strftime('%s',r.date) AS INTEGER)/60+r.end_min))
+        THEN RAISE(ABORT,'booking-conflict') END; END`))
+  ]);
 }
 const stamp = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 19).replace(/\D/g, '');
 export function validPayappUrl(value) {

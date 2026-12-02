@@ -29,7 +29,9 @@ const int = (v) => { const n = typeof v === "number" ? v : parseInt(String(v == 
 const bad = (field, msg) => json({ ok: false, error: "invalid", field, message: msg }, 400);
 async function bookingLinked(env,code) {
   const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_requests'").first();
-  return exists && await env.DB.prepare('SELECT code FROM booking_requests WHERE code=?1').bind(code).first();
+  if(exists && await env.DB.prepare('SELECT code FROM booking_requests WHERE code=?1').bind(code).first())return true;
+  const bundles=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_bundle_sessions'").first();
+  return bundles && await env.DB.prepare('SELECT bundle_code FROM booking_bundle_sessions WHERE reservation_code=?1').bind(code).first();
 }
 const bookingProtection=()=>json({ok:false,error:'booking-payment-linked',message:'홈페이지 결제 예약입니다. 예약 신청·페이앱 화면에서 결제·시간 해제를 함께 처리해 주세요.'},409);
 

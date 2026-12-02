@@ -14,7 +14,7 @@ import { json } from '../../_lib/auth.js';
 import { adminGate, kstToday, addDaysIso, CHANNELS } from '../../_lib/admin.js';
 import { ensurePayapp, netOrderAmount } from '../../_lib/payapp.js';
 import { ensurePayappSales, payappSource } from '../../_lib/payapp-sales.js';
-import { ensureSpacecloudSales, SALES_SOURCE, calendarReservationId } from '../../_lib/spacecloud-sales.js';
+import { ensureSpacecloudSales, reservationRevenueSource, calendarReservationId } from '../../_lib/spacecloud-sales.js';
 import { ensureTossSales, TOSS_SOURCE, PASS_SALES_SOURCE } from '../../_lib/toss-sales.js';
 import { OFFICE_SALES_FROM, BUNDLE_SALES_FROM } from '../../_lib/booking-payapp.js';
 import { mergeCalendarRows } from '../../_lib/spacecloud.js';
@@ -45,6 +45,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
 }
 
 async function compute(env, { from, to, basis, bucket }, { waitUntil, full }) {
+  const SALES_SOURCE=await reservationRevenueSource(env);
   const all = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).all()).results || []; } catch (e) { console.error('kpi-q', e?.message); return []; } };
   const one = async (sql, ...a) => (await all(sql, ...a))[0] || {};
   const n = v => Number(v) || 0;

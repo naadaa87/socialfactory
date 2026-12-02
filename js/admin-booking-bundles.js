@@ -9,6 +9,9 @@
   var dates = $('#bundle-dates'), add = $('#bundle-add-date'), check = $('#bundle-preview'), issue = $('#bundle-issue');
   var result = $('#bundle-result'), message = $('#bundle-message'), history = $('#bundle-history');
   var endpoint = '/api/admin/booking-bundles', quote, quotedSchedule, busy = false, issued = false;
+  var historyRows = [];
+  var confirmations = {awaiting_payment:'결제 대기',paid:'결제 완료 · 예약 등록 대기',registering:'예약 등록 중',sync_pending:'결제 완료 · 일정 확보 중',confirmed:'결제 완료 · 예약 확정',review:'결제 완료 · 일정 확인 필요',refunded:'환불 완료 · 예약 취소'};
+  var notices = {queued:'발송 대기',sending:'전송 중',accepted:'발송사 접수',failed:'접수 실패',unknown:'전송 결과 확인 필요',skipped:'발송 종료',test:'시험 요청'};
   var availability = {
     available:'예약 가능', admin_conflict:'기존 예약과 겹침', spacecloud_conflict:'스페이스클라우드 예약 불가', unverified:'외부 일정 확인 필요'
   };
@@ -156,17 +159,25 @@
   function loadHistory() {
     return admin.api(endpoint).then(function (data) {
       var esc = admin.esc;
-      history.innerHTML = '<h3>발급 내역</h3>' + (data.results.map(function (row) {
+      historyRows = data.results || [];
+      history.innerHTML = '<h3>일괄 결제 · 예약 확정 내역</h3>' + (historyRows.map(function (row) {
         var bundle = row.bundle;
         var days = bundle.sessions.map(function (session) { return session.date; }).join(' · ');
-        var info = row.code + (row.name ? ' · ' + row.name : '') + ' · ' + admin.won(row.total) + ' · ' + (statuses[row.status] || row.status);
+        var info = row.code + (row.name ? ' · ' + row.name : '') + ' · ' + admin.won(row.total) + ' · ' + (row.status==='paid' ? confirmations[row.confirmation_state] || statuses.paid : statuses[row.status] || row.status);
         var link = row.url ? '<a class="btn btn-light btn-sm" href="' + esc(row.url) + '" target="_blank" rel="noopener noreferrer">결제 링크 열기</a>'
           + '<button class="btn btn-light btn-sm" type="button" data-copy-payment="' + esc(row.url) + '">링크 복사</button>' : '';
         var cancel = ['awaiting_payer','requested','pending','expired'].includes(row.status)
           ? '<button class="btn btn-light btn-sm" type="button" data-bundle-cancel="' + esc(row.code) + '">미결제 링크 취소</button>' : '';
-        return '<details class="mt"><summary>' + esc(info) + '</summary><p class="small">'
+        var paid = row.status==='paid' && !Number(row.refund_amount), registered = Number(row.registered_sessions || 0), verified = Number(row.verified_sessions || 0);
+        var progress = paid ? '<p class="small">예약현황 등록 '+registered+'/'+bundle.sessions.length+'회 · 일정 확보 '+verified+'/'+bundle.sessions.length+'회</p>' : '';
+        if(row.notification_state)progress+='<p class="small">고객 예약 확정 알림톡 · 끝번호 '+esc(row.payer_last4 || '확인 필요')+' · '+esc(notices[row.notification_state] || row.notification_state)+'</p>';
+        if(row.confirmation_error)progress+='<p class="small warn">'+esc(row.confirmation_error)+'</p>';
+        var verify = paid && !row.payer_verified ? '<fieldset class="mt" data-bundle-payer="'+esc(row.code)+'"><legend>기존 결제 고객번호 확인</legend><label class="f">페이앱 결제요청번호<input class="input" name="mul_no" value="'+esc(row.mul_no || '')+'" inputmode="numeric"></label><label class="f">페이앱에서 확인한 고객 휴대폰<input class="input" name="phone" type="tel" autocomplete="off"></label><label class="chk"><input type="checkbox" name="payer_verified"> 이 결제 건의 페이앱 구매자 번호와 대조했습니다.</label><button class="btn btn-light btn-sm" type="button" data-bundle-action="verify-payer" data-code="'+esc(row.code)+'">고객번호 저장 · 예약 처리</button></fieldset>' : '';
+        var reconcile = paid && row.payer_verified && row.confirmation_state!=='confirmed' ? '<button class="btn btn-primary btn-sm" type="button" data-bundle-action="reconcile" data-code="'+esc(row.code)+'">예약 등록 · 확정 확인</button>' : '';
+        var notify = paid && row.confirmation_state==='confirmed' && (!row.notification_state || ['queued','skipped'].includes(row.notification_state)) ? '<button class="btn btn-primary btn-sm" type="button" data-bundle-action="notify-customer" data-code="'+esc(row.code)+'">고객 예약 확정 알림톡 보내기</button>' : '';
+        return '<details class="card mt"'+(paid?' open':'')+'><summary>' + esc(info) + '</summary><p class="small">'
           + esc(bundle.room.slice(1) + '번룸 · ' + time(bundle.start_min) + '–' + time(bundle.end_min) + ' · ' + bundle.people + '명' + (bundle.options.length ? ' · ' + bundle.options.map(function(option) { return option.label; }).join(', ') : ''))
-          + '</p><p class="small">' + esc(days) + '</p><div class="acts">' + link + cancel + '</div></details>';
+          + '</p><p class="small">' + esc(days) + '</p><p class="small">결제 '+esc(row.paid_at || '대기')+(row.mul_no?' · 페이앱 '+esc(row.mul_no):'')+'</p>'+progress+verify+'<div class="acts">'+reconcile+notify+link+cancel+(registered?'<a class="btn btn-light btn-sm" href="/admin#board">예약현황 보기</a>':'')+'</div><p class="small" role="status" data-bundle-result="'+esc(row.code)+'"></p></details>';
       }).join('') || '<p class="muted">발급한 일괄 결제 링크가 없습니다.</p>');
     }).catch(function (error) {
       if (!admin.guard(error)) history.textContent = '발급 내역을 불러오지 못했습니다. 새로고침해 주세요.';
@@ -185,6 +196,26 @@
   issue.addEventListener('click', function () { update('issue'); });
   add.addEventListener('click', function () { reset(); addDate().focus(); });
   history.addEventListener('click', function (event) {
+    var actionButton = event.target.closest('[data-bundle-action]');
+    if(actionButton) {
+      var action=actionButton.dataset.bundleAction,code=actionButton.dataset.code,payload={action:action,code:code};
+      var note=Array.from(history.querySelectorAll('[data-bundle-result]')).find(function(node){return node.dataset.bundleResult===code;});
+      if(action==='verify-payer') {
+        var fields=Array.from(history.querySelectorAll('[data-bundle-payer]')).find(function(node){return node.dataset.bundlePayer===code;});
+        payload.phone=fields.querySelector('[name="phone"]').value.trim();
+        payload.mul_no=fields.querySelector('[name="mul_no"]').value.trim();
+        payload.payer_verified=fields.querySelector('[name="payer_verified"]').checked;
+        if(!/^01\d{8,9}$/.test(payload.phone.replace(/\D/g,'')) || !payload.mul_no || !payload.payer_verified){note.textContent='페이앱 결제요청번호와 고객 휴대폰을 대조한 뒤 체크해 주세요.';return;}
+      }
+      actionButton.disabled=true;note.textContent=action==='notify-customer'?'고객 알림톡 발송 결과를 확인하고 있습니다.':'결제와 회차별 예약 상태를 확인하고 있습니다.';
+      admin.api(endpoint,{method:'POST',body:payload,timeoutMs:30000}).then(function(response){
+        if(action==='verify-payer')return admin.api(endpoint,{method:'POST',body:{action:'reconcile',code:code},timeoutMs:30000});
+        return response;
+      }).then(function(response){admin.toast(response.message || '처리 결과를 일괄 결제 내역에서 확인해 주세요.');return loadHistory();})
+        .catch(function(error){if(!admin.guard(error))note.textContent=error.data && error.data.message || error.message;})
+        .finally(function(){actionButton.disabled=false;});
+      return;
+    }
     var button = event.target.closest('[data-bundle-cancel]');
     if (!button || !window.confirm('이 미결제 링크를 취소할까요?')) return;
     button.disabled = true;

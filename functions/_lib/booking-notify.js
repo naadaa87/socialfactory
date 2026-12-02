@@ -15,7 +15,8 @@ const paidNotices = `
     CASE
       WHEN b.status='cancelled' AND p.status='refunded' AND b.refund_amount=p.refund_amount AND b.refund_amount>0 THEN 'cancelled'
       WHEN b.status='confirmed' AND p.status='partial_refund' AND b.refund_amount=p.refund_amount AND b.refund_amount>0 THEN 'partial'
-      WHEN b.status='confirmed' AND b.payment_status='paid' AND p.status='paid' AND b.refund_amount=0 THEN 'confirmed'
+      WHEN b.status='confirmed' AND b.payment_status='paid' AND b.paid_at IS NOT NULL
+        AND p.status='paid' AND b.amount=p.amount AND b.refund_amount=0 AND p.refund_amount=0 THEN 'confirmed'
       WHEN b.status='payment_review' AND (p.status IN ('review','paid') OR p.provider_state='4') THEN 'review'
     END AS notice
   FROM booking_requests b JOIN booking_payapp_requests p ON p.code=b.code AND p.kind='room'
@@ -155,7 +156,7 @@ function customerNotice(env, booking, kind, template) {
   return renderAligoMessage(template,{
     예약번호:booking.code,
     조회키:booking.checkout_token,
-    공간:booking.room.slice(1)+'번룸',
+    공간:booking.room.slice(1)+'번룸'+(booking.laptop_fee>0 ? ' · 노트북 1대('+won(booking.laptop_fee)+'원) 포함' : ''),
     이용일시:booking.date+' '+slotTime(booking.start_min)+'~'+slotTime(booking.end_min),
     인원:booking.people,
     결제금액:won(booking.amount),
@@ -194,6 +195,73 @@ export async function recoverBookingOperatorNotices(env,code) {
       AND b.refund_amount=0 AND p.refund_amount=0`).bind(code).first();
   if(!booking)return {enabled:false,reason:'not-confirmed-paid'};
   return processBookingNotifications(env,{code,staffOnly:true,recover:true});
+}
+
+const confirmedCustomerPayment = `FROM booking_requests b
+  JOIN booking_payapp_requests p ON p.code=b.code AND p.kind='room'
+  WHERE b.code=?1 AND b.status='confirmed' AND b.payment_status='paid' AND b.paid_at IS NOT NULL
+    AND p.status='paid' AND p.paid_at IS NOT NULL AND p.mul_no=b.payment_id AND p.amount=b.amount
+    AND b.refund_amount=0 AND p.refund_amount=0 AND p.replaced_for IS NULL`;
+
+// A named, current paid reservation may recover one customer confirmation. This
+// deliberately bypasses only the historical cutoff, never an attempted delivery.
+export async function recoverBookingCustomerNotice(env,code) {
+  const failure=(code,message,status)=>Object.assign(new Error(message),{code,status});
+  if(typeof code!=='string' || !/^[A-Za-z0-9_-]{4,64}$/.test(code))
+    throw failure('booking-notice-scope','알림을 확인할 예약번호를 지정해 주세요.',400);
+  const {start,customer}=config(env);
+  if(!start || !customer || env.BOOKING_NOTIFY_LIVE!=='1'
+    || !['ALIGO_API_KEY','ALIGO_USER_ID','ALIGO_SENDER_KEY','ALIGO_SENDER'].every(key=>String(env[key]||'').trim())
+    || !/^\d{8,16}$/.test(String(env.ALIGO_SENDER||'').replace(/\D/g,'')))
+    throw failure('booking-customer-not-ready','고객 알림톡 실발송 설정을 확인해 주세요.',503);
+  await prepareBookings(env);
+  await ensureBookingNotifications(env);
+  const readBooking=()=>env.DB.prepare(`SELECT b.*,p.token AS checkout_token,p.pay_url ${confirmedCustomerPayment}`).bind(code).first();
+  const current=await readBooking();
+  if(!current)throw failure('booking-customer-state','결제금액과 예약 확정·무환불 상태가 일치하는 예약만 고객 알림을 보낼 수 있습니다.',409);
+  const phone=phoneDigits(current.phone),last4=phone.slice(-4);
+  if(!phonePattern.test(phone))throw failure('booking-customer-phone','예약 고객의 휴대폰 번호를 확인해 주세요.',409);
+  const readNotice=()=>env.DB.prepare(`SELECT last4,state,message_id FROM booking_notifications
+    WHERE code=? AND kind='confirmed' AND version=0 AND recipient='customer'`).bind(code).first();
+  const result=async(reason='')=>{
+    const notice=await readNotice(),state=notice?.state||'not-queued';
+    return {enabled:true,accepted:state==='accepted'?1:0,failed:state==='failed'?1:0,unknown:state==='unknown'?1:0,state,reason};
+  };
+  const prior=await readNotice();
+  if(prior && (prior.last4!==last4 || prior.message_id || !['queued','skipped'].includes(prior.state)))
+    return result('existing-delivery');
+  const template=BOOKING_TEMPLATES.confirmed;
+  if(!await approvedWebsiteTemplate(env,template))
+    throw failure('booking-customer-template','승인된 예약 확정 알림톡 템플릿을 확인해 주세요.',503);
+  // A skipped row has never reached the provider. Accepted, failed, test and
+  // uncertain rows retain their original delivery key and are never requeued.
+  await env.DB.prepare(`UPDATE booking_notifications SET state='queued',updated_at=${kst}
+    WHERE code=?1 AND kind='confirmed' AND version=0 AND recipient='customer' AND last4=?2
+      AND state='skipped' AND message_id IS NULL AND EXISTS (SELECT 1 ${confirmedCustomerPayment})`).bind(code,last4).run();
+  await env.DB.prepare(`INSERT OR IGNORE INTO booking_notifications(code,kind,version,recipient,last4)
+    SELECT b.code,'confirmed',0,'customer',?2 ${confirmedCustomerPayment}`).bind(code,last4).run();
+  const claim=await env.DB.prepare(`UPDATE booking_notifications SET state='sending',updated_at=${kst}
+    WHERE code=?1 AND kind='confirmed' AND version=0 AND recipient='customer' AND last4=?2
+      AND state='queued' AND message_id IS NULL AND EXISTS (SELECT 1 ${confirmedCustomerPayment})`).bind(code,last4).run();
+  if(!Number(claim.meta?.changes))return result('already-claimed');
+  const update=(state,id=null)=>env.DB.prepare(`UPDATE booking_notifications SET state=?,message_id=?,updated_at=${kst}
+    WHERE code=? AND kind='confirmed' AND version=0 AND recipient='customer' AND state='sending'`).bind(state,id,code).run();
+  const booking=await readBooking();
+  if(!booking || phoneDigits(booking.phone)!==phone) {
+    await update('skipped');
+    return result('booking-changed');
+  }
+  let sent;
+  try {
+    sent=await sendAligo({...env,ALIGO_TEST_MODE:'N'},{phone},customerNotice(env,booking,'confirmed',template),template);
+  }catch(error){
+    await update(error.retryable===false?'unknown':'failed');
+    return result();
+  }
+  // If persisting the provider receipt fails, leave the claimed state in place;
+  // an uncertain delivery must never be mistaken for a retryable unsent job.
+  await update('accepted',sent.messageId);
+  return result();
 }
 
 async function processBookingNotifications(env,{limit=15,code=null,checkIntegration=false,integrationFailed=false,staffOnly=false,recover=false}={}) {

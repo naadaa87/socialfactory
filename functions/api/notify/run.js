@@ -1,6 +1,7 @@
 import {wakeParkingServer} from '../../_lib/parking-automation.js';
 import {sweepUnpaidBookings} from '../../_lib/booking-checkout.js';
 import {prepareBookings} from '../../_lib/booking.js';
+import {runBookingBundleConfirmations} from '../../_lib/booking-bundle-notify.js';
 import {runBookingNotifications} from '../../_lib/booking-notify.js';
 import {runParkingQueue} from '../../_lib/parking-notify.js';
 import {ensureParking,syncParkingOrder} from '../../_lib/parking.js';
@@ -23,6 +24,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
   await ensureSchema(env);
   // 새 글 · 바뀐 페이지를 검색엔진에 알립니다 (30분에 한 번, 정식 주소에서만). 알림 발송과 무관하게 뒤에서 돌고, 실패해도 영향이 없습니다.
   try { const seo = pingIndexNow(env, new URL(request.url).origin).catch(() => null); if (typeof waitUntil === "function") waitUntil(seo); } catch { /* 무시 */ }
+  const bundleTask=runBookingBundleConfirmations(env).catch(()=>({error:'bundle-queue-unavailable'}));
   const paidAdminTask=wakeParkingServer(env,'paid-notices');
   const bookingTask=(async()=>{
     await prepareBookings(env);
@@ -38,5 +40,5 @@ export async function onRequestPost({ request, env, waitUntil }) {
   const {results}=await env.DB.prepare("SELECT p.payment_oid AS oid FROM parking_orders p JOIN orders o ON o.oid=p.payment_oid JOIN payapp_payments pg ON pg.oid=p.payment_oid WHERE (o.status='paid' AND pg.refunded_amount=0 AND NOT EXISTS(SELECT 1 FROM parking_events e WHERE e.oid=p.oid AND e.kind='paid')) OR (pg.refunded_amount>0 AND (p.vehicle_price=o.amount OR pg.refunded_amount>=o.amount) AND NOT EXISTS(SELECT 1 FROM parking_events e WHERE e.oid=p.oid AND e.kind='refund' AND e.refund_amount=pg.refunded_amount)) GROUP BY p.payment_oid ORDER BY MIN(p.created_at) LIMIT 100").all();
   for(const p of results)await syncParkingOrder(env,p.oid);
   const normal=await runQueue(env, { limit: 50 });
-  return json({...normal,paidAdmin:await paidAdminTask,parking:await runParkingQueue(env),booking:await bookingTask});
+  return json({...normal,paidAdmin:await paidAdminTask,parking:await runParkingQueue(env),booking:await bookingTask,bundles:await bundleTask});
 }

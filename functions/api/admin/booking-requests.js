@@ -5,7 +5,7 @@ import { createBookingPayment,payappConfig } from '../../_lib/booking-payapp.js'
 import { syncEnabled,getSync,retryUnpaidBookingSync } from '../../_lib/booking-spacecloud-sync.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
 import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking,addBookingLaptop } from '../../_lib/booking-checkout.js';
-import { bookingNotificationSettings,ensureBookingNotifications,scheduleBookingNotices,testBookingOperatorSms,recoverBookingOperatorNotices } from '../../_lib/booking-notify.js';
+import { bookingNotificationSettings,ensureBookingNotifications,scheduleBookingNotices,testBookingOperatorSms,recoverBookingOperatorNotices,recoverBookingCustomerNotice } from '../../_lib/booking-notify.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 
 export async function onRequestGet({request,env}) {
@@ -76,6 +76,15 @@ export async function onRequestPatch({request,env,waitUntil}) {
         ? '스페이스클라우드 일정 재확인을 요청했습니다. 시간 확보를 확인하면 새 결제 링크가 목록에 표시됩니다.'
         : '스페이스클라우드 일정 재확인을 요청했습니다. 시간 확보를 확인한 뒤 결제 안내가 진행됩니다.'},202);
     }
+    if(action==='notify-customer') {
+      if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
+      const result=await recoverBookingCustomerNotice(env,code);
+      return json({ok:true,result,message:result.state==='accepted'
+        ? '고객 예약 확정 알림톡의 발송사 접수를 확인했습니다. 접수된 알림은 중복 발송하지 않습니다.'
+        : ['sending','unknown'].includes(result.state)
+          ? '기존 발송 결과를 확인하고 있습니다. 알리고 전송내역에서 접수 상태를 확인해 주세요.'
+          : '고객 예약 확정 알림 처리 상태를 공간대관 알림에서 확인해 주세요.'});
+    }
     if(action==='notify-operators') {
       if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
       if(booking.status!=='confirmed' || booking.payment_status!=='paid' || !booking.paid_at || Number(booking.refund_amount)!==0)
@@ -143,7 +152,7 @@ export async function onRequestPatch({request,env,waitUntil}) {
     console.error('admin-bookings-change',error?.code || error?.message);
     return json({ok:false,error:clean(error?.code,60) || 'db-error',message:clean(error?.message,200) || '신청을 변경하지 못했습니다.'},Number(error?.status) || 500);
   } finally {
-    if(code && !['notify-operators','retry-sync','reissue-payment','add-laptop'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
+    if(code && !['notify-operators','notify-customer','retry-sync','reissue-payment','add-laptop'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
   }
 }
 

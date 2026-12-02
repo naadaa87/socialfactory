@@ -6,6 +6,7 @@ import { sweepUnpaidBookings } from '../../_lib/booking-checkout.js';
 import { loadSpacecloud } from '../../_lib/spacecloud.js';
 import { refreshCalendarDisplay } from '../../_lib/spacecloud-display.js';
 
+import { scheduleBookingBundleConfirmations } from '../../_lib/booking-bundle-notify.js';
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
 const gate = (request,env) => !workerAuthorized(request,env) ? json({ok:false,error:'unauthorized'},401)
@@ -48,6 +49,6 @@ export async function onRequestPost({request,env,waitUntil}) {
     if(error?.code==='cloud-admission-unavailable')await scheduleBookingNotices(env,waitUntil,{integrationFailed:true});
     return failure(error);
   } finally {
-    if(noticeOptions)await scheduleBookingNotices(env,waitUntil,noticeOptions);
+    if(noticeOptions){await scheduleBookingNotices(env,waitUntil,noticeOptions);await scheduleBookingBundleConfirmations(env,waitUntil);}
   }
 }

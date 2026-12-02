@@ -1,6 +1,6 @@
 import { ensurePayapp, netOrderAmount } from "../../_lib/payapp.js";
-import {ensurePayappSales,payappSource} from '../../_lib/payapp-sales.js';
-import { ensureSpacecloudSales, SALES_SOURCE, attachCalendarPayments } from "../../_lib/spacecloud-sales.js";
+import {ensurePayappSales,payappSource,payappTime} from '../../_lib/payapp-sales.js';
+import { ensureSpacecloudSales, reservationRevenueSource, attachCalendarPayments } from "../../_lib/spacecloud-sales.js";
 /**
  * GET /api/admin/dashboard — 관리자 첫 화면 '오늘 확인할 것'
  * 오늘 · 내일 예약, 앞으로 7일 예약, 결제 확인이 필요한 예약(결제 전), 답하지 않은 문의, 환불 요청 주문, 이번 달 매출(결제수단별),
@@ -21,6 +21,7 @@ export async function onRequestGet({ request, env }) {
   await ensurePayappSales(env);
   await ensureSpacecloudSales(env);
   await ensureTossSales(env);
+  const SALES_SOURCE=await reservationRevenueSource(env);
   const today = kstToday(), tomorrow = addDaysIso(today, 1), in7 = addDaysIso(today, 7), ym = today.slice(0, 7);
   const all = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).all()).results || []; } catch (e) { console.error("dash", e && e.message); return []; } };
   const one = async (sql, ...a) => { try { return (await env.DB.prepare(sql).bind(...a).first()) || {}; } catch (e) { console.error("dash", e && e.message); return {}; } };
@@ -70,7 +71,15 @@ export async function onRequestGet({ request, env }) {
   const passNow = await one("SELECT COUNT(DISTINCT customer_id) AS n FROM passes WHERE status = 'active' AND starts_at <= ?1 AND ends_at > ?1", nowTs);
   const passToday = await one("SELECT COUNT(DISTINCT customer_id) AS n FROM passes WHERE status = 'active' AND ends_at > ?1 AND substr(ends_at, 1, 10) = ?2", nowTs, today);
   const jobFail = await one("SELECT COUNT(*) AS n FROM notification_jobs WHERE status = 'failed'");
-  const ordersRecent = await all("SELECT id, oid, created_at, status, product_name, amount, buyer_name, test_mode, paid_at FROM orders WHERE status <> 'pending' ORDER BY id DESC LIMIT 5");
+  const legacyRecent = await all("SELECT id, oid, created_at, status, product_name, amount, buyer_name, test_mode, paid_at FROM orders WHERE status <> 'pending' ORDER BY id DESC LIMIT 5");
+  const hasBookingRequests=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_requests'").first();
+  const bookingRecent=await all(`SELECT p.code AS oid,${hasBookingRequests?"COALESCE(r.customer_name,b.name,'')":"COALESCE(b.name,'')"} AS buyer_name,p.label AS product_name,
+    p.status,p.amount,p.paid_at,p.created_at,0 AS test_mode,'booking' AS kind
+    FROM booking_payapp_requests p ${hasBookingRequests?'LEFT JOIN booking_requests r ON r.code=p.code':''}
+    LEFT JOIN booking_bundles b ON b.code=p.code
+    WHERE p.kind IN ('room','room_bundle') AND p.status IN ('paid','partial_refund','refunded') AND p.paid_at IS NOT NULL
+    ORDER BY COALESCE(p.paid_at,p.created_at) DESC,p.code DESC LIMIT 5`);
+  const ordersRecent=[...legacyRecent,...bookingRecent].sort((a,b)=>(payappTime(b.paid_at||b.created_at)||'').localeCompare(payappTime(a.paid_at||a.created_at)||'')).slice(0,10);
 
   return json({
     ok: true, today, tomorrow, spacecloud: external.info,

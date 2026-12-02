@@ -3,12 +3,13 @@ import { applyBookingPayment } from '../../_lib/booking.js';
 import { releaseAfterPayment } from '../../_lib/booking-checkout.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 
+import { scheduleBookingBundleConfirmations } from '../../_lib/booking-bundle-notify.js';
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
 const reply=(text,status=200)=>new Response(text,{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
 export async function onRequestPost({request,env,waitUntil}) {
   if(Number(request.headers.get('content-length') || 0)>65536) return reply('INVALID',413);
-  let bookingCode;
+  let bookingCode,bundleCode;
   try {
     const body=await request.text();
     if(body.length>65536) return reply('INVALID',413);
@@ -32,6 +33,7 @@ export async function onRequestPost({request,env,waitUntil}) {
     if(!result || result.ok===false) return reply('RETRY',503);
     if(result.review || (row.kind!=='room' && event.state==='paid' && row.status==='cancelled')) notification.event={...event,state:'review'};
     await recordFeedback(env,notification);
+    if(row.kind==='room_bundle')bundleCode=row.code;
     if(row.kind==='room' && !result.keepHold && ['cancelled','refunded'].includes(event.state))await releaseAfterPayment(env,row.code);
     if(row.kind==='room')await wakeCloudRunner(env,{waitUntil});
     return reply('SUCCESS');
@@ -40,5 +42,6 @@ export async function onRequestPost({request,env,waitUntil}) {
     return reply('RETRY',error.status || 503);
   } finally {
     if(bookingCode)await scheduleBookingNotices(env,waitUntil,{code:bookingCode});
+    if(bundleCode)await scheduleBookingBundleConfirmations(env,waitUntil,{code:bundleCode});
   }
 }
