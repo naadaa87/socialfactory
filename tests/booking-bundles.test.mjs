@@ -222,6 +222,37 @@ test('paid multi-date invoices register all sessions but confirm the customer on
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_payapp_requests WHERE code=?').get(invoice.code).n,1);
 });
 
+test('an administrator can correct the name on every reservation linked to one confirmed invoice',async t=>{
+  const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();
+  await f.pay(invoice);await notifyBundle(f,invoice);verifyHolds(f);
+  await reconcileBookingBundle(f.env,invoice.code);
+
+  f.db.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,amount,pay_method,pay_status,inquiry_ref)
+    VALUES('R-OTHER','confirmed','r5',?,960,1080,'다른 예약자',10000,'card_offline','paid',?)`).run(dates[0],invoice.code);
+  const sessions=()=>f.db.prepare(`SELECT r.* FROM reservations r JOIN booking_bundle_sessions s ON s.reservation_code=r.code
+    WHERE s.bundle_code=? ORDER BY s.date`).all(invoice.code);
+  const unchanged=rows=>rows.map(({customer_name,updated_at,...row})=>row);
+  const before=unchanged(sessions());
+  const payment=()=>f.db.prepare('SELECT * FROM booking_payapp_requests WHERE code=?').get(invoice.code);
+  const paidBefore=payment();
+  const body={action:'rename',code:invoice.code,name:'새 예약자'};
+  assert.equal((await f.adminCall(body,false)).status,401);
+  const response=await f.adminCall(body);
+  assert.equal(response.status,200);
+  assert.equal((await response.json()).count,9);
+  assert(sessions().every(row=>row.customer_name==='새 예약자'));
+  assert.equal(f.db.prepare('SELECT name FROM booking_bundles WHERE code=?').get(invoice.code).name,'새 예약자');
+  assert.equal(f.db.prepare("SELECT customer_name FROM reservations WHERE code='R-OTHER'").get().customer_name,'다른 예약자');
+  assert.deepEqual(unchanged(sessions()),before);
+  assert.deepEqual(payment(),paidBefore);
+  assert.equal(sends.length,1);
+
+  f.db.prepare("UPDATE reservations SET status='cancelled' WHERE code=?").run(before[0].code);
+  assert.equal((await f.adminCall({...body,name:'변경 금지'})).status,409);
+  assert(sessions().every(row=>row.customer_name==='새 예약자'));
+  assert.equal(f.db.prepare('SELECT name FROM booking_bundles WHERE code=?').get(invoice.code).name,'새 예약자');
+});
+
 test('a legacy paid invoice accepts only its PG-verified missing phone and never replaces a pinned payer',async t=>{
   const f=fixture(t),sends=confirmationMode(t,f),invoice=await f.issue();
   f.db.prepare(`INSERT INTO booking_payapp_requests(code,kind,label,amount,token,mul_no,status,paid_at,merchant_account,merchant_userid)

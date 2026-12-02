@@ -30,6 +30,35 @@ const localMatches=(bundle,rows,code)=>rows.length===bundle.sessions.length && b
   && row.start_min===bundle.start_min && row.end_min===bundle.end_min && row.status==='confirmed'
   && row.amount===session.amount && row.session_amount===session.amount && row.pay_status==='paid'
   && row.refund_amount===0 && row.inquiry_ref===code));
+export async function renameBookingBundle(env,{code,name:input}) {
+  const name=clean(input,40);
+  if(!name)throw paymentError('INVALID_BOOKER_NAME','예약자 이름을 입력해 주세요.',400);
+  const row=await read(env,code);
+  const incomplete=()=>paymentError('BUNDLE_SESSION_REVIEW','결제 상태와 전체 회차의 예약 확정을 먼저 확인해 주세요.');
+  if(!paid(row) || row.confirmation_state!=='confirmed')throw incomplete();
+  const bundle=details(row),sessions=await sessionRows(env,code);
+  if(!localMatches(bundle,sessions,code))throw incomplete();
+
+  // Check the paid state and every linked row again inside the same D1 transaction.
+  const confirmed=`EXISTS(SELECT 1 FROM booking_bundles b JOIN booking_payapp_requests p ON p.code=b.code
+    WHERE b.code=?1 AND b.voided=0 AND b.confirmation_state='confirmed'
+      AND p.kind='room_bundle' AND p.status='paid' AND p.paid_at IS NOT NULL AND p.mul_no IS NOT NULL
+      AND p.amount=b.total AND p.refund_amount=0 AND p.replaced_for IS NULL
+      AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds f WHERE f.code=b.code AND f.amount>0)
+      AND (SELECT COUNT(*) FROM booking_bundle_sessions s JOIN reservations r ON r.code=s.reservation_code
+        WHERE s.bundle_code=b.code AND r.inquiry_ref=b.code AND r.status='confirmed' AND r.pay_status='paid'
+          AND r.refund_amount=0 AND r.amount=s.amount AND r.date=s.date)=?3)`;
+  const results=await env.DB.batch([
+    env.DB.prepare(`UPDATE booking_bundles SET name=?2 WHERE code=?1 AND ${confirmed}`)
+      .bind(code,name,sessions.length),
+    env.DB.prepare(`UPDATE reservations SET customer_name=?2,updated_at=datetime('now','+9 hours')
+      WHERE inquiry_ref=?1 AND code IN(SELECT reservation_code FROM booking_bundle_sessions WHERE bundle_code=?1)
+        AND ${confirmed}`).bind(code,name,sessions.length)
+  ]);
+  if(Number(results[0]?.meta?.changes)!==1 || Number(results[1]?.meta?.changes)!==sessions.length)throw incomplete();
+  return {name,count:sessions.length};
+}
+
 async function mark(env,code,state,error=null) {
   await env.DB.prepare('UPDATE booking_bundles SET confirmation_state=?2,confirmation_error=?3 WHERE code=?1').bind(code,state,error).run();
 }

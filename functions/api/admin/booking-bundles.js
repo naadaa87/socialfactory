@@ -1,7 +1,7 @@
 import { prepareBookings } from '../../_lib/booking.js';
 import { adminGate } from '../../_lib/admin.js';
 import { clean, json, sameOrigin } from '../../_lib/auth.js';
-import { reconcileBookingBundle,verifyBookingBundlePayer } from '../../_lib/booking-bundle-notify.js';
+import { reconcileBookingBundle,renameBookingBundle,verifyBookingBundlePayer } from '../../_lib/booking-bundle-notify.js';
 import { cancelBookingBundle, checkBookingBundle, issueBookingBundle, listBookingBundles, quoteBookingBundle } from '../../_lib/booking-bundle.js';
 
 function failure(error) {
@@ -27,9 +27,13 @@ export async function onRequestPost({request,env}) {
   catch { return json({ ok:false, message:'입력값을 확인해 주세요.' },400); }
   try {
     await prepareBookings(env);
-    if(['verify-payer','reconcile','notify-customer'].includes(body?.action)) {
+    if(['verify-payer','reconcile','notify-customer','rename'].includes(body?.action)) {
       const code=clean(body.code,64);
       if(!/^G[A-Za-z0-9_-]{16}$/.test(code))return json({ok:false,code:'INVALID_BUNDLE',message:'일괄 결제번호를 확인해 주세요.'},400);
+      if(body.action==='rename') {
+        const result=await renameBookingBundle(env,{code,name:body.name});
+        return json({ok:true,...result,message:`${result.count}회 예약자명을 ${result.name}(으)로 변경했습니다.`});
+      }
       let result={};
       if(body.action==='verify-payer')await verifyBookingBundlePayer(env,{code,mul_no:body.mul_no,phone:body.phone,payer_verified:body.payer_verified});
       else result=await reconcileBookingBundle(env,code,{recoverSkipped:body.action==='notify-customer'});
