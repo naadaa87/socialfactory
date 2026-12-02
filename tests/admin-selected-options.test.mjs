@@ -10,7 +10,8 @@ function harness() {
     if(nodes.has(key))return nodes.get(key);
     const children=[],element={innerHTML:'',textContent:'',value:'',hidden:false,checked:false,disabled:false,dataset:{},children,
       clientWidth:1000,scrollWidth:1000,classList:{add(){},remove(){},toggle(){}},listeners:{},
-      addEventListener(type,fn){this.listeners[type]=fn;},setAttribute(){},removeAttribute(){},add(){},focus(){},
+      addEventListener(type,fn){this.listeners[type]=fn;},setAttribute(){},removeAttribute(){},add(item){children.push(item);},focus(){},
+      replaceChildren(...items){children.splice(0,children.length,...items);},
       append(...items){children.push(...items);},appendChild(item){children.push(item);},
       querySelector:selector=>node(selector),querySelectorAll:()=>[],getBoundingClientRect:()=>({width:720,left:0})};
     Object.defineProperties(element,{firstChild:{get:()=>children[0]},lastChild:{get:()=>children.at(-1)},childElementCount:{get:()=>children.length}});
@@ -114,8 +115,13 @@ test('bundle history badges preserve old stored speaker labels and expose new mi
   const bundle={room:'r3',start_min:600,end_min:780,people:4,sessions:[{date:row.date,amount:35000}],options:[{label:'스피커 대여',fee:0},{label:'노트북 1대',fee:10000}]};
   const results=[{code:'G-OLD',status:'requested',name:'옛 기록',total:35000,bundle},
     {code:'G-NEW',status:'requested',name:'새 기록',total:35000,bundle:{...bundle,options:[{label:'마이크 대여',fee:0}]}}];
-  h.A.LOAD.booking=()=>{};h.A.api=async()=>({results});
+  const inquiries=[{id:17,name:'대관 담당자',phone_last4:'9876',receipt:'SF-TEST',created_at:'2026-12-02 11:00:00'}];
+  h.A.LOAD.booking=()=>{};h.A.api=async()=>({results,inquiries});
   vm.runInContext(read('js/admin-booking-bundles.js'),h.context);await h.A.LOAD.booking();
+  const options=h.node('bundle-field-inquiry_id').children;
+  assert.equal(options[0].value,'');
+  assert.equal(options[1].value,'17');
+  assert.equal(options[1].text,'대관 담당자 · 끝번호 9876 · SF-TEST · 2026-12-02');
   const markup=h.node('#bundle-history').innerHTML,summaries=[...markup.matchAll(/<summary>([\s\S]*?)<\/summary>/g)].map(match=>match[1]);
   assert.match(summaries[0],/스피커 대여 \(무료\)/);assert(!summaries[0].includes('마이크'));
   assert.match(summaries[1],/마이크 대여 \(무료\)/);assert.equal(results[0].bundle.options[0].label,'스피커 대여');

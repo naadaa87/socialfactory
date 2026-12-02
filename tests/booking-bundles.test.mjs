@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { sha256Hex } from '../functions/_lib/auth.js';
 import { ensurePayappSales, payappOnlySummary } from '../functions/_lib/payapp-sales.js';
 import { onRequestGet as readSales } from '../functions/api/admin/sales.js';
-import { onRequestPost as admin } from '../functions/api/admin/booking-bundles.js';
+import { onRequestGet as readAdmin, onRequestPost as admin } from '../functions/api/admin/booking-bundles.js';
 import { onRequestGet as read, onRequestPost as checkout } from '../functions/api/booking/payment-status.js';
 import { onRequestPost as feedback } from '../functions/api/booking/payapp-feedback.js';
 
@@ -66,7 +66,7 @@ function fixture(t) {
     }
     assert.equal(host,'api.payapp.kr');
     provider.push(Object.fromEntries(options.body.entries()));
-    return new Response('state=1&mul_no=3150000&payurl=https%3A%2F%2Fpayapp.kr%2Ftest-checkout');
+    return new Response('state=1&mul_no='+(3149999+provider.length)+'&payurl=https%3A%2F%2Fpayapp.kr%2Ftest-checkout');
   });
   const adminCall = async (body,authorized=true) => admin({ env,request:post(adminPath,body,authorized) });
   const issue = async (extra={}) => {
@@ -137,6 +137,82 @@ test('the nine-date invoice totals 315,000 won and provides one protected PayApp
   const providerReport=await payappOnlySummary(f.env,'2026','2026-12-02');
   assert.equal(providerReport.total,315000);
   assert.equal(providerReport.n,1);
+});
+
+test('a linked rental inquiry reuses valid contact values without exposing them or creating a second PayApp request',async t=>{
+  const f=fixture(t);
+  // Exercise the automatic migration on a database created before inquiry links.
+  f.db.exec('ALTER TABLE booking_bundles DROP COLUMN inquiry_id');
+  const add=f.db.prepare(`INSERT INTO inquiries(receipt,submission_id,purpose,name,phone,message,consent)
+    VALUES(?,?,?,?,?,'fixture',?) RETURNING id`);
+  const {id}=add.get('SF-CONTACT-1','contact-1','regular','기존 대관 담당자','010-8765-4321',1);
+  const unrelated=add.get('SF-CONTACT-2','contact-2','office','사무실 문의','010-8765-9999',1);
+  const noConsent=add.get('SF-CONTACT-3','contact-3','rental','미동의 문의','010-8765-8888',0);
+  const getAdmin=authorized=>readAdmin({env:f.env,request:new Request(origin+adminPath,{
+    headers:authorized ? {authorization:'Bearer test-admin'} : {}
+  })});
+  assert.equal((await getAdmin(false)).status,401);
+  const {inquiries}=await (await getAdmin(true)).json();
+  assert.equal(inquiries.length,1);
+  assert.equal(inquiries[0].id,id);
+  assert.equal(inquiries[0].phone_last4,'4321');
+  assert(!JSON.stringify(inquiries).includes('010-8765-4321'));
+  for(const inquiry_id of [unrelated.id,noConsent.id]) {
+    const response=await f.adminCall({action:'issue',...schedule,total:315000,inquiry_id});
+    assert.equal(response.status,400);
+  }
+
+  const standalone=await f.issue(), linked=await f.issue({inquiry_id:id});
+  assert.notEqual(standalone.code,linked.code);
+  assert.deepEqual(await f.issue({inquiry_id:id}),linked);
+  const status=await (await f.get(linked)).json();
+  assert.equal(status.can_pay,true);
+  assert.equal(status.needs_booker_name,false);
+  assert.equal(status.needs_phone,false);
+  assert(!JSON.stringify(status).includes('기존 대관 담당자'));
+  assert(!JSON.stringify(status).includes('01087654321'));
+  assert.equal((await f.pay(linked,'',false,'')).status,400);
+  assert.equal((await f.pay(linked,'',true,'')).status,200);
+  assert.equal((await f.pay(linked,'01011112222',true,'다른 이름')).status,200);
+  assert.equal(f.provider.length,1);
+  assert.equal(f.provider[0].recvphone,'01087654321');
+  const saved=f.db.prepare('SELECT inquiry_id,booker_name,payer_phone,payer_source FROM booking_bundles WHERE code=?').get(linked.code);
+  assert.equal(saved.inquiry_id,id);
+  assert.equal(saved.booker_name,'기존 대관 담당자');
+  assert.equal(saved.payer_phone,'01087654321');
+  assert.equal(saved.payer_source,'inquiry');
+});
+
+test('a draft with only one valid contact value asks for the missing value only',async t=>{
+  const f=fixture(t);
+  const add=f.db.prepare(`INSERT INTO inquiries(receipt,submission_id,purpose,name,phone,message,consent)
+    VALUES(?,?,'rental',?,?,'fixture',1) RETURNING id`);
+  for(const {suffix,name,phone} of [
+    {suffix:'name',name:'대관 담당자',phone:'02-123-4567'},
+    {suffix:'phone',name:'',phone:'010-1234-5678'}
+  ]) {
+    const {id}=add.get('SF-'+suffix,suffix,name,phone);
+    const invoice=await f.issue({inquiry_id:id});
+    const hasName=Boolean(name);
+    const status=await (await f.get(invoice)).json();
+    assert.equal(status.needs_booker_name,!hasName);
+    assert.equal(status.needs_phone,hasName);
+    assert.equal((await f.pay(invoice,'',true,'')).status,400);
+    assert.equal((await f.pay(invoice,hasName?'010-2345-6789':'',true,hasName?'':'예약 담당자')).status,200);
+    const saved=f.db.prepare('SELECT booker_name,payer_phone FROM booking_bundles WHERE code=?').get(invoice.code);
+    assert.equal(saved.booker_name,name || '예약 담당자');
+    assert.equal(saved.payer_phone,hasName?'01023456789':'01012345678');
+  }
+});
+
+test('contact saved before provider creation is reused when the customer returns',async t=>{
+  const f=fixture(t), invoice=await f.issue();
+  f.db.prepare("UPDATE booking_bundles SET booker_name='기존 예약자',payer_phone='01087654321' WHERE code=?").run(invoice.code);
+  const status=await (await f.get(invoice)).json();
+  assert.equal(status.needs_booker_name,false);
+  assert.equal(status.needs_phone,false);
+  assert.equal((await f.pay(invoice,'',true,'')).status,200);
+  assert.equal(f.provider[0].recvphone,'01087654321');
 });
 
 test('previously opened unpaid invoices collect the missing name without changing the PayApp request or pinned phone',async t=>{

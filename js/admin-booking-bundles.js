@@ -7,6 +7,7 @@
   var form = $('#bundle-invoice-form');
   if (!form) return;
   var dates = $('#bundle-dates'), add = $('#bundle-add-date'), check = $('#bundle-preview'), issue = $('#bundle-issue');
+  var inquiry = form.elements.inquiry_id;
   var result = $('#bundle-result'), message = $('#bundle-message'), history = $('#bundle-history');
   var endpoint = '/api/admin/booking-bundles', quote, quotedSchedule, busy = false, issued = false;
   var historyRows = [];
@@ -37,12 +38,14 @@
     check.disabled = busy;
     add.disabled = busy || dates.childElementCount >= 31;
     issue.disabled = busy || issued || !quote || !quote.can_issue;
+    inquiry.disabled = busy || issued;
   }
 
   function reset() {
     quote = null;
     issued = false;
     result.hidden = true;
+    inquiry.value = '';
     $('#bundle-created').hidden = true;
     message.textContent = '';
     controls();
@@ -130,6 +133,7 @@
         return;
       }
       payload.name = form.elements.name.value.trim();
+      if (inquiry.value) payload.inquiry_id = Number(inquiry.value);
       payload.total = quote.total;
     }
     busy = true;
@@ -160,6 +164,13 @@
   function loadHistory() {
     return admin.api(endpoint).then(function (data) {
       var esc = admin.esc;
+      var selectedInquiry = inquiry.value;
+      inquiry.replaceChildren(new Option('연결 안 함',''));
+      (data.inquiries || []).forEach(function (row) {
+        var label = [row.name, row.phone_last4 && '끝번호 '+row.phone_last4,
+          row.receipt, row.when_text || row.created_at.slice(0,10)].filter(Boolean).join(' · ');
+        inquiry.add(new Option(label, String(row.id), false, String(row.id) === selectedInquiry));
+      });
       historyRows = data.results || [];
       history.innerHTML = '<h3>일괄 결제 · 예약 확정 내역</h3>' + (historyRows.map(function (row) {
         var bundle = row.bundle;
@@ -195,7 +206,7 @@
     else form.elements.people.removeAttribute('max');
   });
   form.addEventListener('input', function (event) {
-    if (event.target.name !== 'name') reset();
+    if (!['name','inquiry_id'].includes(event.target.name)) reset();
   });
   form.addEventListener('submit', function (event) { event.preventDefault(); update('preview'); });
   issue.addEventListener('click', function () { update('issue'); });
