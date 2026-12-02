@@ -176,9 +176,13 @@
         var verify = paid && !row.payer_verified ? '<fieldset class="mt" data-bundle-payer="'+esc(row.code)+'"><legend>기존 결제 고객번호 확인</legend><label class="f">페이앱 결제요청번호<input class="input" name="mul_no" value="'+esc(row.mul_no || '')+'" inputmode="numeric"></label><label class="f">페이앱에서 확인한 고객 휴대폰<input class="input" name="phone" type="tel" autocomplete="off"></label><label class="chk"><input type="checkbox" name="payer_verified"> 이 결제 건의 페이앱 구매자 번호와 대조했습니다.</label><button class="btn btn-light btn-sm" type="button" data-bundle-action="verify-payer" data-code="'+esc(row.code)+'">고객번호 저장 · 예약 처리</button></fieldset>' : '';
         var reconcile = paid && row.payer_verified && row.confirmation_state!=='confirmed' ? '<button class="btn btn-primary btn-sm" type="button" data-bundle-action="reconcile" data-code="'+esc(row.code)+'">예약 등록 · 확정 확인</button>' : '';
         var notify = paid && row.confirmation_state==='confirmed' && (!row.notification_state || ['queued','skipped'].includes(row.notification_state)) ? '<button class="btn btn-primary btn-sm" type="button" data-bundle-action="notify-customer" data-code="'+esc(row.code)+'">고객 예약 확정 알림톡 보내기</button>' : '';
+        var rename = paid && row.confirmation_state==='confirmed' && registered===bundle.sessions.length
+          ? '<form class="mt" data-bundle-rename="'+esc(row.code)+'"><fieldset class="fs"><legend>예약자명 일괄 변경</legend>'
+            + '<label class="f">예약자 이름<input class="input" name="reservation_name" maxlength="40" required value="'+esc(row.name || '')+'"></label>'
+            + '<div class="acts"><button class="btn btn-light btn-sm" type="submit">예약자명 저장</button></div></fieldset></form>' : '';
         return '<details class="card mt"'+(paid?' open':'')+'><summary>' + esc(info) + '</summary><p class="small">'
           + esc(bundle.room.slice(1) + '번룸 · ' + time(bundle.start_min) + '–' + time(bundle.end_min) + ' · ' + bundle.people + '명' + (bundle.options.length ? ' · ' + bundle.options.map(function(option) { return option.label; }).join(', ') : ''))
-          + '</p><p class="small">' + esc(days) + '</p><p class="small">결제 '+esc(row.paid_at || '대기')+(row.mul_no?' · 페이앱 '+esc(row.mul_no):'')+'</p>'+progress+verify+'<div class="acts">'+reconcile+notify+link+cancel+(registered?'<a class="btn btn-light btn-sm" href="/admin#board">예약현황 보기</a>':'')+'</div><p class="small" role="status" data-bundle-result="'+esc(row.code)+'"></p></details>';
+          + '</p><p class="small">' + esc(days) + '</p><p class="small">결제 '+esc(row.paid_at || '대기')+(row.mul_no?' · 페이앱 '+esc(row.mul_no):'')+'</p>'+progress+verify+'<div class="acts">'+reconcile+notify+link+cancel+(registered?'<a class="btn btn-light btn-sm" href="/admin#board">예약현황 보기</a>':'')+'</div>'+rename+'<p class="small" role="status" data-bundle-result="'+esc(row.code)+'"></p></details>';
       }).join('') || '<p class="muted">발급한 일괄 결제 링크가 없습니다.</p>');
     }).catch(function (error) {
       if (!admin.guard(error)) history.textContent = '발급 내역을 불러오지 못했습니다. 새로고침해 주세요.';
@@ -196,6 +200,22 @@
   form.addEventListener('submit', function (event) { event.preventDefault(); update('preview'); });
   issue.addEventListener('click', function () { update('issue'); });
   add.addEventListener('click', function () { reset(); addDate().focus(); });
+  history.addEventListener('submit', function (event) {
+    var editor = event.target.closest('[data-bundle-rename]');
+    if (!editor) return;
+    event.preventDefault();
+    var button = editor.querySelector('[type="submit"]');
+    if (button.disabled) return;
+    var code = editor.dataset.bundleRename, name = editor.elements.reservation_name.value.trim();
+    var note = editor.parentElement.querySelector('[data-bundle-result]');
+    if (!name) { note.textContent = '예약자 이름을 입력해 주세요.'; return; }
+    button.disabled = true;
+    note.textContent = '연결된 예약의 이름을 저장하고 있습니다.';
+    admin.api(endpoint,{method:'POST',body:{action:'rename',code:code,name:name},timeoutMs:12000})
+      .then(function(response){admin.toast(response.message);return loadHistory();})
+      .catch(function(error){if(!admin.guard(error))note.textContent=error.data && error.data.message || error.message;})
+      .finally(function(){button.disabled=false;});
+  });
   history.addEventListener('click', function (event) {
     var actionButton = event.target.closest('[data-bundle-action]');
     if(actionButton) {
