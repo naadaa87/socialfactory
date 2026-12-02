@@ -55,10 +55,10 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background:
 body.adm select:not([multiple]):not([size]), body.adm select:not([multiple])[size="1"] {
   -webkit-appearance: none;
   appearance: none;
-  padding-right: 48px;
+  padding-right: 40px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235B6578' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right 20px center;
+  background-position: right 14px center;
   background-size: 16px 16px;
 }
 @media (forced-colors: active) {
