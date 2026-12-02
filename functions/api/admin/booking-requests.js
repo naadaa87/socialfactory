@@ -26,7 +26,14 @@ export async function onRequestGet({request,env}) {
       if(!byCode.has(code))byCode.set(code,[]);
       byCode.get(code).push(notice);
     }
-    const {results:recentNotifications}=await env.DB.prepare('SELECT code,kind,recipient,last4,state,updated_at FROM booking_notifications WHERE code<>? ORDER BY updated_at DESC,created_at DESC LIMIT 40').bind('operator-test').all();
+    // Reading the history must not activate the bundle notification policy or
+    // require its new outbox to exist before the first deployment finishes.
+    const bundleNotices=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_bundle_operator_notices'").first();
+    const recentFields='code,kind,recipient,last4,state,updated_at';
+    const history=`SELECT ${recentFields},created_at FROM booking_notifications WHERE code<>?1`
+      +(bundleNotices?` UNION ALL SELECT ${recentFields},created_at FROM booking_bundle_operator_notices`:'');
+    const {results:recentNotifications}=await env.DB.prepare(`SELECT ${recentFields} FROM (${history})
+      ORDER BY updated_at DESC,created_at DESC,code,recipient LIMIT 40`).bind('operator-test').all();
     const enriched=await Promise.all((results || []).map(async item=>{
       const sync=await getSync(env,item.code);
       return {...item,selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,notifications:byCode.get(item.code) || []};

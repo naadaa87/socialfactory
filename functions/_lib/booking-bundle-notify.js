@@ -7,6 +7,8 @@ import { reconcileAdminReservations,adminReservationSyncStatus } from './admin-s
 import { wakeCloudRunner } from './spacecloud-runner.js';
 import { approvedWebsiteTemplate,renderAligoMessage,sendAligo } from './aligo.js';
 import { BOOKING_TEMPLATES } from './booking-templates.js';
+import {ensureBundleOperatorNotices,notifyBundleOperators} from './booking-bundle-operator-notify.js';
+import {bookingStaffSmsSettings} from './booking-notify.js';
 
 const phonePattern=/^01[016789]\d{7,8}$/;
 const paid = row => row && !row.voided && row.payment_status==='paid' && row.paid_at && row.kind==='room_bundle'
@@ -208,6 +210,8 @@ async function cleanupRefundedBundle(env,row) {
 
 export async function reconcileBookingBundle(env,code,{send=true,wake=true,recoverSkipped=false}={}) {
   await prepareBookings(env);
+  let operatorSchema=true;
+  try {await ensureBundleOperatorNotices(env);}catch {operatorSchema=false;console.error('bundle-operator-notices: schema unavailable');}
   let row=await read(env,code);
   if(!row)throw paymentError('BUNDLE_NOT_FOUND','일괄 결제 내역을 찾지 못했습니다.',404);
   await env.DB.prepare('UPDATE booking_bundles SET confirmation_checked_at=?2 WHERE code=?1').bind(code,Date.now()).run();
@@ -233,21 +237,35 @@ export async function reconcileBookingBundle(env,code,{send=true,wake=true,recov
     WHERE code=?1 AND EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE code=?1 AND status='paid' AND refund_amount=0
       AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds f WHERE f.code=p.code))`).bind(code).run();
   row=await read(env,code);
-  await enqueueConfirmation(env,row,proof.bundle);
-  return {state:'confirmed',registered:proof.rows.length,verified:proof.verified,...(send?await sendConfirmation(env,code,{recoverSkipped}):{accepted:0})};
+  const delivered=await Promise.allSettled([
+    (async()=>{await enqueueConfirmation(env,row,proof.bundle);return send?sendConfirmation(env,code,{recoverSkipped}):{accepted:0};})(),
+    operatorSchema?notifyBundleOperators(env,row,proof.bundle,{readCurrent:()=>read(env,code),verifyCurrent:current=>evidence(env,current),send}):Promise.resolve({error:'operator-schema-unavailable'})
+  ]);
+  if(delivered[0].status==='rejected')throw delivered[0].reason;
+  if(delivered[1].status==='rejected')console.error('bundle-operator-notices: processing unavailable');
+  return {state:'confirmed',registered:proof.rows.length,verified:proof.verified,...delivered[0].value,
+    operator:delivered[1].status==='fulfilled'?delivered[1].value:{error:'operator-queue-unavailable'}};
 }
 export async function runBookingBundleConfirmations(env,{code=null,limit=5}={}) {
   await prepareBookings(env);
+  let operatorReady=false,operatorStart=null;
+  try {await ensureBundleOperatorNotices(env);const settings=await bookingStaffSmsSettings(env);operatorReady=settings.ready && settings.staff.length===2;operatorStart=settings.start;}
+  catch {console.error('bundle-operator-notices: schema unavailable');}
+  const operatorCondition=operatorReady?`OR (p.paid_at>=?2 AND p.paid_at>=(SELECT started_at FROM booking_bundle_operator_policy WHERE id=1) AND (
+    NOT EXISTS(SELECT 1 FROM booking_bundle_operator_events e WHERE e.code=b.code)
+    OR EXISTS(SELECT 1 FROM booking_bundle_operator_events e WHERE e.code=b.code AND e.eligible=1) AND (
+      (SELECT COUNT(*) FROM booking_bundle_operator_notices o WHERE o.code=b.code)<2
+      OR EXISTS(SELECT 1 FROM booking_bundle_operator_notices o WHERE o.code=b.code AND o.state='queued'))))`:'';
   const codes=code?[code]:(await env.DB.prepare(`SELECT b.code FROM booking_bundles b JOIN booking_payapp_requests p ON p.code=b.code
     LEFT JOIN booking_bundle_notifications n ON n.code=b.code
     WHERE p.kind='room_bundle' AND p.paid_at IS NOT NULL AND (
       p.status='paid' AND p.refund_amount=0 AND b.voided=0 AND b.confirmation_state<>'review'
-        AND (b.confirmation_state<>'confirmed' OR n.state='queued' OR n.code IS NULL AND b.payer_phone IS NOT NULL)
+        AND (b.confirmation_state<>'confirmed' OR n.state='queued' OR n.code IS NULL AND b.payer_phone IS NOT NULL ${operatorCondition})
       OR p.status='refunded' AND b.confirmation_state<>'refunded'
         AND EXISTS(SELECT 1 FROM booking_bundle_sessions s WHERE s.bundle_code=b.code)
       OR p.status='partial_refund' AND b.confirmation_state<>'review'
         AND EXISTS(SELECT 1 FROM booking_bundle_sessions s WHERE s.bundle_code=b.code))
-    ORDER BY COALESCE(b.confirmation_checked_at,0),b.created_at,b.code LIMIT ?1`).bind(Math.max(1,Math.min(20,limit))).all()).results.map(row=>row.code);
+    ORDER BY COALESCE(b.confirmation_checked_at,0),b.created_at,b.code LIMIT ?1`).bind(Math.max(1,Math.min(20,limit)),...(operatorReady?[operatorStart]:[])).all()).results.map(row=>row.code);
   const results=[];
   for(const item of codes)try{results.push({code:item,...await reconcileBookingBundle(env,item,{wake:!!code})});}catch{results.push({code:item,state:'review',error:'bundle-processing'});}
   await env.DB.prepare("UPDATE booking_bundle_notifications SET state='unknown',updated_at=datetime('now','+9 hours') WHERE state='sending' AND updated_at<datetime('now','+9 hours','-10 minutes')").run();
