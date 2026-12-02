@@ -50,8 +50,25 @@ code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background:
 .btn:disabled { opacity: .55; cursor: default; }
 .input, .select, .textarea { width: 100%; min-width: 0; max-width: 100%; border: 1.5px solid var(--line); border-radius: var(--r); padding: 9px 12px; background: #fff; min-height: 40px; }
 .textarea { resize: vertical; min-height: 70px; }
-.select { padding-right: 30px; appearance: none; -webkit-appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235B6578' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat right 11px center; }
-.select-sm { width: auto; min-height: 34px; padding: 6px 30px 6px 10px; font-size: 13px; }
+.select-sm { width: auto; min-height: 34px; padding: 6px 12px 6px 10px; font-size: 13px; }
+/* Include select.input and compact filters in the same chevron spacing. */
+body.adm select:not([multiple]):not([size]), body.adm select:not([multiple])[size="1"] {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 48px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235B6578' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 20px center;
+  background-size: 16px 16px;
+}
+@media (forced-colors: active) {
+  body.adm select:not([multiple]):not([size]), body.adm select:not([multiple])[size="1"] {
+    -webkit-appearance: auto;
+    appearance: auto;
+    padding-right: 16px;
+    background-image: none;
+  }
+}
 .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-25); }
 .input.err, .select.err { border-color: var(--red); }
 .chk { display: inline-flex; align-items: flex-start; gap: 7px; cursor: pointer; }
@@ -549,7 +566,7 @@ details.help ol { padding-left: 20px; margin-bottom: 0; }
   .bar { grid-template-columns: 1fr auto; }
   .bar .tr { grid-column: 1 / -1; grid-row: 2; }
   .filters .input { min-width: 0; max-width: none; flex-basis: 100%; }
-  .filters .select { flex: 1 1 calc(50% - 4px); }
+  .filters .select { flex: 1 1 auto; }
   .ls-bar .dates { width: 100%; }
   .ls-bar .dates .input { flex: 1; }
   .cal .dc { min-height: 74px; padding: 4px; }
