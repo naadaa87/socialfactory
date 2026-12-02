@@ -16,7 +16,7 @@ import { ensurePayapp, netOrderAmount } from '../../_lib/payapp.js';
 import { ensurePayappSales, payappSource } from '../../_lib/payapp-sales.js';
 import { ensureSpacecloudSales, SALES_SOURCE, calendarReservationId } from '../../_lib/spacecloud-sales.js';
 import { ensureTossSales, TOSS_SOURCE, PASS_SALES_SOURCE } from '../../_lib/toss-sales.js';
-import { OFFICE_SALES_FROM } from '../../_lib/booking-payapp.js';
+import { OFFICE_SALES_FROM, BUNDLE_SALES_FROM } from '../../_lib/booking-payapp.js';
 import { mergeCalendarRows } from '../../_lib/spacecloud.js';
 import { loadCalendarDisplay } from '../../_lib/spacecloud-display.js';
 import { ensureVisitSchema, CLICK_KINDS, REF_TYPES } from '../../_lib/visits.js';
@@ -74,6 +74,12 @@ async function compute(env, { from, to, basis, bucket }, { waitUntil, full }) {
   await other('orders', `SELECT ${B('paid_at')} AS b, COUNT(*) AS c, SUM(${netOrderAmount}) AS s FROM orders WHERE status IN ('paid','used','refund_requested') AND test_mode = 0 AND paid_at IS NOT NULL AND ${IN('paid_at')} GROUP BY b`);
   await other('kiosk', `SELECT ${B('paid_at')} AS b, COUNT(*) AS c, SUM(MAX(amount - sales_refund, 0)) AS s FROM ${PASS_SALES_SOURCE} WHERE channel <> 'website' AND status IN ('paid','refunded') AND test_mode = 0 AND paid_at IS NOT NULL AND ${IN('paid_at')} GROUP BY b`);
   await other('office', `SELECT ${B('paid_kst')} AS b, COUNT(*) AS c, SUM(MAX(amount - refund_amount, 0)) AS s ${OFFICE_SALES_FROM} AND ${IN('paid_kst')} GROUP BY b`);
+  for (const r of await all(`SELECT room, ${B('paid_kst')} AS b, COUNT(*) AS c, SUM(MAX(amount-refund_amount,0)) AS s,
+    SUM(refund_amount) AS rf ${BUNDLE_SALES_FROM} AND ${IN('paid_kst')} GROUP BY room,b`, from, to)) {
+    cats.rooms.amount += n(r.s); cats.rooms.n += n(r.c);
+    if (byRoom[r.room]) { byRoom[r.room].amount += n(r.s); byRoom[r.room].n += n(r.c); byRoom[r.room].refunds += n(r.rf); }
+    if (series[r.b]) { series[r.b].rooms += n(r.s); if (byRoom[r.room]) series[r.b][r.room] += n(r.s); }
+  }
   await other('terminal', `SELECT ${B('paid_at')} AS b, COUNT(*) AS c, SUM(amount - refund_amount) AS s FROM ${TOSS_SOURCE} WHERE ${IN('paid_at')} GROUP BY b`);
   let payappFrom = ''; try { payappFrom = payappSource(env); } catch { payappFrom = ''; }
   if (payappFrom) await other('payapp', `SELECT ${B('paid_at')} AS b, COUNT(*) AS c, SUM(amount - refund_amount) AS s FROM ${payappFrom} WHERE ${IN('paid_at')} GROUP BY b`);

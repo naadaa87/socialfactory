@@ -44,7 +44,7 @@ export function parsePublicAvailability(data,{room,date}) {
       throw fail('시간별 예약 가능 정보를 확인하지 못했습니다.');
     identities.add(identity);if(identity===date)selected=day;
   }
-  if(!selected || selected.times.length!==24)throw fail('이용일의 24시간 정보를 모두 확인하지 못했습니다.');
+  if(!Array.isArray(selected?.times) || selected.times.length!==24)throw fail('이용일의 24시간 정보를 모두 확인하지 못했습니다.');
   const hours=Array(24);const seen=new Set();
   for(const time of selected.times) {
     if(!time || typeof time!=='object' || !Number.isInteger(time.hour) || time.hour<0 || time.hour>23
@@ -66,7 +66,7 @@ async function readJson(response) {
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
 }
-export async function readPublicAvailability({room,date},{fetcher=(...args)=>globalThis.fetch(...args),timeoutMs=TIMEOUT_MS}={}) {
+export async function readPublicAvailabilityMonth({room,date},{fetcher=(...args)=>globalThis.fetch(...args),timeoutMs=TIMEOUT_MS}={}) {
   const url=publicAvailabilityURL(room,date);
   const controller=new AbortController();let timer;
   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>{reject(new CalendarReadError('timeout','스페이스클라우드 공개 일정 조회 시간이 초과되었습니다.'));controller.abort();},Math.min(TIMEOUT_MS,Math.max(1,timeoutMs)));});
@@ -78,11 +78,16 @@ export async function readPublicAvailability({room,date},{fetcher=(...args)=>glo
     if(response.status!==200 || response.redirected || (response.url && response.url!==url))throw fail('정상 응답이 아닙니다.');
     const age=response.headers.get('age'),warning=response.headers.get('warning') || '',cacheStatus=response.headers.get('cf-cache-status') || '';
     if((age!==null && (!/^\d+$/.test(age) || Number(age)>0)) || /\b11[01]\b/.test(warning) || /^(STALE|UPDATING)$/i.test(cacheStatus))throw fail('캐시된 응답을 최신 일정으로 사용하지 않습니다.');
-    return parsePublicAvailability(await readJson(response),{room,date});
+    return readJson(response);
   })();
   try{return await Promise.race([work,timeout]);}
   catch(error){if(error instanceof ReviewRequired)throw error;
     if(error instanceof TypeError)throw new CalendarReadError('network','스페이스클라우드 공개 일정에 연결하지 못했습니다.');
     throw fail('조회 또는 응답 검증에 실패했습니다.');}
   finally{clearTimeout(timer);controller.abort();}
+}
+
+export async function readPublicAvailability({room,date},options) {
+  const data=await readPublicAvailabilityMonth({room,date},options);
+  return parsePublicAvailability(data,{room,date});
 }

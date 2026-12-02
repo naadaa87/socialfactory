@@ -71,25 +71,32 @@ export function calculateBookingAmount({ room, date, start_min, end_min }) {
   return Math.round(amount);
 }
 
-const overlap = (a,b) => {
+export const bookingIntervalsOverlap = (a,b) => {
   const start = dayIndex(a.date) * 1440 + a.start_min, end = dayIndex(a.date) * 1440 + a.end_min;
   const otherStart = dayIndex(b.date) * 1440 + b.start_min, otherEnd = dayIndex(b.date) * 1440 + b.end_min;
   return start < otherEnd && otherStart < end;
 };
 
-export async function bookingAvailability(env, room, date, { force = false } = {}) {
-  const previous = addDaysIso(date,-1), next = addDaysIso(date,1);
-  const [reservations, requests, external,worker,holds] = await Promise.all([
-    env.DB.prepare(`SELECT date,start_min,end_min FROM reservations WHERE space=?1 AND status='confirmed' AND date BETWEEN ?2 AND ?3`).bind(room,previous,next).all(),
+// Read a room once so multi-date checks can share the same reservation snapshot.
+export async function bookingCalendarRows(env, room, from, to, externalOptions = {}) {
+  const [reservations, requests, external, worker, holds] = await Promise.all([
+    env.DB.prepare(`SELECT date,start_min,end_min FROM reservations WHERE space=?1 AND status='confirmed' AND date BETWEEN ?2 AND ?3`).bind(room,from,to).all(),
     env.DB.prepare(`SELECT date,start_min,end_min FROM booking_requests WHERE room=?1 AND date BETWEEN ?2 AND ?3
       AND (status IN ('awaiting_payment','confirmed') OR (status='requested' AND expires_at > datetime('now','+9 hours')))`)
-      .bind(room,previous,next).all(),
-    loadSpacecloud(env,{force}),
+      .bind(room,from,to).all(),
+    loadSpacecloud(env,externalOptions),
     loadWorkerCalendar(env,{room}),
     env.DB.prepare(`SELECT date,start_min,end_min FROM spacecloud_blocks WHERE room=?1 AND state IN ('pending','blocking','blocked','releasing','review')
-      AND date BETWEEN ?2 AND ?3`).bind(room,previous,next).all()
+      AND date BETWEEN ?2 AND ?3`).bind(room,from,to).all()
   ]);
-  const rows = [...(reservations.results || []), ...(requests.results || []), ...(holds.results || []), ...external.results.filter(r => r.space === room),...worker.results];
+  const local = [...(reservations.results || []), ...(requests.results || []), ...(holds.results || [])];
+  const remote = [...external.results.filter(row => row.space === room), ...worker.results];
+  return { local, remote, external };
+}
+
+export async function bookingAvailability(env, room, date, { force = false } = {}) {
+  const { local, remote, external } = await bookingCalendarRows(env,room,addDaysIso(date,-1),addDaysIso(date,1),{force});
+  const rows = local.concat(remote);
   const base = dayIndex(date) * 1440;
   const blocked = rows.map(r => ({ start_min: dayIndex(r.date) * 1440 + r.start_min - base, end_min: dayIndex(r.date) * 1440 + r.end_min - base }))
     .filter(r => r.end_min > 0 && r.start_min < 2880).sort((a,b) => a.start_min - b.start_min);
@@ -112,8 +119,8 @@ export async function bookingAvailability(env, room, date, { force = false } = {
 export async function externalBookingConflict(env, booking, { force = true } = {}) {
   const snapshot = await loadSpacecloud(env,{force});
   const worker=await loadWorkerCalendar(env,{room:booking.room});
-  return snapshot.results.some(row => row.space === booking.room && overlap(booking,row))
-    || worker.results.some(row => row.marker!=='SFWEB:'+booking.code && overlap(booking,row));
+  return snapshot.results.some(row => row.space === booking.room && bookingIntervalsOverlap(booking,row))
+    || worker.results.some(row => row.marker!=='SFWEB:'+booking.code && bookingIntervalsOverlap(booking,row));
 }
 
 export async function getBooking(env, code) {
