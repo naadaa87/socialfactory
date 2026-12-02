@@ -12,9 +12,11 @@
   function paymentLink(value){var u=url(value);return u?'<div class="acts"><a class="btn btn-light btn-sm" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">결제 링크 열기</a><button class="btn btn-light btn-sm" type="button" data-copy-payment="'+esc(u)+'">링크 복사</button></div>':'';}
   function hm(min){return (min>=1440?'익일 ':'')+String(Math.floor(min%1440/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');}
   var noticeKinds={received:'신청 접수',payment_ready:'결제 링크 안내',unpaid_expired:'미결제 만료',confirmed:'예약 확정',cancelled:'예약 취소',
-    partial:'부분환불',review:'결제 확인 필요',paid_delay:'결제 후 확정 지연',sync_issue:'연동 확인 필요',sync_outage:'대관 연동 장애'};
+    partial:'부분환불',review:'결제 확인 필요',paid_delay:'결제 후 확정 지연',sync_issue:'연동 확인 필요',sync_outage:'대관 연동 장애',bundle_confirmed:'일괄대관 결제 완료'};
   var noticeStates={queued:'발송 대기',sending:'전송 중',accepted:'발송사 접수',failed:'접수 실패',unknown:'전송 결과 확인 필요',skipped:'발송 종료',test:'시험 요청'};
   function noticeRecipient(n){
+    var staff=/^staff([01])$/.exec(n.recipient);
+    if(staff)return '운영자 '+(Number(staff[1])+1)+' 문자';
     if(n.recipient!=='customer')return '운영자 문자';
     return n.kind==='payment_ready'?'고객 문자':'고객 알림톡';
   }

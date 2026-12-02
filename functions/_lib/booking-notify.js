@@ -6,6 +6,8 @@ import {validPayappUrl} from './booking-payapp.js';
 import {bookingPaymentDeadline,bookingPaymentOpen} from './booking-checkout.js';
 import {assertCloudAdmission} from './booking-cloud-admission.js';
 import {BOOKING_TEMPLATES} from './booking-templates.js';
+import {selectedBookingOptions} from './booking-options.js';
+import {formatBookingStaffSms} from './booking-staff-sms.js';
 
 const channelLabels = {confirmed:'결제 완료',cancelled:'취소',partial:'부분환불',review:'확인필요'};
 const phonePattern = /^01[016789]\d{7,8}$/;
@@ -112,6 +114,13 @@ async function bookingStaffReady(env, staff) {
   return staff.every((phone,index)=>results.some(row=>row.recipient==='staff'+index && row.last4===phone.slice(-4)));
 }
 
+export async function bookingStaffSmsSettings(env) {
+  await ensureBookingNotifications(env);
+  const {start,staff}=config(env),live=env.BOOKING_NOTIFY_LIVE==='1',smsReady=guestSmsConfig(env).configured;
+  const staffReady=await bookingStaffReady(env,staff);
+  return {start,staff,started:!!start,live,smsReady,staffReady,ready:!!start && kstTimestamp()>=start && live && smsReady && staffReady};
+}
+
 export async function bookingNotificationSettings(env) {
   const {start,staff,customer}=config(env);
   return {
@@ -166,7 +175,7 @@ function customerNotice(env, booking, kind, template) {
   });
 }
 
-function staffNotice(booking, kind) {
+function staffBaseNotice(booking, kind) {
   if(kind==='sync_outage')return {text:'[소셜팩토리] 대관 연동 장애. 관리자 예약 메뉴에서 클라우드 상태를 확인해 주세요.',long:true};
   if(kind==='paid_delay')return {text:`[소셜팩토리] 결제 후 예약 확정 지연 ${booking.code}. 예약 상태를 확인해 주세요.`,long:true};
   if(kind==='sync_issue')return {text:`[소셜팩토리] 대관 연동 확인 필요 ${booking.code}. 관리자 예약 메뉴를 확인해 주세요.`,long:true};
@@ -176,6 +185,15 @@ function staffNotice(booking, kind) {
   const shortDate=booking.date.slice(5).replace('-','/');
   const amount=won(kind==='confirmed'?booking.amount:booking.refund_amount);
   return {text:`[소셜팩토리] ${space} ${shortDate} ${time} ${channelLabels[kind]} ${amount}원 ${booking.code}`};
+}
+
+function staffNotice(booking,kind) {
+  const base=staffBaseNotice(booking,kind);
+  if(kind==='sync_outage')return base;
+  const selected=selectedBookingOptions(booking),free=selected.filter(option=>option.id!=='laptop');
+  const options=selected.map(option=>option.id==='laptop'?{label:'노트북',quantity:1,unit:'대'}:{label:option.label});
+  return formatBookingStaffSms(base,{options,requests:booking.requests,
+    generatedPrefix:free.length?'[선택 옵션] '+free.map(option=>option.label).join(' · '):''});
 }
 
 export async function runBookingNotifications(env,{limit=15,code=null,checkIntegration=false,integrationFailed=false}={}) {

@@ -587,3 +587,13 @@ CREATE TABLE IF NOT EXISTS spacecloud_payment_checks (code TEXT PRIMARY KEY, aft
 -- Multi-date invoice allocations and its one-time customer confirmation outbox.
 CREATE TABLE IF NOT EXISTS booking_bundle_sessions (bundle_code TEXT NOT NULL,date TEXT NOT NULL,reservation_code TEXT NOT NULL UNIQUE,amount INTEGER NOT NULL CHECK(amount>=0),PRIMARY KEY(bundle_code,date));
 CREATE TABLE IF NOT EXISTS booking_bundle_notifications (code TEXT PRIMARY KEY,recipient_hash TEXT NOT NULL,last4 TEXT NOT NULL,confirmation_hash TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'queued',message_id TEXT,created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')),updated_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')));
+
+-- One-time operator notices, separate from the customer confirmation outbox.
+CREATE TABLE IF NOT EXISTS booking_bundle_operator_policy (id INTEGER PRIMARY KEY CHECK(id=1),started_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS booking_bundle_operator_events (code TEXT PRIMARY KEY,eligible INTEGER NOT NULL,reason TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')));
+CREATE TABLE IF NOT EXISTS booking_bundle_operator_notices (code TEXT NOT NULL,kind TEXT NOT NULL DEFAULT 'bundle_confirmed',
+    version INTEGER NOT NULL DEFAULT 0,recipient TEXT NOT NULL,recipient_hash TEXT NOT NULL,last4 TEXT NOT NULL,
+    confirmation_hash TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'queued',message_id TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')),updated_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')),
+    PRIMARY KEY(code,recipient));
