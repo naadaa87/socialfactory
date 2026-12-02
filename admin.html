@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <meta name="NaverBot" content="Noindex, Nofollow">
   <meta name="Yeti" content="Noindex, Nofollow">
@@ -10,8 +10,8 @@
   <title>관리자 | 소셜팩토리</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="/css/admin.css?v=parking-panel-padding-20261123">
-  <link rel="stylesheet" href="/css/admin-kpi.css?v=kpi-20261116">
+  <link rel="stylesheet" href="/css/admin.css?v=admin-layout-spacing-20261202">
+  <link rel="stylesheet" href="/css/admin-kpi.css?v=admin-layout-spacing-20261202">
   <link rel="stylesheet" href="/css/admin-community.css?v=cm-20261117">
   <link rel="stylesheet" href="/css/admin-meet.css?v=mk-20261121">
   <link rel="stylesheet" href="/css/admin-kiosk-ui.css?v=d24708b714">
@@ -711,31 +711,10 @@
       </div>
     </section>
 
-    <!-- 상품 -->
-<section class="view" id="view-booking" hidden>
+    <!-- 예약 신청 · 페이앱 -->
+    <section class="view" id="view-booking" hidden>
       <header class="vh"><div><h1>예약 신청 · 페이앱</h1><p class="muted small">공간대관은 외부 일정을 확인하고 시간을 확보한 뒤 결제를 안내합니다. 독립사무실은 상담한 조건으로 청구합니다.</p></div><button class="btn btn-light" type="button" id="booking-admin-reload">새로고침</button></header>
-      <p class="note" id="payapp-ready" role="status"></p>
-      <div class="card mt" id="booking-cloud-card">
-        <h2 class="ch"><span>클라우드 연동</span><button class="btn btn-light btn-sm" type="button" id="booking-cloud-refresh">상태 다시 확인</button></h2>
-        <p id="booking-cloud-status" class="small" role="status" aria-live="polite">예약 탭을 열면 로그인 저장 여부와 작업 상태를 확인합니다.</p>
-        <p id="booking-cloud-budget" class="small muted"></p>
-        <p class="small muted">노트북을 꺼도 클라우드에서 예약을 처리합니다. 정해 둔 사용 한도에 도달하면 추가 실행을 멈춥니다. <span id="booking-cloud-verification-note">호스트 연결과 일정 조회 설정을 함께 확인합니다.</span> 로그인 화면을 사용하는 경우 원래의 5분 유효시간을 유지합니다.</p>
-        <div class="acts"><button class="btn btn-light btn-sm" type="button" id="booking-cloud-start" disabled>호스트 로그인 다시 연결</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-guest-start" disabled>카카오로 고객 달력 연결</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-revalidate" hidden>저장 상태 재확인</button></div>
-        <div id="booking-cloud-login" class="mt" hidden>
-          <div class="acts"><a class="btn btn-primary btn-sm" id="booking-cloud-view" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">로그인 화면 열기 ↗</a><button class="btn btn-primary btn-sm" type="button" id="booking-cloud-save">로그인 저장</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-cancel">연결 취소</button></div>
-          <p id="booking-cloud-expiry" class="small muted"></p>
-        </div>
-        <p id="booking-cloud-message" class="small" role="status" aria-live="polite">비밀번호와 인증번호는 새 로그인 화면에 직접 입력하며, 채팅에 보내지 마세요.</p>
-      </div>
-      <div class="card"><h2 class="ch"><span>공간대관 신청</span></h2><p class="small muted">스페이스클라우드 시간 확보와 결제 상태를 함께 확인합니다. 취소·환불이 확인된 예약만 해당 예약이 확보한 시간을 해제합니다. 처리 결과가 불확실한 건은 결제를 보류하고 확인할 때까지 시간을 유지합니다.</p><div id="booking-request-list" aria-live="polite"></div></div>
-      <div class="card mt"><h2 class="ch"><span>공간대관 알림</span></h2>
-        <p class="small" id="booking-notice-settings" role="status"></p>
-        <div class="acts"><button class="btn btn-light btn-sm" type="button" id="booking-test-sms">운영자 문자 수신 시험</button><a class="btn btn-light btn-sm" href="https://smartsms.aligo.in/shop/result_list.html" target="_blank" rel="noopener noreferrer">알리고 전송 결과</a></div>
-        <p class="small" id="booking-test-sms-status" role="status"></p>
-        <p class="small muted">최근 알림 40건입니다. 발송사 접수 이후의 실제 도착 여부는 알리고 전송 결과에서 확인할 수 있습니다.</p>
-        <div class="table-wrap"><table class="table"><thead><tr><th>시각</th><th>예약</th><th>알림</th><th>수신자</th><th>상태</th></tr></thead><tbody id="booking-recent-notices"></tbody></table></div>
-      </div>
-      <div class="card mt"><h2 class="ch"><span>공간대관 결제 링크</span></h2>
+      <div class="card" id="booking-bundle-card"><h2 class="ch"><span>공간대관 결제 링크</span></h2>
         <form id="bundle-invoice-form" class="form">
           <div class="frow">
             <div class="f"><label for="bundle-room">방 번호</label><select class="input" id="bundle-room" name="room" required><option value="">방 선택</option><option value="r1">1번룸</option><option value="r2">2번룸</option><option value="r3">3번룸</option><option value="r4">4번룸</option><option value="r5">5번룸</option></select></div>
@@ -752,9 +731,9 @@
           </fieldset>
           <fieldset class="f fs">
             <legend>옵션 (회차당)</legend>
-            <label><input type="checkbox" name="laptop"> 노트북 1대 (+10,000원)</label>
-            <label><input type="checkbox" name="speaker"> 스피커 대여 (무료)</label>
-            <label><input type="checkbox" name="mirror"> 전신거울 대여 (무료)</label>
+            <label class="chk"><input type="checkbox" name="laptop"> <span>노트북 1대 (+10,000원)</span></label>
+            <label class="chk"><input type="checkbox" name="speaker"> <span>스피커 대여 (무료)</span></label>
+            <label class="chk"><input type="checkbox" name="mirror"> <span>전신거울 대여 (무료)</span></label>
             <div class="f"><label for="bundle-cafe">음료·다과 합의 금액 (원)</label><input class="input" id="bundle-cafe" name="cafe_amount" type="number" min="0" max="10000000" step="1" placeholder="선택 없음"></div>
           </fieldset>
           <div class="acts"><button class="btn btn-light" type="submit" id="bundle-preview">예약 가능 여부·요금 확인</button></div>
@@ -771,14 +750,35 @@
           </div>
           <p id="bundle-message" class="small" role="status"></p>
         </form>
-        <div id="bundle-history" class="mt"></div>
+        <div id="bundle-history"></div>
       </div>
-      <div class="card mt"><h2 class="ch"><span>독립사무실 상담 후 청구</span></h2>
+      <p class="note" id="payapp-ready" role="status"></p>
+      <div class="card" id="booking-cloud-card">
+        <h2 class="ch"><span>클라우드 연동</span><button class="btn btn-light btn-sm" type="button" id="booking-cloud-refresh">상태 다시 확인</button></h2>
+        <p id="booking-cloud-status" class="small" role="status" aria-live="polite">예약 탭을 열면 로그인 저장 여부와 작업 상태를 확인합니다.</p>
+        <p id="booking-cloud-budget" class="small muted"></p>
+        <p class="small muted">노트북을 꺼도 클라우드에서 예약을 처리합니다. 정해 둔 사용 한도에 도달하면 추가 실행을 멈춥니다. <span id="booking-cloud-verification-note">호스트 연결과 일정 조회 설정을 함께 확인합니다.</span> 로그인 화면을 사용하는 경우 원래의 5분 유효시간을 유지합니다.</p>
+        <div class="acts"><button class="btn btn-light btn-sm" type="button" id="booking-cloud-start" disabled>호스트 로그인 다시 연결</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-guest-start" disabled>카카오로 고객 달력 연결</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-revalidate" hidden>저장 상태 재확인</button></div>
+        <div id="booking-cloud-login" class="mt" hidden>
+          <div class="acts"><a class="btn btn-primary btn-sm" id="booking-cloud-view" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">로그인 화면 열기 ↗</a><button class="btn btn-primary btn-sm" type="button" id="booking-cloud-save">로그인 저장</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-cancel">연결 취소</button></div>
+          <p id="booking-cloud-expiry" class="small muted"></p>
+        </div>
+        <p id="booking-cloud-message" class="small" role="status" aria-live="polite">비밀번호와 인증번호는 새 로그인 화면에 직접 입력하며, 채팅에 보내지 마세요.</p>
+      </div>
+      <div class="card"><h2 class="ch"><span>공간대관 신청</span></h2><p class="small muted">스페이스클라우드 시간 확보와 결제 상태를 함께 확인합니다. 취소·환불이 확인된 예약만 해당 예약이 확보한 시간을 해제합니다. 처리 결과가 불확실한 건은 결제를 보류하고 확인할 때까지 시간을 유지합니다.</p><div id="booking-request-list" aria-live="polite"></div></div>
+      <div class="card" id="booking-notice-card"><h2 class="ch"><span>공간대관 알림</span></h2>
+        <p class="small" id="booking-notice-settings" role="status"></p>
+        <div class="acts"><button class="btn btn-light btn-sm" type="button" id="booking-test-sms">운영자 문자 수신 시험</button><a class="btn btn-light btn-sm" href="https://smartsms.aligo.in/shop/result_list.html" target="_blank" rel="noopener noreferrer">알리고 전송 결과</a></div>
+        <p class="small" id="booking-test-sms-status" role="status"></p>
+        <p class="small muted">최근 알림 40건입니다. 발송사 접수 이후의 실제 도착 여부는 알리고 전송 결과에서 확인할 수 있습니다.</p>
+        <div class="table-wrap"><table class="table"><thead><tr><th>시각</th><th>예약</th><th>알림</th><th>수신자</th><th>상태</th></tr></thead><tbody id="booking-recent-notices"></tbody></table></div>
+      </div>
+      <div class="card"><h2 class="ch"><span>독립사무실 상담 후 청구</span></h2>
         <form id="office-invoice-form" class="form">
           <div class="f"><label for="office-inquiry">상담 접수 내역</label><select class="input" id="office-inquiry" name="inquiry_id" required><option value="">불러오는 중</option></select></div>
           <div class="f"><label for="office-invoice-label">청구 항목 · 이용기간</label><input class="input" id="office-invoice-label" name="label" maxlength="80" placeholder="예: B호 12월 월 이용료" required></div>
           <div class="f"><label for="office-invoice-amount">이번 청구금액 (부가세 포함, 원)</label><input class="input" id="office-invoice-amount" name="amount" type="number" min="1000" max="100000000" step="1" required></div>
-          <label><input type="checkbox" name="contract_confirmed" required> 공실·입주일·이용기간·납부 방식과 이번 청구금액을 고객과 확인했습니다.</label>
+          <label class="chk"><input type="checkbox" name="contract_confirmed" required> <span>공실·입주일·이용기간·납부 방식과 이번 청구금액을 고객과 확인했습니다.</span></label>
           <div class="acts"><button class="btn btn-primary" type="submit" id="office-invoice-submit">페이앱 결제 링크 만들기</button></div>
           <p class="small muted">문자는 자동 발송하지 않습니다. 생성된 링크를 상담 고객에게 전달해 주세요. 한 상담 건에서 같은 청구를 반복 발급하지 않습니다.</p>
           <p id="office-invoice-message" role="status"></p>
@@ -879,8 +879,8 @@
 
       <div class="f"><label for="rf-memo">메모</label><textarea class="textarea" name="memo" id="rf-memo" rows="3" maxlength="1000" placeholder="예: 강단 배치, 노트북 대여 1대, 스페이스클라우드 예약번호 · 정산 금액"></textarea></div>
       <div class="f"><label for="rf-ref">연결 문의번호 <small class="muted">(선택)</small></label><input class="input" name="inquiry_ref" id="rf-ref" maxlength="40" placeholder="SF-261019-XXXX"></div>
-      <div class="drawer-actions"><button class="btn btn-primary" type="submit" id="rf-submit">예약 등록</button><button class="btn btn-light" type="button" data-close>취소</button></div>
       <div class="form-note" id="rf-msg" hidden></div>
+      <div class="drawer-actions"><button class="btn btn-primary" type="submit" id="rf-submit">예약 등록</button><button class="btn btn-light" type="button" data-close>취소</button></div>
     </form>
   </div>
 </div>
@@ -929,8 +929,8 @@
       </div>
       <label class="chk"><input type="checkbox" id="pf-notify"> <span>구매 완료 알림톡 보내기</span></label>
       <div class="f"><label for="pf-memo">메모</label><input class="input" id="pf-memo" maxlength="300" placeholder="예: POS 카드 결제, 승인번호 12345678"></div>
-      <div class="drawer-actions"><button class="btn btn-primary" type="submit" id="pf-submit">발급</button><button class="btn btn-light" type="button" data-close>취소</button></div>
       <div class="form-note" id="pf-msg" hidden></div>
+      <div class="drawer-actions"><button class="btn btn-primary" type="submit" id="pf-submit">발급</button><button class="btn btn-light" type="button" data-close>취소</button></div>
     </form>
   </div>
 </div>
