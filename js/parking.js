@@ -1,8 +1,26 @@
-/* 주차 안내: 주소 복사와 공유 (전송은 사용자가 공유 창에서 선택) */
+/* 주차 안내: 사진 확대, 주소 복사, 링크 공유 */
 (function () {
   'use strict';
   var status = document.getElementById('parking-status');
   var url = 'https://socialfactory.co.kr/parking';
+  var photoDialog = document.getElementById('parking-photo-dialog');
+
+  if (photoDialog && typeof photoDialog.showModal === 'function') {
+    var enlargedPhoto = photoDialog.querySelector('img');
+    document.querySelectorAll('[data-parking-photo]').forEach(function (link) {
+      link.addEventListener('click', function (event) {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        enlargedPhoto.src = link.href;
+        enlargedPhoto.alt = link.querySelector('img').alt;
+        photoDialog.showModal();
+      });
+    });
+    photoDialog.addEventListener('click', function (event) {
+      if (event.target === photoDialog) photoDialog.close();
+    });
+  }
+
   function say(text) { status.textContent = text; }
   async function copy(text) {
     if (navigator.clipboard && window.isSecureContext) {
@@ -24,7 +42,7 @@
   });
   document.getElementById('parking-share').addEventListener('click', async function () {
     if (navigator.share) {
-      try { await navigator.share({ title: '소셜팩토리 건대 주차 안내', text: '건물 및 인근 공영주차장 위치와 요금을 확인하세요.', url: url }); say('공유를 완료했어요.'); return; }
+      try { await navigator.share({ title: '소셜팩토리 건대 주차 안내', text: '주차장 진입 사진과 소셜팩토리 4층 가는 길을 확인하세요.', url: url }); say('공유를 완료했어요.'); return; }
       catch (error) { if (error.name === 'AbortError') return; }
     }
     if (await copy(url)) { say('주차 안내 링크를 복사했어요. 참석자에게 보내 주세요.'); return; }
