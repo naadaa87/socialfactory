@@ -18,3 +18,201 @@
 .parking-status{min-height:1.6em;margin-top:12px;font-size:15px;color:var(--blue)}
 #parking-share-fallback input{display:block;width:100%;max-width:480px;padding:12px;margin-top:8px;border:1px solid var(--line);border-radius:8px;font:inherit}
 @media(max-width:800px){.parking-layout{grid-template-columns:1fr}.parking-card{padding:24px}.parking-page .actions>*{flex:1 1 190px;text-align:center}.parking-price{padding:20px}}
+
+.parking-destination {
+  margin: 16px 0 8px;
+  font-weight: 700;
+  color: var(--navy);
+  word-break: keep-all;
+}
+
+.parking-route,
+.parking-walk {
+  scroll-margin-top: 90px;
+}
+
+.parking-route {
+  background: var(--blue-25);
+}
+
+.parking-route .section-head,
+.parking-walk .section-head {
+  margin-bottom: 24px;
+}
+
+.parking-route .section-head p {
+  margin-top: 10px;
+  color: var(--navy-80);
+  word-break: keep-all;
+}
+
+.parking-route-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  padding: 0;
+  margin: 0;
+  counter-reset: parking-step;
+  list-style: none;
+}
+
+.parking-route-steps > li {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: #fff;
+  counter-increment: parking-step;
+}
+
+.parking-route-photo {
+  position: relative;
+  display: block;
+  background: var(--bg);
+}
+
+.parking-route-photo:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: -4px;
+}
+
+.parking-route-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.parking-route-photo span {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--navy);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.parking-route-copy {
+  padding: 18px;
+}
+
+.parking-route-copy h3 {
+  font-size: 18px;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.parking-route-steps h3::before {
+  content: counter(parking-step, decimal-leading-zero);
+  display: inline-block;
+  margin-right: 8px;
+  color: var(--blue);
+  font-variant-numeric: tabular-nums;
+}
+
+.parking-route-copy p,
+.parking-route-alternative {
+  margin: 8px 0 0;
+  color: var(--navy-80);
+  line-height: 1.7;
+  word-break: keep-all;
+}
+
+.parking-walk {
+  padding-bottom: 0;
+}
+
+.parking-walk-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.parking-walk-options > article {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--bg);
+}
+
+.parking-walk-options .parking-route-photo img {
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+.parking-route-alternative {
+  margin-top: 20px;
+}
+
+.parking-route-alternative a {
+  color: var(--blue);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.parking-photo-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(calc(100% - 24px), 1000px);
+  max-width: none;
+  border: 0;
+  border-radius: 16px;
+  padding: 12px;
+  margin: auto;
+  background: #fff;
+  color: var(--navy);
+}
+
+.parking-photo-dialog::backdrop {
+  background: rgba(11, 18, 38, 0.78);
+}
+
+.parking-photo-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.parking-photo-toolbar h2 {
+  font-size: 18px;
+}
+
+.parking-photo-dialog img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 75dvh;
+  object-fit: contain;
+}
+
+@media (max-width: 900px) {
+  .parking-route-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .parking-route-steps,
+  .parking-walk-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .parking-page .page-hero .actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .parking-page .page-hero .actions .btn {
+    padding-inline: 8px;
+    font-size: 14px;
+  }
+
+  .parking-page .page-hero .actions .btn-primary {
+    grid-column: 1 / -1;
+  }
+}
