@@ -97,14 +97,13 @@
   padding: 18px;
 }
 
-.parking-route-copy h3,
-.parking-walk-options h3 {
+.parking-route-copy h3 {
   font-size: 18px;
   line-height: 1.45;
   word-break: keep-all;
 }
 
-.parking-route-copy h3::before {
+.parking-route-steps h3::before {
   content: counter(parking-step, decimal-leading-zero);
   display: inline-block;
   margin-right: 8px;
@@ -113,7 +112,6 @@
 }
 
 .parking-route-copy p,
-.parking-walk-options p,
 .parking-route-alternative {
   margin: 8px 0 0;
   color: var(--navy-80);
@@ -131,11 +129,16 @@
   gap: 16px;
 }
 
-.parking-walk-options > div {
-  padding: 22px;
+.parking-walk-options > article {
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--bg);
+}
+
+.parking-walk-options .parking-route-photo img {
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
 }
 
 .parking-route-alternative {
