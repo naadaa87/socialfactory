@@ -29,12 +29,14 @@ test('worker claims require independent long bearer secret; public requests get 
   assert.equal(workerAuthorized(new Request('https://example.test',{headers:{authorization:'Bearer test'}}),{SPACECLOUD_WORKER_TOKEN:'test'}),false);
 });
 
-test('enqueue is idempotent, binds immutable room/time and rejects unsupported half-hour writes',async()=>{
+test('enqueue is idempotent, binds hourly coverage and accepts only valid half-hour booking intervals',async()=>{
   const env=setup(),a=await enqueueSync(env,booking()),b=await enqueueSync(env,booking());
   assert.equal(a.marker,'SFWEB:'+booking().code);assert.equal(a.access_token,b.access_token);
   assert.equal(env.sqlite.prepare('SELECT COUNT(*) n FROM spacecloud_sync_jobs').get().n,1);
   await assert.rejects(enqueueSync(env,booking({start_min:300,end_min:420})),{code:'sync-scope'});
-  await assert.rejects(enqueueSync(env,booking({code:'B261208-HALF01',start_min:270,end_min:390})),{code:'sync-time-step'});
+  const half=await enqueueSync(env,booking({code:'B261208-HALF01',start_min:270,end_min:390}));
+  assert.deepEqual([half.start_min,half.end_min],[240,420]);
+  await assert.rejects(enqueueSync(env,booking({code:'B261208-HALF02',start_min:255,end_min:390})),{code:'sync-time-step'});
   assert.deepEqual(bookingSegments(booking({start_min:1380,end_min:1500})),[
     {date:'2026-12-08',start_min:1380,end_min:1440,marker:a.marker},{date:'2026-12-09',start_min:0,end_min:60,marker:a.marker}]);
 });

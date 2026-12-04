@@ -104,6 +104,52 @@ test('new automatic reservation holds locally and exposes no provider payment un
   assert.equal((await done(env,job)).status,200);assert.equal(calls.length,1);
 }));
 
+test('a half-hour booking keeps its use time and amount through hold, checkout, approval and reservation confirmation',async()=>withProvider(async calls=>{
+  const env=fixture(),input=body({start_min:630,end_min:780});
+  const {response,data}=await create(env,input);assert.equal(response.status,200);
+  const code=data.code,booking=await getBooking(env,code);
+  assert.deepEqual([booking.start_min,booking.end_min],[630,780]);
+  const blockJob=await nextJob(env);
+  assert.deepEqual([blockJob.start_min,blockJob.end_min],[600,780]);
+  assert.equal((await done(env,blockJob)).status,200);
+  assert.equal(Number(calls[0].get('price')),booking.amount);
+  const checkoutResponse=await requestCheckout(env,code,tokenFrom(data));assert.equal(checkoutResponse.status,200);
+  assert.equal((await notify(env,code,'4')).status,200);
+  const verify=await nextJob(env);assert.equal(verify.action,'verify');
+  assert.deepEqual([verify.start_min,verify.end_min],[600,780]);
+  assert.equal((await done(env,verify)).status,200);
+  const reservation=env.sqlite.prepare('SELECT start_min,end_min,amount,pay_status FROM reservations WHERE code=?').get(code);
+  assert.deepEqual({...reservation},{start_min:630,end_min:780,amount:booking.amount,pay_status:'paid'});
+  assert.equal(calls.length,1);
+}));
+
+test('two adjacent half-hour website bookings cannot claim the same external hour concurrently',async()=>withProvider(async calls=>{
+  const env=fixture(),first=body({start_min:480,end_min:630}),second=body({start_min:630,end_min:750});
+  const outcomes=await Promise.all([create(env,first),create(env,second)]);
+  assert.deepEqual(outcomes.map(result=>result.response.status).sort((a,b)=>a-b),[200,409]);
+  for(const table of ['booking_requests','spacecloud_blocks','spacecloud_sync_jobs'])
+    assert.equal(env.sqlite.prepare(`SELECT COUNT(*) n FROM ${table}`).get().n,1);
+  assert.equal(calls.length,0);
+}));
+
+test('a half-hour overnight hold uses two hourly segments and releases only its original marker and range',async()=>withProvider(async calls=>{
+  const env=fixture(),{response,data}=await create(env,body({start_min:1350,end_min:1470}));assert.equal(response.status,200);
+  const first=await nextJob(env);assert.deepEqual(first.segments.map(s=>[s.start_min,s.end_min]),[[1320,1440],[0,60]]);
+  await done(env,first);
+  const cancellation=await cancel({request:post('/api/booking/cancel',{code:data.code,t:tokenFrom(data)}),env});assert.equal(cancellation.status,202);
+  const release=await nextJob(env);
+  assert.equal(release.action,'release');assert.equal(release.marker,first.marker);assert.deepEqual(release.segments,first.segments);
+  await done(env,release,{proof:receipt(release,{verified_released:true,verified_blocked:false})});
+  assert.equal((await getSync(env,data.code)).state,'released');assert.equal(calls.length,2);
+}));
+
+test('24 hours starting on a half-hour supplies the trusted interval for the worker’s 25-hour hourly coverage',async()=>withProvider(async()=>{
+  const env=fixture(),{response}=await create(env,body({start_min:630,end_min:2070}));assert.equal(response.status,200);
+  const job=await nextJob(env);
+  assert.deepEqual([job.start_min,job.end_min,job.booking_start_min,job.booking_end_min],[600,2100,630,2070]);
+  assert.deepEqual(job.segments.map(part=>[part.start_min,part.end_min]),[[600,1440],[0,660]]);
+}));
+
 test('stale checkout waits for a fresh worker verification and only then returns the provider URL',async()=>withProvider(async calls=>{
   const env=fixture(),{data}=await create(env),code=data.code,t=tokenFrom(data);await done(env,await nextJob(env));
   env.sqlite.prepare('UPDATE spacecloud_blocks SET verified_at=? WHERE code=?').run(Date.now()-31000,code);

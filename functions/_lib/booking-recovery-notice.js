@@ -3,6 +3,7 @@ import {prepareBookings} from './booking.js';
 import {checkoutUrl,validPayappUrl} from './booking-payapp.js';
 import {ensureBookingNotifications} from './booking-notify.js';
 import {guestSmsConfig,sendAligoSms} from './guest-sms.js';
+import {bookingHoldMatchesSql} from './booking-hold-scope.js';
 
 const kind='recovery_link';
 const fail=(code,message,status=409)=>Object.assign(new Error(message),{code,status});
@@ -13,8 +14,7 @@ const scope=`FROM booking_requests b JOIN booking_payapp_requests p ON p.code=b.
     AND b.payment_expires_at>datetime('now','+9 hours') AND datetime(b.date,'+'||b.start_min||' minutes')>datetime('now','+9 hours')
     AND p.mul_no=b.payment_id AND p.amount=b.amount AND p.status IN ('requested','pending')
     AND p.paid_at IS NULL AND p.refund_amount=0 AND p.replaced_for IS NULL
-    AND s.state='blocked' AND s.cancel_requested=0 AND s.room=b.room AND s.date=b.date
-    AND s.start_min=b.start_min AND s.end_min=b.end_min
+    AND s.state='blocked' AND s.cancel_requested=0 AND ${bookingHoldMatchesSql('s','b')}
     AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds r WHERE r.code=b.code OR r.mul_no=b.payment_id)
     AND NOT EXISTS(SELECT 1 FROM booking_notifications n WHERE n.code=b.code AND n.recipient='customer'
       AND n.kind IN ('received','payment_ready','unpaid_expired') AND n.state='sending')`;

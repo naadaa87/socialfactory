@@ -8,6 +8,7 @@ import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking,add
 import { bookingNotificationSettings,ensureBookingNotifications,scheduleBookingNotices,testBookingOperatorSms,recoverBookingOperatorNotices,recoverBookingCustomerNotice } from '../../_lib/booking-notify.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 import { selectedBookingOptions } from '../../_lib/booking-options.js';
+import { bookingHoldMatchesSql } from '../../_lib/booking-hold-scope.js';
 import { bookingSyncOrphanPredicate,bookingSyncRecoveryCandidate } from '../../_lib/booking-sync-recovery.js';
 import { sendBookingRecoveryApology } from '../../_lib/booking-recovery-notice.js';
 
@@ -67,7 +68,10 @@ export async function onRequestGet({request,env}) {
       ORDER BY updated_at DESC,created_at DESC,code,recipient LIMIT 40`).bind('operator-test').all();
     const enriched=await Promise.all((results || []).map(async item=>{
       const sync=await getSync(env,item.code);
-      return {...item,...paymentFailure(paymentsByCode.get(item.code)),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,can_repair_sync:syncEnabled(env) && repairableCodes.has(item.code),notifications:byCode.get(item.code) || []};
+      const syncCoverage=sync && (sync.start_min!==item.start_min || sync.end_min!==item.end_min)
+        ? {start_min:sync.start_min,end_min:sync.end_min} : null;
+      return {...item,...paymentFailure(paymentsByCode.get(item.code)),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,
+        sync_coverage:syncCoverage,can_repair_sync:syncEnabled(env) && repairableCodes.has(item.code),notifications:byCode.get(item.code) || []};
     }));
     return json({ok:true,results:enriched,recentNotifications,notificationSettings:await bookingNotificationSettings(env),paymentPolicy:{holdMinutes:bookingPaymentHoldMinutes(env)},payapp:{ready:payappConfig(env).ready},sync:{enabled:syncEnabled(env),ready:syncEnabled(env) && String(env.SPACECLOUD_WORKER_TOKEN || '').length>=32}});
   } catch (error) {
@@ -135,7 +139,7 @@ export async function onRequestPatch({request,env,waitUntil}) {
           AND p.paid_at IS NULL AND p.refund_amount=0 AND p.replaced_for IS NULL AND p.pay_url=?5 AND p.token=?6)
         AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds r WHERE r.code=b.code OR r.mul_no=b.payment_id)
         AND (EXISTS(SELECT 1 FROM spacecloud_blocks s WHERE s.code=b.code AND s.state='blocked' AND s.cancel_requested=0
-          AND s.room=b.room AND s.date=b.date AND s.start_min=b.start_min AND s.end_min=b.end_min)
+          AND ${bookingHoldMatchesSql('s','b')})
           OR (?8=0 AND b.external_checked_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM spacecloud_blocks s WHERE s.code=b.code)))
         AND NOT EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code AND j.action='release' AND j.state IN ('queued','leased','review'))
         AND NOT EXISTS(SELECT 1 FROM booking_notifications n WHERE n.code=b.code AND n.recipient='customer'

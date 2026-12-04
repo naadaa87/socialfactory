@@ -58,6 +58,7 @@
     $('#booking-request-list').innerHTML=rows.length?rows.map(function(r){
       var pending=r.status==='requested',canCancel=(pending || r.status==='awaiting_payment') && ['creating','paid','paid_verifying','review','refund_pending','cancelling','replacing','releasing'].indexOf(r.payment_status)===-1,syncState=r.sync_state || (r.sync && r.sync.state) || '';
       var automatic=syncEnabled?'<p class="small muted">스페이스클라우드: '+esc(syncLabels[syncState] || '자동 일정 확인 준비 중')+'</p>':'';
+      if(r.sync_coverage && syncState!=='released' && syncState!=='conflict')automatic+='<p class="small muted">스페이스클라우드 정시 단위 확보 범위 '+esc(hm(r.sync_coverage.start_min))+'–'+esc(hm(r.sync_coverage.end_min))+' · 고객 이용 시간과 결제 금액은 위 신청 기준</p>';
       if(r.sync_error)automatic+='<p class="small muted">'+esc(r.sync_error)+'</p>';
       var repair=syncEnabled&&r.can_repair_sync===true?'<details class="mt"><summary>기존 신청 연동 복구</summary>'
         +'<p class="small muted">새로 신청하지 않고 이 접수번호와 기존 일정·금액으로 시간 확보를 다시 준비합니다. 시간이 확보되면 결제 링크가 이곳에 표시됩니다. 링크는 직접 전달하며 이용 시작 전까지 결제할 수 있습니다. 신청 접수·결제 안내·미결제 만료 알림은 추가 발송하지 않습니다. 결제 후 예약 확정 알림은 유지됩니다.</p>'

@@ -11,7 +11,7 @@ import { onRequestGet as dashboard } from '../functions/api/admin/dashboard.js';
 import { onRequestGet as board } from '../functions/api/board/schedule.js';
 import { onRequestGet as availability } from '../functions/api/booking/availability.js';
 
-const NOW=Date.parse('2026-12-02T02:00:00Z'),DATE='2026-12-02',ID='10970228';
+const NOW=Date.parse('2026-12-02T09:00:00+09:00'),DATE='2026-12-02',ID='10970228';
 const choices=[{label:'노트북대여',quantity:1},{label:'전신거울',quantity:2},{label:'스피커',quantity:1}];
 const note='고객 요청 <내용>\n준비 수량을 확인해 주세요.';
 const emptyCalendar='BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n';

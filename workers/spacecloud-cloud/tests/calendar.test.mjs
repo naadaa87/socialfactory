@@ -94,3 +94,25 @@ test('checkout verifies matching host ownership and public closure without makin
  for(const mode of ['overlap','open'])assert.equal(await verify(mode),null);
  for(const mode of ['foreign','unknown-hours','stale'])await assert.rejects(()=>verify(mode));
 });
+
+test('twenty-five-hour checkout reads require original booking proof and validate both hourly day segments using GET only',async()=>{
+ const booking={code:'B261113-PADDED24H',marker:'SFWEB:B261113-PADDED24H',date:'2026-11-13',room:'r2',start_min:600,end_min:2100};
+ const state={origins:[{origin:'https://partner.spacecloud.kr',localStorage:[{name:'spacecloud__userInfo',value:JSON.stringify({accessToken:'PRIVATE'})}]}]};
+ let requests=0;
+ const fetcher=async(url,options)=>{
+  requests++;assert.equal(options.method,'GET');
+  if(url.includes('/partner/')) {
+   const raw=grid();
+   for(const [index,date,shour,ehour] of [[12,'20261113',10,23],[13,'20261114',0,10]])raw[index].external_schedules=[{
+    id:index,symd:date,shour,ehour,name:booking.marker,memo:`홈페이지 예약 연동 · ${booking.marker} · ${date.replace(/(\d{4})(\d{2})(\d{2})/,'$1-$2-$3')}`}];
+   return Response.json(raw);
+  }
+  return Response.json({year:2026,month:11,days:[13,14].map(day=>({year:2026,month:11,day,available:true,
+   times:Array.from({length:24},(_,hour)=>({hour,available:day===13?hour<10:hour>=11}))}))});
+ };
+ await assert.rejects(()=>readCheckoutHold(state,booking,{fetcher}));assert.equal(requests,0);
+ const proof=await readCheckoutHold(state,{...booking,booking_start_min:630,booking_end_min:2070},{fetcher});
+ assert.equal(proof.verified_blocked,true);assert.equal(proof.segments.length,2);
+ assert.deepEqual(proof.segments.map(segment=>[segment.date,segment.start_min,segment.end_min]),[['2026-11-13',600,1440],['2026-11-14',0,660]]);
+ assert.equal(requests,3);assert(!JSON.stringify(proof).includes('PRIVATE'));
+});

@@ -60,7 +60,7 @@ test('money, issuance, external proof, cancelled states and any job history make
     'UPDATE booking_requests SET refund_amount=1',"UPDATE booking_requests SET expiry_requested_at='2026-12-04 17:00:00'",
     "UPDATE booking_requests SET payment_expires_at='2026-12-04 17:59:59'",
     "UPDATE booking_requests SET approved_at='2026-12-04 17:00:00'","UPDATE booking_requests SET external_checked_at='2026-12-04 17:00:00'",
-    "UPDATE booking_requests SET date='2026-12-03'","UPDATE booking_requests SET start_min=630",
+    "UPDATE booking_requests SET date='2026-12-03'",
     `INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status) VALUES('${code}','room','test',220000,'private-token','failed')`,
     `INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status,replaced_for) VALUES('VOID-123','room','test',220000,'private-token','cancelled','${code}')`,
     `INSERT INTO booking_payapp_refunds(mul_no,code,amount) VALUES('123','${code}',1)`,
@@ -104,6 +104,15 @@ test('repeated and concurrent recovery creates exactly one pending hold and one 
     assert.equal(current.bookings[0].updated_at,kstTimestamp());
     for(const field of Object.keys(original).filter(field=>field!=='updated_at'))assert.equal(current.bookings[0][field],original[field],field);
   });
+});
+
+test('a half-hour orphan is restored at the same booking time with full hourly external coverage',async t=>{
+  const f=await fixture(t);f.seed();f.sqlite.exec('UPDATE booking_requests SET start_min=630,end_min=1050');
+  assert.equal((await recoverBookingSyncOrphans(f.env)).recovered,1);
+  const current=f.snapshot();
+  assert.deepEqual([current.bookings[0].start_min,current.bookings[0].end_min],[630,1050]);
+  assert.deepEqual([current.holds[0].start_min,current.holds[0].end_min],[600,1080]);
+  assert.equal(current.payments.length,0);
 });
 
 test('admission or merchant readiness failure preserves the orphan and cannot issue a payment',async t=>{

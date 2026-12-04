@@ -14,6 +14,9 @@
   var form = $(".est-form");
   var won = function (n) { return Math.round(n).toLocaleString("ko-KR") + "원"; };
   var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+  var time = function (hours) { var minutes = Math.round(hours * 60) % 1440; return pad(Math.floor(minutes / 60)) + ":" + pad(minutes % 60); };
+  var duration = function (hours) { var minutes = Math.round(hours * 60), whole = Math.floor(minutes / 60); return (whole ? whole + "시간" : "") + (minutes % 60 ? (whole ? " " : "") + minutes % 60 + "분" : ""); };
+  var validRoomTime = function (s) { return Number.isFinite(s.start) && Number.isFinite(s.hours) && s.start >= 0 && s.start < 24 && s.hours >= 2 && s.hours <= 24 && Number.isInteger(s.start * 2) && Number.isInteger(s.hours * 2); };
   var DOW = ["일", "월", "화", "수", "목", "금", "토"];
   var ROOM_NAME = { r1: "1번룸", r2: "2번룸", r3: "3번룸", r4: "4번룸", r5: "5번룸" };
   var LABEL = { wdEarly: "평일 오전·심야", wdStd: "평일 오후·저녁", hdEarly: "주말·공휴일 오전·심야", hdStd: "주말·공휴일 오후·저녁" };
@@ -32,21 +35,21 @@
      심야는 전날과 그날이 모두 주말·공휴일일 때만 주말 요금입니다. */
   var calcRoom = function (s) {
     var p = ROOMS[s.room];
-    if (!p || !s.date) return null;
+    if (!p || !s.date || !Number.isFinite(s.date.getTime()) || !validRoomTime(s)) return null;
     var manual = s.holiday;          // 선택한 날짜를 공휴일로 볼지 (자동 표시 + 직접 체크)
     var startIso = iso(s.date);
     var isHol = function (d) { return (manual && iso(d) === startIso) || isHolidayBase(d); };
     var groups = [], total = 0;
-    for (var i = 0; i < s.hours; i++) {
+    for (var i = 0; i < s.hours; i += 0.5) {
       var t = s.start + i;
       var day = addDays(s.date, Math.floor(t / 24));
       var h = t % 24, key;
       if (h >= 7) key = (isHol(day) ? "hd" : "wd") + (h < 12 ? "Early" : "Std");
       else key = (isHol(addDays(day, -1)) && isHol(day)) ? "hdEarly" : "wdEarly";
       var price = +p[key] || 0;
-      total += price;
+      total += price / 2;
       var g = groups[groups.length - 1];
-      if (g && g.key === key) { g.n++; g.to = t + 1; } else groups.push({ key: key, price: price, n: 1, from: t, to: t + 1 });
+      if (g && g.key === key) { g.n += 0.5; g.to = t + 0.5; } else groups.push({ key: key, price: price, n: 0.5, from: t, to: t + 0.5 });
     }
     var end = s.start + s.hours;
     var endDay = addDays(s.date, Math.floor(end / 24));
@@ -84,8 +87,8 @@
     var el = form.elements;
     var room = (form.querySelector("input[name=room]:checked") || {}).value || "";
     return {
-      room: room, date: parse(el.date.value), start: parseInt(el.start.value, 10) || 0,
-      hours: parseInt(el.hours.value, 10) || 1, holiday: el.holiday.checked,
+      room: room, date: parse(el.date.value), start: el.start.value === "" ? NaN : Number(el.start.value),
+      hours: el.hours.value === "" ? NaN : Number(el.hours.value), holiday: el.holiday.checked,
       people: parseInt(el.people.value, 10) || 0, type: el.type.value
     };
   };
@@ -142,9 +145,9 @@
       return null;
     }
     var tag = (s.date.getDay() === 0 || s.date.getDay() === 6) ? "주말" : (HOL[iso(s.date)] || s.holiday) ? "공휴일" : "평일";
-    var endTxt = (iso(c.endDay) !== iso(s.date) ? md(c.endDay) + " " : "") + pad(c.endHour) + ":00";
-    var whenTxt = md(s.date) + " " + pad(s.start) + ":00 ~ " + endTxt;
-    if (whenEl) whenEl.textContent = whenTxt + " · " + s.hours + "시간 · " + tag + (HOL[iso(s.date)] ? " (공휴일)" : "");
+    var endTxt = (iso(c.endDay) !== iso(s.date) ? md(c.endDay) + " " : "") + time(c.endHour);
+    var whenTxt = md(s.date) + " " + time(s.start) + " ~ " + endTxt;
+    if (whenEl) whenEl.textContent = whenTxt + " · " + duration(s.hours) + " · " + tag + (HOL[iso(s.date)] ? " (공휴일)" : "");
     if (warn) {
       if (s.people && c.max && s.people > c.max) {
         var bigger = Object.keys(ROOMS).filter(function (k) { return (+ROOMS[k].max || 0) >= s.people; }).sort(function (a, b) { return ROOMS[a].max - ROOMS[b].max; })[0];
@@ -155,10 +158,10 @@
     var op = options();
     var total = c.rent + op.sum;
     var rows = c.groups.map(function (g) {
-      return [LABEL[g.key] + " " + won(g.price) + " × " + g.n + "시간", won(g.price * g.n)];
+      return [LABEL[g.key] + " 시간당 " + won(g.price) + " × " + duration(g.n), won(g.price * g.n)];
     });
     op.list.forEach(function (o) { rows.push([o.name, o.text]); });
-    var inf = [["공간", ROOM_NAME[s.room] + " (최대 " + c.max + "명)"], ["일시", whenTxt], ["이용 시간", s.hours + "시간"]];
+    var inf = [["공간", ROOM_NAME[s.room] + " (최대 " + c.max + "명)"], ["일시", whenTxt], ["이용 시간", duration(s.hours)]];
     if (s.people) inf.push(["인원", s.people + "명"]);
     if (s.type) inf.push(["모임 유형", s.type]);
     var subTxt = "부가세 포함 · 인원 추가 요금 없음";
@@ -249,12 +252,16 @@
       }).map(function (item) { return item.name; });
       if (requestedOptions.length) booking.set("requests", "추가 요청: " + requestedOptions.join(", ") + ". 가능 여부와 별도 금액 안내를 요청합니다.");
       actionUrl = "/booking?" + booking.toString();
-      disabled = s.hours < 2 || !form.elements.date.validity.valid;
+      disabled = !r || !validRoomTime(s) || !form.elements.date.validity.valid;
       actionText = shortText = "예약 가능 시간 확인";
       if (s.hours < 2) { actionText = "온라인 예약은 2시간부터 가능합니다"; shortText = "최소 2시간"; }
+      else if (s.hours > 24) { actionText = "온라인 예약은 24시간까지 가능합니다"; shortText = "최대 24시간"; }
+      else if (!validRoomTime(s)) { actionText = "시작·이용 시간을 30분 단위로 골라 주세요"; shortText = "시간 선택 확인"; }
       paymentNote = "선택한 방과 일정은 예약 화면으로 이어집니다. 가능한 시간과 대관료를 다시 확인해 주세요. 추가 장비·다과는 별도로 안내합니다.";
       if (!form.elements.date.validity.valid) paymentNote = "오늘부터 365일 이내의 날짜를 골라 주세요.";
       else if (s.hours < 2) paymentNote = "대관은 최소 2시간입니다. 이용 시간을 다시 골라 주세요.";
+      else if (s.hours > 24) paymentNote = "대관은 1회 최대 24시간입니다. 이용 시간을 다시 골라 주세요.";
+      else if (!validRoomTime(s)) paymentNote = "시작 시간과 이용 시간은 30분 단위로 선택해 주세요.";
     }
     $$("[data-es-action]").forEach(function (button) {
       button.textContent = button.hasAttribute("data-es-action-short") ? shortText : actionText;

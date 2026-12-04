@@ -3,6 +3,7 @@ import { getBooking, kstTimestamp,applyBookingPayment,prepareBookings } from './
 import { createBookingPayment, cancelBookingPayment, payappConfig, ensurePayappSchema } from './booking-payapp.js';
 import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock, syncError, bookingSegments,ensureUnpaidBookingSync } from './booking-spacecloud-sync.js';
 import { assertCloudAdmission } from './booking-cloud-admission.js';
+import { bookingHoldScope,bookingHoldMatchesSql,holdStartSql,holdEndSql } from './booking-hold-scope.js';
 
 export const bookingPaymentHoldMinutes = env => Math.max(5,Math.min(60,Number(env.BOOKING_PAYMENT_HOLD_MINUTES) || 60));
 const pendingHoldMinutes=env=>Math.min(15,bookingPaymentHoldMinutes(env));
@@ -95,7 +96,7 @@ export async function reissueExpiredBooking(env, original) {
     throw syncError('reissue-unavailable','스페이스클라우드와 페이앱 연결을 확인해 주세요.',503);
   if(original.status!=='expired' || original.payment_status!=='cancelled')
     throw syncError('reissue-state','미결제 만료와 기존 청구 취소가 확인된 예약만 재발급할 수 있습니다.');
-  bookingSegments(original);
+  bookingSegments(bookingHoldScope(original));
   await assertCloudAdmission(env);
 
   const now=Date.now(),code='B'+original.date.replace(/-/g,'').slice(2)+'-'+randomToken(9).replace(/[^A-Za-z0-9]/g,'').slice(0,10).toUpperCase();
@@ -111,12 +112,13 @@ export async function reissueExpiredBooking(env, original) {
       FROM booking_requests b JOIN booking_payapp_requests p ON p.code=b.code
       JOIN spacecloud_blocks s ON s.code=b.code
       WHERE b.code=?1 AND b.status='expired' AND b.payment_status='cancelled' AND b.paid_at IS NULL AND b.refund_amount=0
-      AND s.state='released' AND p.kind='room' AND p.status='cancelled' AND p.mul_no=b.payment_id
-      AND p.paid_at IS NULL AND p.refund_amount=0 AND datetime(b.date,'+'||b.start_min||' minutes')>?4
+      AND s.state='released' AND ${bookingHoldMatchesSql('s','b')} AND p.kind='room' AND p.status='cancelled' AND p.mul_no=b.payment_id
+      AND p.paid_at IS NULL AND p.refund_amount=0 AND datetime(b.date,'+'||${holdStartSql('b.start_min')}||' minutes')>?4
       AND NOT EXISTS(SELECT 1 FROM booking_requests r WHERE r.reissued_from=b.code)`)
       .bind(original.code,code,randomToken(),kstTimestamp(now)),
     env.DB.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,created_at,updated_at)
-      SELECT code,room,date,start_min,end_min,'SFWEB:'||code,?3,?4,?4 FROM booking_requests WHERE code=?1 AND reissued_from=?2`)
+      SELECT code,room,date,${holdStartSql('start_min')},${holdEndSql('end_min')},'SFWEB:'||code,?3,?4,?4
+      FROM booking_requests WHERE code=?1 AND reissued_from=?2`)
       .bind(code,original.code,randomToken(),now),
     env.DB.prepare(`INSERT INTO spacecloud_sync_jobs(id,booking_code,room,action,created_at,updated_at)
       SELECT ?3,code,room,'block',?4,?4 FROM booking_requests WHERE code=?1 AND reissued_from=?2`)
@@ -210,10 +212,10 @@ function completedUnpaidSyncSql({now='?1',cutoff='?2',fresh=false}={}) {
     AND (b.payment_expires_at IS NULL OR b.payment_expires_at>${timestamp})
     AND datetime(b.date,'+'||b.start_min||' minutes')>${timestamp}
     AND s.state='blocked' AND s.cancel_requested=0 AND s.error IS NULL
-    AND s.room=b.room AND s.date=b.date AND s.start_min=b.start_min AND s.end_min=b.end_min AND s.marker='SFWEB:'||b.code
+    AND ${bookingHoldMatchesSql('s','b')} AND s.marker='SFWEB:'||b.code
     AND s.verified_at>0 AND s.verified_at<=${now}${fresh?` AND s.verified_at>=${now}-30000`:''}
     AND json_extract(${proof},'$.marker')=s.marker AND json_extract(${proof},'$.room')=b.room
-    AND json_extract(${proof},'$.date')=b.date AND json_extract(${proof},'$.start_min')=b.start_min AND json_extract(${proof},'$.end_min')=b.end_min
+    AND json_extract(${proof},'$.date')=b.date AND json_extract(${proof},'$.start_min')=s.start_min AND json_extract(${proof},'$.end_min')=s.end_min
     AND json_extract(${proof},'$.verified_blocked')=1 AND json_extract(${proof},'$.no_conflicts')=1
     AND json_extract(${proof},'$.observed_at')=s.verified_at
     AND EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code AND j.room=b.room
@@ -235,7 +237,7 @@ async function completedUnpaidSyncCandidate(env,code,{fresh=false}={}) {
     WHERE b.code=?3 AND ${completedUnpaidSyncSql({fresh})}`)
     .bind(Date.now(),kstTimestamp(Date.now()-pendingHoldMinutes(env)*60000),code).first();
   if(!booking)return null;
-  const block=await getSync(env,code),receipt=block?.receipt,segments=bookingSegments(booking);
+  const block=await getSync(env,code),receipt=block?.receipt,segments=bookingSegments(bookingHoldScope(booking));
   if(!receipt || !Array.isArray(receipt.segments) || receipt.segments.length!==segments.length || !segments.every((expected,index)=>{
     const actual=receipt.segments[index];return actual && ['date','start_min','end_min','marker'].every(key=>actual[key]===expected[key]);
   }))return null;

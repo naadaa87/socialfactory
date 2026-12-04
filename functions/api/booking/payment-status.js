@@ -6,6 +6,7 @@ import { prepareBookings,getBooking,externalBookingConflict,kstTimestamp } from 
 import { getSync,requireVerifiedBlock,enqueueSync,validCheckoutRead,requireCurrentCheckoutRead } from '../../_lib/booking-spacecloud-sync.js';
 import { wakeCloudRunner,readCloudCheckoutHold } from '../../_lib/spacecloud-runner.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
+import { bookingHoldMatchesSql } from '../../_lib/booking-hold-scope.js';
 
 import { bookingPaymentOpen,bookingPaymentDeadline } from '../../_lib/booking-checkout.js';
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
@@ -126,7 +127,9 @@ export async function onRequestPost({request,env,waitUntil}) {
           return capacityFailure();
         }
         directStartedAt=Date.now();
-        const receipt=await readCloudCheckoutHold(env,block);
+        const scope=block.end_min-block.start_min===1500
+          ? {...block,booking_start_min:booking.start_min,booking_end_min:booking.end_min} : block;
+        const receipt=await readCloudCheckoutHold(env,scope);
         if(validCheckoutRead(receipt,block,directStartedAt))directReceipt=receipt;
         else {
           // Do not clear a receipt that was refreshed while the direct read was running.
@@ -171,7 +174,7 @@ export async function onRequestPost({request,env,waitUntil}) {
         AND b.payment_id=?3 AND b.amount=?6 AND b.paid_at IS NULL AND b.refund_amount=0 AND b.expiry_requested_at IS NULL
         AND (b.payment_expires_at IS NULL OR b.payment_expires_at>datetime('now','+9 hours'))
         AND (?10 IS NULL OR EXISTS (SELECT 1 FROM spacecloud_blocks s WHERE s.code=b.code AND s.state='blocked'
-          AND s.cancel_requested=0 AND s.room=b.room AND s.date=b.date AND s.start_min=b.start_min AND s.end_min=b.end_min
+          AND s.cancel_requested=0 AND ${bookingHoldMatchesSql('s','b')}
           AND s.updated_at=?10 AND s.verified_at IS ?11 AND s.receipt_json IS ?12)))))`)
     .bind(row.code,row.token,row.mul_no,row.pay_url,row.kind,row.amount,row.merchant_account,row.merchant_userid,deadline,
       checkedBlock?.updated_at ?? null,checkedBlock?.verified_at ?? null,checkedBlock?.receipt_json ?? null).run();

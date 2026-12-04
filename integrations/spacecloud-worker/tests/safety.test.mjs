@@ -27,6 +27,55 @@ test('whole-hour overnight job is split without rounding or widening',()=>{
   assert.throws(()=>planJob(makeJob({segments:[{date:'2026-12-08',start_min:180,end_min:360,marker:makeJob().marker}]})),ReviewRequired);
 });
 
+test('an actual twenty-four-hour half-hour-start booking permits only its exact twenty-five-hour physical hold for every action',()=>{
+  for(const action of ['block','verify','release'])for(const actualStart of [30,630,1410]) {
+    const actualEnd=actualStart+1440,start=Math.floor(actualStart/60)*60,end=Math.ceil(actualEnd/60)*60;
+    const plan=planJob(makeJob({action,start_min:start,end_min:end,booking_start_min:actualStart,booking_end_min:actualEnd}));
+    assert.equal(plan.end_min-plan.start_min,1500);assert.equal(plan.booking_start_min,actualStart);assert.equal(plan.booking_end_min,actualEnd);
+    assert.deepEqual(plan.segments,[{date:plan.date,start_min:start,end_min:1440,marker:plan.marker},
+      {date:'2026-12-09',start_min:0,end_min:end-1440,marker:plan.marker}]);
+    assert(plan.segments.every(segment=>segment.start_min%60===0&&segment.end_min%60===0&&segment.end_min<=1440));
+  }
+});
+
+test('missing, malformed or mismatched original times cannot authorize a longer physical hold',()=>{
+  const physical={start_min:600,end_min:2100},valid={...physical,booking_start_min:630,booking_end_min:2070};
+  for(const override of [physical,{...physical,booking_start_min:630},{...physical,booking_end_min:2070},
+    {...valid,booking_start_min:'630'},{...valid,booking_end_min:'2070'},{...valid,booking_start_min:630.5},
+    {...valid,booking_start_min:600,booking_end_min:2040},{...valid,booking_end_min:2040},{...valid,booking_end_min:2100},
+    {...valid,booking_start_min:-30,booking_end_min:1410},{...valid,booking_start_min:1470,booking_end_min:2910},
+    {...valid,start_min:660,end_min:2160},{...valid,start_min:540,end_min:2040},{...valid,end_min:2160},
+    {...valid,marker:'SFWEB:B261208-FOREIGN'},{...valid,replaces:[{date:'2026-12-08',start_min:600,end_min:720,marker:'SFWEB:BADM'+'a'.repeat(32)}]}
+  ])assert.throws(()=>planJob(makeJob(override)),ReviewRequired,JSON.stringify(override));
+});
+
+test('ordinary and administrator duration limits remain unchanged outside the exact padded-day case',()=>{
+  assert.equal(planJob(makeJob({start_min:600,end_min:2040})).end_min,2040);
+  assert.throws(()=>planJob(makeJob({start_min:600,end_min:2100})),ReviewRequired);
+  assert.throws(()=>planJob(makeJob({start_min:600,end_min:660})),ReviewRequired);
+  const code='BADM'+'a'.repeat(32);
+  assert.equal(planJob(makeJob({code,marker:'SFWEB:'+code,start_min:600,end_min:2100})).end_min,2100);
+  assert.equal(planJob(makeJob({code,marker:'SFWEB:'+code,start_min:600,end_min:660})).end_min,660);
+  assert.throws(()=>planJob(makeJob({code,marker:'SFWEB:'+code,start_min:600,end_min:2160})),ReviewRequired);
+});
+
+test('the physical twenty-five-hour hold is created, verified and released as exact owned hourly segments',async()=>{
+  const original={start_min:600,end_min:2100,booking_start_min:630,booking_end_min:2070},driver=fakeDriver();
+  const block=await executeJob(makeJob(original),driver,async()=>{});
+  assert.equal(block.status,'succeeded');assert.equal(block.receipt.end_min-block.receipt.start_min,1500);
+  assert.deepEqual(driver.created,planJob(makeJob(original)).segments);assert.equal(driver.publicChecks.length,2);
+  const verify=await executeJob(makeJob({...original,action:'verify'}),driver,async()=>{});
+  assert.equal(verify.status,'succeeded');assert.equal(driver.created.length,2);assert.equal(driver.removed.length,0);
+  const release=await executeJob(makeJob({...original,action:'release'}),driver,async()=>{});
+  assert.equal(release.status,'succeeded');assert.equal(release.receipt.verified_released,true);assert.equal(driver.removed.length,2);assert.equal(driver.records.length,0);
+});
+
+test('a missing second-day segment cannot be created during twenty-five-hour verification',async()=>{
+  const job=makeJob({action:'verify',start_min:1380,end_min:2880,booking_start_min:1410,booking_end_min:2850});
+  const driver=fakeDriver([own(planJob(job).segments[0])]),result=await executeJob(job,driver,async()=>{});
+  assert.equal(result.status,'review');assert.equal(driver.created.length,0);assert.equal(driver.removed.length,0);assert.equal(driver.publicChecks.length,0);
+});
+
 test('calendar month grid distinguishes previous and next month cells',()=>{
   const labels=[29,30,...Array.from({length:31},(_,i)=>i+1),1,2];
   const dates=calendarGridDates('2026.12',labels);
