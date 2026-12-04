@@ -1,7 +1,7 @@
 import { randomToken } from './auth.js';
 import { getBooking, kstTimestamp,applyBookingPayment,prepareBookings } from './booking.js';
 import { createBookingPayment, cancelBookingPayment, payappConfig, ensurePayappSchema } from './booking-payapp.js';
-import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock, syncError, bookingSegments,ensureUnpaidBookingSync } from './booking-spacecloud-sync.js';
+import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock,requireCurrentCheckoutRead,syncError,bookingSegments,ensureUnpaidBookingSync } from './booking-spacecloud-sync.js';
 import { assertCloudAdmission } from './booking-cloud-admission.js';
 import { bookingHoldScope,bookingHoldMatchesSql,holdStartSql,holdEndSql } from './booking-hold-scope.js';
 
@@ -137,10 +137,10 @@ export async function startSynchronizedBooking(env, booking,options={}) {
 }
 
 /** Only a proved external block may reach the provider. Replayed worker acks are safe. */
-export async function onSyncCompleted(env, code,{recoverCompleted=false}={}) {
-  const block=await getSync(env,code),booking=await getBooking(env,code);
+export async function onSyncCompleted(env, code,{recoverCompleted=false,deferFirstInvoice}={}) {
+  const [block,booking]=await Promise.all([getSync(env,code),getBooking(env,code)]);
   if (!block || !booking) return;
-  if(recoverCompleted && !await completedUnpaidSyncCandidate(env,code,{fresh:true}))return;
+  if(recoverCompleted && !await completedUnpaidSyncCandidate(env,code))return;
   if (block.state==='released' || block.state==='conflict') {
     await ensurePayappSchema(env);
     const payment=await env.DB.prepare('SELECT status FROM booking_payapp_requests WHERE code=?1').bind(code).first();
@@ -163,23 +163,36 @@ export async function onSyncCompleted(env, code,{recoverCompleted=false}={}) {
     return;
   }
   if (block.cancel_requested || block.state!=='blocked' || booking.status!=='awaiting_payment' || booking.payment_status!=='sync_pending') return;
-  await requireVerifiedBlock(env,booking);
-  // Capacity is checked again before provider issuance, before claiming creating.
-  // Paid finalization and release above must remain available independently.
-  await assertCloudAdmission(env);
-  await requireVerifiedBlock(env,booking);
-  const transition=await env.DB.prepare(`UPDATE booking_requests SET payment_status='creating',approved_at=?2,external_checked_at=?2,
+  const issue=issueSynchronizedBookingPayment(env,booking,block,{recoverCompleted});
+  if(deferFirstInvoice)return deferFirstInvoice(issue);
+  return issue;
+}
+
+// The same claim serves the worker, maintenance and a consented customer retry.
+// An inline read proves the existing hold without changing the worker's receipt.
+async function issueSynchronizedBookingPayment(env,booking,block,{recoverCompleted=false,directReceipt=null,directStartedAt=0,admitted=false}={}) {
+  if(!admitted)await assertCloudAdmission(env);
+  const current=directReceipt
+    ? await requireCurrentCheckoutRead(env,booking,block,directReceipt,directStartedAt)
+    : await requireVerifiedBlock(env,booking);
+  const now=Date.now(),code=booking.code;
+  const completedProof=recoverCompleted?`AND ${completedUnpaidSyncSql({now:'?8',cutoff:'?4'})}`:'';
+  const transition=await env.DB.prepare(`UPDATE booking_requests AS b SET payment_status='creating',approved_at=?2,external_checked_at=?2,
     payment_expires_at=COALESCE(payment_expires_at,CASE WHEN payment_link_mode='direct' OR reissued_from IS NOT NULL
       THEN datetime(date,'+'||start_min||' minutes')
-      ELSE MIN(datetime(date,'+'||start_min||' minutes'),datetime(?2,'+'||?3||' minutes')) END),
-    updated_at=?2 WHERE code=?1 AND status='awaiting_payment' AND payment_status='sync_pending'
-      AND COALESCE(updated_at,created_at)>?6 AND datetime(date,'+'||start_min||' minutes')>?2
+      ELSE MIN(datetime(date,'+'||start_min||' minutes'),datetime(?2,'+'||?3||' minutes')) END),updated_at=?2
+    WHERE code=?1 AND status='awaiting_payment' AND payment_status='sync_pending' AND amount=?5
+      AND payment_id IS NULL AND payment_url IS NULL AND paid_at IS NULL AND refund_amount=0 AND expiry_requested_at IS NULL
+      AND COALESCE(updated_at,created_at)>?4 AND datetime(date,'+'||start_min||' minutes')>?2
       AND (payment_expires_at IS NULL OR payment_expires_at>?2)
-      AND (?4=0 OR EXISTS(SELECT 1 FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
-        WHERE b.code=booking_requests.code AND ${completedUnpaidSyncSql({now:'?5',cutoff:'?6',fresh:true})}
-          AND s.receipt_json=?7 AND b.amount=?8))`).bind(code,kstTimestamp(),bookingPaymentHoldMinutes(env),recoverCompleted?1:0,Date.now(),
-            kstTimestamp(Date.now()-pendingHoldMinutes(env)*60000),recoverCompleted?block.receipt_json:null,booking.amount).run();
-  if (!Number(transition.meta?.changes)) return;
+      AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code OR p.replaced_for=b.code)
+      AND EXISTS(SELECT 1 FROM spacecloud_blocks s WHERE s.code=b.code AND s.state='blocked' AND s.cancel_requested=0
+        AND ${bookingHoldMatchesSql('s','b')} AND s.updated_at=?6 AND s.receipt_json IS ?7 AND s.verified_at IS ?10
+        AND ?9 BETWEEN ?8-30000 AND ?8+1000 ${completedProof})`)
+    .bind(code,kstTimestamp(now),bookingPaymentHoldMinutes(env),kstTimestamp(now-pendingHoldMinutes(env)*60000),booking.amount,
+      current.updated_at,current.receipt_json,now,directReceipt?.observed_at ?? current.verified_at,current.verified_at).run()
+    .catch(()=>{throw syncError('booking-payment-claim','결제 링크 준비 상태를 저장하지 못했습니다.',503);});
+  if (!Number(transition.meta?.changes)) return {issued:false};
   try {
     const payment=await createBookingPayment(env,{booking});
     await env.DB.prepare(`UPDATE booking_requests SET payment_id=?2,payment_url=?3,
@@ -202,7 +215,7 @@ export async function onSyncCompleted(env, code,{recoverCompleted=false}={}) {
 // A successful worker acknowledgement is durable before its payment follow-up.
 // Resume only the never-issued stage, with the same exact completed proof; a
 // provider claim (including an uncertain `creating` row) always excludes retry.
-function completedUnpaidSyncSql({now='?1',cutoff='?2',fresh=false}={}) {
+function completedUnpaidSyncSql({now='?1',cutoff='?2'}={}) {
   const proof="CASE WHEN json_valid(s.receipt_json) THEN s.receipt_json ELSE '{}' END";
   const timestamp=`datetime(${now}/1000,'unixepoch','+9 hours')`;
   return `b.status='awaiting_payment' AND b.payment_status='sync_pending'
@@ -213,7 +226,7 @@ function completedUnpaidSyncSql({now='?1',cutoff='?2',fresh=false}={}) {
     AND datetime(b.date,'+'||b.start_min||' minutes')>${timestamp}
     AND s.state='blocked' AND s.cancel_requested=0 AND s.error IS NULL
     AND ${bookingHoldMatchesSql('s','b')} AND s.marker='SFWEB:'||b.code
-    AND s.verified_at>0 AND s.verified_at<=${now}${fresh?` AND s.verified_at>=${now}-30000`:''}
+    AND s.verified_at>0 AND s.verified_at<=${now}
     AND json_extract(${proof},'$.marker')=s.marker AND json_extract(${proof},'$.room')=b.room
     AND json_extract(${proof},'$.date')=b.date AND json_extract(${proof},'$.start_min')=s.start_min AND json_extract(${proof},'$.end_min')=s.end_min
     AND json_extract(${proof},'$.verified_blocked')=1 AND json_extract(${proof},'$.no_conflicts')=1
@@ -232,9 +245,9 @@ function completedUnpaidSyncSql({now='?1',cutoff='?2',fresh=false}={}) {
     AND NOT EXISTS(SELECT 1 FROM spacecloud_admin_links l WHERE l.sync_code=b.code OR l.reservation_code=b.code)`;
 }
 
-async function completedUnpaidSyncCandidate(env,code,{fresh=false}={}) {
+export async function completedUnpaidSyncCandidate(env,code) {
   const booking=await env.DB.prepare(`SELECT b.* FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
-    WHERE b.code=?3 AND ${completedUnpaidSyncSql({fresh})}`)
+    WHERE b.code=?3 AND ${completedUnpaidSyncSql()}`)
     .bind(Date.now(),kstTimestamp(Date.now()-pendingHoldMinutes(env)*60000),code).first();
   if(!booking)return null;
   const block=await getSync(env,code),receipt=block?.receipt,segments=bookingSegments(bookingHoldScope(booking));
@@ -242,6 +255,24 @@ async function completedUnpaidSyncCandidate(env,code,{fresh=false}={}) {
     const actual=receipt.segments[index];return actual && ['date','start_min','end_min','marker'].every(key=>actual[key]===expected[key]);
   }))return null;
   return {booking,block};
+}
+
+/** Continue a token-authenticated room checkout after a successful block without an invoice. */
+export async function issueUnpaidBookingCheckout(env,{booking,block,directReceipt,directStartedAt}) {
+  return issueSynchronizedBookingPayment(env,booking,block,{recoverCompleted:true,directReceipt,directStartedAt,admitted:true});
+}
+
+/** Recheck the existing hold only if the stored completion is still stale and unchanged. */
+export async function queueUnpaidCheckoutVerification(env,block) {
+  const now=Date.now(),id=randomToken(18),created="EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.id=?4 AND j.booking_code=?3 AND j.state='queued')";
+  const args=[now,kstTimestamp(now-pendingHoldMinutes(env)*60000),block.code,id,block.receipt_json];
+  const queued=await env.DB.batch([
+    env.DB.prepare(`INSERT INTO spacecloud_sync_jobs(id,booking_code,room,action,created_at,updated_at)
+      SELECT ?4,b.code,b.room,'verify',?1,?1 FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
+      WHERE b.code=?3 AND ${completedUnpaidSyncSql()} AND s.verified_at<?1-30000 AND s.receipt_json=?5`).bind(...args),
+    env.DB.prepare(`UPDATE spacecloud_blocks SET verified_at=NULL,updated_at=?1 WHERE code=?3 AND ${created}`).bind(...args.slice(0,4))
+  ]);
+  return !!Number(queued[0]?.meta?.changes);
 }
 
 /** Retry a lost first-invoice follow-up; stale proof only queues an existing-hold verification. */
@@ -268,15 +299,7 @@ export async function recoverCompletedBookingSync(env) {
       }else {
         admission ??= assertCloudAdmission(env);
         await admission;
-        const now=Date.now(),id=randomToken(18),created="EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.id=?4 AND j.booking_code=?3 AND j.state='queued')";
-        const args=[now,kstTimestamp(now-pendingHoldMinutes(env)*60000),code,id,block.receipt_json];
-        const queued=await env.DB.batch([
-          env.DB.prepare(`INSERT INTO spacecloud_sync_jobs(id,booking_code,room,action,created_at,updated_at)
-            SELECT ?4,b.code,b.room,'verify',?1,?1 FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
-            WHERE b.code=?3 AND ${completedUnpaidSyncSql()} AND s.verified_at<?1-30000 AND s.receipt_json=?5`).bind(...args),
-          env.DB.prepare(`UPDATE spacecloud_blocks SET verified_at=NULL,updated_at=?1 WHERE code=?3 AND ${created}`).bind(...args.slice(0,4))
-        ]);
-        if(Number(queued[0]?.meta?.changes))outcome.verifying++;else outcome.skipped++;
+        if(await queueUnpaidCheckoutVerification(env,block))outcome.verifying++;else outcome.skipped++;
       }
     }catch(error) {outcome.failed++;console.error('booking-completed-sync-recovery',error?.code || 'recovery-pending');}
   }

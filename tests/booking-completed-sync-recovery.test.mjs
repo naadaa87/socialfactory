@@ -6,9 +6,11 @@ import {prepareBookings,getBooking,kstTimestamp} from '../functions/_lib/booking
 import {recoverCompletedBookingSync,onSyncCompleted} from '../functions/_lib/booking-checkout.js';
 import {claimSyncJob,finishSyncJob,bookingSegments} from '../functions/_lib/booking-spacecloud-sync.js';
 import {onRequestPost as maintenance} from '../functions/api/internal/spacecloud-sync.js';
+import {onRequestGet as paymentStatus,onRequestPost as startCheckout} from '../functions/api/booking/payment-status.js';
 import {ensureBookingNotifications} from '../functions/_lib/booking-notify.js';
 
 const now=Date.parse('2026-12-04T18:00:00+09:00'),code='B-COMPLETED-RECOVERY';
+const liveClock=Date.now;
 async function fixture(t) {
   const sqlite=new DatabaseSync(':memory:');sqlite.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8'));t.after(()=>sqlite.close());
   t.mock.method(Date,'now',()=>now);let tail=Promise.resolve();const hooks={},calls=[],logs=[];
@@ -23,22 +25,28 @@ async function fixture(t) {
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     if(String(url)==='https://runner.example.workers.dev/status') {
       await hooks.onAdmission?.();return Response.json({ok:true,enabled:true,allow_writes:true,login_saved:hooks.ready!==false,public_login_saved:true,
-        runner:{busy:false,review:false},budget:{utc_day:'2026-12-04',utc_month:'2026-12',daily_limit_ms:2700000,daily_reserved_ms:0,
+        runner:{busy:false,review:false},budget:{utc_day:new Date(Date.now()).toISOString().slice(0,10),utc_month:new Date(Date.now()).toISOString().slice(0,7),daily_limit_ms:2700000,daily_reserved_ms:0,
           monthly_limit_ms:7200000,monthly_reserved_ms:0,rolling_32d_limit_ms:7200000,rolling_32d_reserved_ms:0}});
     }
+    if(String(url)==='https://runner.example.workers.dev/checkout-verify') {
+      return Response.json({ok:true,receipt:await hooks.onCheckoutRead?.(JSON.parse(options.body)) || null});
+    }
+    if(String(url)==='https://runner.example.workers.dev/run')return Response.json({ok:true,scheduled:true},{status:202});
     assert.equal(String(url),'https://api.payapp.kr/oapi/v2');const fields=new URLSearchParams(options.body);assert.equal(fields.get('cmd'),'payrequest');
     calls.push(fields);return new Response('state=1&mul_no='+String(123456+calls.length)+'&payurl=https%3A%2F%2Fpayapp.kr%2Ftest-payment');
   });
-  const seed=({id=code,day='2026-12-22',age=2,proofAge=1000}={})=>{
-    const timestamp=kstTimestamp(now-age*60000),created=now-(age+1)*60000,observed=now-proofAge;
+  const seed=({id=code,day='2026-12-22',age=2,proofAge=1000,start=600,end=1080,amount=220000}={})=>{
+    const clock=Date.now();
+    const timestamp=kstTimestamp(clock-age*60000),created=clock-(age+1)*60000,observed=clock-proofAge;
     sqlite.prepare(`INSERT INTO booking_requests(code,submission_id,fingerprint,status,room,date,start_min,end_min,people,customer_name,phone,purpose,
       requests,options_json,amount,consent,notice_version,payment_status,created_at,updated_at,memo)
-      VALUES(?,?,'test','awaiting_payment','r2',?,600,1080,40,'테스트','01012345678','meeting','마이크 2대 요청','["microphone"]',220000,1,'test','sync_pending',?,?,'보존할 메모')`)
-      .run(id,id,day,timestamp,timestamp);
-    const scope={code:id,room:'r2',date:day,start_min:600,end_min:1080};
+      VALUES(?,?,'test','awaiting_payment','r2',?,?,?,40,'테스트','01012345678','meeting','마이크 2대 요청','["microphone"]',?,1,'test','sync_pending',?,?,'보존할 메모')`)
+      .run(id,id,day,start,end,amount,timestamp,timestamp);
+    const scope={code:id,room:'r2',date:day,start_min:Math.floor(start/60)*60,end_min:Math.ceil(end/60)*60};
     const proof={...scope,marker:'SFWEB:'+id,segments:bookingSegments(scope),no_conflicts:true,verified_blocked:true,observed_at:observed,job_created_at:created};
     sqlite.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,state,receipt_json,verified_at,created_at,updated_at)
-      VALUES(?,'r2',?,600,1080,?,'private-access-token','blocked',?,?,?,?)`).run(id,day,'SFWEB:'+id,JSON.stringify(proof),observed,created,observed);
+      VALUES(?,'r2',?,?,?,?, 'private-access-token','blocked',?,?,?,?)`)
+      .run(id,day,scope.start_min,scope.end_min,'SFWEB:'+id,JSON.stringify(proof),observed,created,observed);
     sqlite.prepare(`INSERT INTO spacecloud_sync_jobs(id,booking_code,room,action,state,attempts,created_at,updated_at)
       VALUES(?,?,'r2','block','succeeded',1,?,?)`).run('completed-'+id,id,created,observed);
   };
@@ -175,4 +183,50 @@ test('Pages maintenance returns while the provider follow-up is still in progres
   assert.equal(response.status,200);assert.deepEqual((await response.json()).completed_sync,{scheduled:true});
   await entered;assert.equal(f.calls.length,0);releaseAdmission();await Promise.all(pending);
   assert.equal(f.calls.length,1);
+});
+
+const customerStatus=env=>paymentStatus({env,request:new Request(`https://example.test/api/booking/payment-status?code=${code}&t=private-access-token`)});
+const customerCheckout=(env,body={},origin='https://example.test')=>startCheckout({env,request:new Request('https://example.test/api/booking/payment-status',{
+  method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({code,t:'private-access-token',consent:true,...body})})});
+const inlineProof=scope=>({...scope,segments:bookingSegments(scope),observed_at:Date.now(),verified_blocked:true,no_conflicts:true});
+
+test('a stranded half-hour checkout uses its existing hold and creates exactly one invoice before opening PayApp',async t=>{
+  const f=await fixture(t);
+  Date.now.mock.mockImplementation(liveClock);
+  const day=kstTimestamp(liveClock()+7*86400000).slice(0,10);
+  f.seed({day,start:810,end:960,amount:37500,proofAge:61000});
+  const original=f.snapshot();const scopes=[];
+  f.hooks.onCheckoutRead=scope=>{scopes.push(scope);return inlineProof(scope);};
+  const ready=await(await customerStatus(f.env)).json();
+  assert.equal(ready.can_prepare_payment,true);assert.equal(ready.can_start_payment,true);assert.equal(ready.can_pay,false);
+  assert.equal(ready.booking.start_min,810);assert.equal(ready.booking.end_min,960);assert.equal(f.calls.length,0);
+  assert.equal((await customerCheckout(f.env,{t:'wrong-token'})).status,404);
+  assert.equal((await customerCheckout(f.env,{consent:false})).status,400);
+  assert.equal((await customerCheckout(f.env,{},'https://another.test')).status,403);
+  assert.equal(f.calls.length,0);
+  const first=await Promise.all([customerCheckout(f.env,{amount:1,start_min:780}),customerCheckout(f.env)]);
+  assert(first.some(response=>response.status===202));assert.equal(f.calls.length,1);assert.equal(f.calls[0].get('price'),'37500');
+  const issued=await(await customerStatus(f.env)).json();assert.equal(issued.can_prepare_payment,false);assert.equal(issued.can_start_payment,true);
+  const opened=await customerCheckout(f.env);
+  const checkoutData=await opened.json();
+  assert.equal(opened.status,200,checkoutData.message);assert.deepEqual(checkoutData,{ok:true,url:'https://payapp.kr/test-payment'});
+  assert.equal(f.calls.length,1);assert(scopes.every(scope=>scope.start_min===780&&scope.end_min===960&&scope.marker==='SFWEB:'+code));
+  const final=f.snapshot();assert.deepEqual(final.holds,original.holds);assert.deepEqual(final.jobs,original.jobs);
+  assert.equal(final.payments.length,1);assert.equal(final.payments[0].amount,37500);assert.equal(final.reservations.length,0);
+});
+
+test('customer retries without current external proof queue only one existing-hold check and issue nothing',async t=>{
+  const f=await fixture(t);f.seed({start:810,end:960,amount:37500,proofAge:61000});
+  const result=await Promise.all([customerCheckout(f.env),customerCheckout(f.env)]);
+  assert(result.every(response=>response.status===202));
+  assert.equal(f.calls.length,0);assert.equal(f.snapshot().jobs.filter(job=>job.action==='verify'&&job.state==='queued').length,1);
+  assert.equal(f.snapshot().holds[0].verified_at,null);
+});
+
+test('first-invoice checkout preserves a concurrent cancellation or amount change while reading the original hold',async t=>{
+  for(const sql of ["UPDATE booking_requests SET status='cancelled',payment_status='cancelled'",'UPDATE spacecloud_blocks SET cancel_requested=1','UPDATE booking_requests SET amount=15000'])await t.test(sql,async t=>{
+    const f=await fixture(t);f.seed({start:810,end:960,amount:37500,proofAge:61000});
+    f.hooks.onCheckoutRead=scope=>{f.sqlite.exec(sql);return inlineProof(scope);};
+    const result=await customerCheckout(f.env);assert.equal(result.status,202);assert.equal(f.calls.length,0);assert.equal(f.snapshot().payments.length,0);
+  });
 });
