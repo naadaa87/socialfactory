@@ -20,7 +20,7 @@ function report(query, extra = {}) {
 function harness(handler = query => report(query)) {
   const html = readFileSync(new URL('../admin.html', import.meta.url), 'utf8');
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]));
-  const nodes = new Map(), calls = [], downloads = [], blobs = [];
+  const nodes = new Map(), calls = [], downloads = [], blobs = [], documentEvents = new Map();
   let serial = 0;
   const node = key => {
     if (!nodes.has(key)) {
@@ -42,7 +42,9 @@ function harness(handler = query => report(query)) {
   };
   const buttons = ['use','paid'].map(basis => {const button=node(`basis-${basis}`);button.dataset.basis=basis;return button;});
   const document = {querySelector:select,querySelectorAll:selector=>selector==='#sl-basis [data-basis]'?buttons:[],
-    createElement:tag=>node(`created-${tag}-${++serial}`),addEventListener(){},body:node('body'),hidden:false};
+    createElement:tag=>node(`created-${tag}-${++serial}`),
+    addEventListener(type,fn){if(!documentEvents.has(type))documentEvents.set(type,[]);documentEvents.get(type).push(fn);},
+    body:node('body'),hidden:false};
   const window = {SF_CONFIG:{},addEventListener(){},scrollTo(){}};
   let source = readFileSync(new URL('../js/admin.js',import.meta.url),'utf8');
   source = source.replace(/  api\("\/api\/admin\/session"\)\.then\(showApp\)\.catch\([^\n]+\);/,'');
@@ -56,6 +58,7 @@ function harness(handler = query => report(query)) {
   select('#sl-provider').value='all';select('#sl-orders').checked=true;
   const hooks=window.testHooks;hooks.SL.year='2026';
   return {hooks,calls,downloads,buttons,select,
+    clickBoardSales(){const button={dataset:{go:"sales",boardSales:"1"}};const event={target:{closest:selector=>selector==="[data-go]"?button:null},preventDefault(){},stopPropagation(){}};for(const listener of documentEvents.get("click")||[])listener(event);},
     summaryCalls:()=>calls.filter(path=>path.includes('part=summary')),
     clickBasis(basis){select('#sl-basis').events.click({target:{closest:()=>buttons.find(button=>button.dataset.basis===basis)}});}};
 }
@@ -135,10 +138,11 @@ function calendarRows() {
     calendarRow('DECEMBER',{date:'2026-12-01',amount:70000})];
 }
 
-test('day calendar keeps cancellation fees in revenue while refunded rows are hidden and counts overnight revenue once',()=>{
+test('day calendar footer keeps reservation counts and unpaid amounts without a partial revenue total or another request',async()=>{
   const h=harness();h.hooks.BD.items=calendarRows();h.hooks.BD.date='2026-11-01';
   h.select('#bd-cancel').checked=false;h.hooks.drawDay();
-  assert.match(h.select('#bd-sum').textContent,/예약 2건 · 매출 30,000원/);
+  assert.equal(h.select('#bd-sum').textContent,'예약 2건 · 결제 전 50,000원');
+  assert.doesNotMatch(h.select('#bd-sum').textContent,/매출|합계/);
   assert.match(h.select('#bd-sum').textContent,/결제 전 50,000원/);
   assert(!h.select('#bd-day').innerHTML.includes('data-blk="PARTIAL"'));
   assert(h.select('#bd-day').innerHTML.includes('data-blk="PREVIOUS-MONTH"'),'previous-month continuation remains visible');
@@ -149,13 +153,16 @@ test('day calendar keeps cancellation fees in revenue while refunded rows are hi
   assert.equal(h.select('#bd-sum').textContent,summary);
   h.hooks.BD.date='2026-12-01';h.hooks.drawDay();
   assert(h.select('#bd-day').innerHTML.includes('data-blk="NOVEMBER-OVERNIGHT"'));
-  assert.match(h.select('#bd-sum').textContent,/매출 70,000원/,'the continuation was already attributed to November');
+  assert.equal(h.select('#bd-sum').textContent,'예약 1건 · 결제 전 0원','a continuation remains visible without increasing the new day reservation count');
+  await tick();
+  assert.deepEqual(h.calls,[],'rendering already loaded calendar rows does not fetch annual or daily sales');
 });
 
-test('month calendar keeps refund-adjusted revenue independent of cancelled-row visibility and excludes adjacent months',()=>{
+test('month calendar footer keeps reservation counts without any revenue amount or another request',async()=>{
   const h=harness();h.hooks.BD.items=calendarRows();h.hooks.BD.date='2026-11-01';
   h.select('#bd-cancel').checked=false;h.hooks.drawMonth();
-  assert.equal(h.select('#bd-sum').textContent,'예약 3건 · 매출 75,000원 (이용일 기준)');
+  assert.equal(h.select('#bd-sum').textContent,'예약 3건');
+  assert.doesNotMatch(h.select('#bd-sum').textContent,/매출|합계|원/);
   assert(!h.select('#bd-month').innerHTML.includes('data-ev="PARTIAL"'));
   assert(!h.select('#bd-month').innerHTML.includes('data-ev="PREVIOUS-MONTH"'));
   assert(!h.select('#bd-month').innerHTML.includes('data-ev="DECEMBER"'));
@@ -164,4 +171,32 @@ test('month calendar keeps refund-adjusted revenue independent of cancelled-row 
   assert(h.select('#bd-month').innerHTML.includes('data-ev="PARTIAL"'));
   assert(h.select('#bd-month').innerHTML.includes('data-ev="FULL"'));
   assert.equal(h.select('#bd-sum').textContent,summary);
+  await tick();
+  assert.deepEqual(h.calls,[],'month rendering and the cancelled-row filter do not request a sales report');
+});
+
+test('the reservation footer links to the full sales view',()=>{
+  const html=readFileSync(new URL('../admin.html',import.meta.url),'utf8');
+  const footer=html.slice(html.indexOf('id="bd-sum-card"'));
+  const header=footer.slice(0,footer.indexOf('</h2>'));
+  assert.match(header,/data-go="sales"/);
+  assert.match(header,/data-board-sales="1"/);
+  assert.match(header,/전체\s*매출\s*보기/);
+});
+
+
+test('the full-sales button opens the board year with use dates and restores all provider and order filters',async()=>{
+  const h=harness(query=>report(query,{year:query.searchParams.get('year'),years:[query.searchParams.get('year')]}));
+  h.hooks.LOAD.board=()=>{};h.hooks.go('board');
+  h.hooks.BD.date='2025-11-15';h.hooks.SL.year='2026';h.hooks.SL.basis='paid';
+  h.select('#sl-provider').value='payapp';h.select('#sl-orders').checked=false;
+  h.clickBoardSales();await tick();
+  const query=new URL(h.summaryCalls().at(-1),'https://example.test');
+  assert.equal(query.searchParams.get('year'),'2025');
+  assert.equal(query.searchParams.get('basis'),'use');
+  assert.equal(query.searchParams.get('provider'),'all');
+  assert.equal(query.searchParams.get('orders'),'1');
+  assert.equal(h.hooks.SL.basis,'use');
+  assert.equal(h.select('#sl-provider').value,'all');
+  assert.equal(h.select('#sl-orders').checked,true);
 });
