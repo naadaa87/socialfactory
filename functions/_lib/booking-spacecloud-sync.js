@@ -257,6 +257,7 @@ export async function requireCurrentCheckoutRead(env,booking,original,receipt,st
   if(!current || current.state!=='blocked' || current.cancel_requested || current.updated_at!==original.updated_at
     || !sameScope(current,booking) || !validCheckoutRead(receipt,current,startedAt))
     throw syncError('sync-not-ready','스페이스클라우드 최신 일정과 시간 확보를 확인하고 있습니다. 잠시 후 다시 진행해 주세요.');
+  return current;
 }
 
 async function quarantineExpired(env,now) {

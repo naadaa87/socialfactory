@@ -28,6 +28,7 @@ function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:t
   const root={querySelector:s=>s==='[data-booking-form]'?form:node(s),querySelectorAll:s=>s==='[name=room]'?radios:s==='[data-booking-option]'?freeOptions:[]};
   node('[data-booking-success]').hidden=true;
   node('[data-phone-error]').hidden=true;
+  node('[data-booking-help]').hidden=true;
   const document={hidden:false,addEventListener(type,fn){documentEvents[type]=fn;},querySelector:()=>root,createElement:tag=>{const x=node(Symbol(tag));x.value='';return x;}};
   let n=0;
   const window={SF_CONFIG:{pricing},SF_BOOKING_RATES:pricing,location:{search},crypto:{randomUUID:()=>`test-request-${++n}`},addEventListener(type,fn){windowEvents[type]=fn;},setInterval(fn,ms){intervals.push({fn,ms});return intervals.length;}};
@@ -105,6 +106,7 @@ test('availability failure keeps submission disabled and shows a retry action',a
   assert.equal(h.nodes.get('[data-retry-availability]').hidden,false);
   assert.equal(h.nodes.get('[data-booking-success]').hidden,true,'success is never opened by failure');
   assert.equal(h.form.hidden,false);
+  assert.equal(h.nodes.get('[data-availability-contact]').hidden,false);
 });
 
 test('automatic synchronization offers whole-hour times and keeps half-hour conflicts blocked',async()=>{
@@ -364,4 +366,42 @@ test('new public pages provide complete input and communicate the actual approva
   assert(booking.includes('value="microphone"'));assert(booking.includes('value="mirror"'));assert(booking.includes('옵션명과 필요한 수량을 메모에도 꼭 남겨 주세요.'));
   assert(booking.includes('aria-describedby="booking-phone-help booking-phone-error"'));assert(booking.includes('data-phone-error role="alert" hidden'));
   assert(!shop.includes('/product/locker-month'));assert(!shop.includes('js/shop.js'));assert(shop.includes('현장 무인 키오스크 결제'));assert(shop.includes('id="policy"'));assert(shop.includes('/booking'));
+});
+
+test('an uncertain submission offers direct Kakao support while preserving the original form and retry identity without another automatic request',async()=>{
+  const posts=[],h=harness(async(url,options)=>{
+    if(options?.method==='POST'){posts.push(JSON.parse(options.body));throw Error('PRIVATE_NETWORK_DETAILS');}
+    return {ok:true,json:async()=>({ok:true,blocked:[]})};
+  },'?room=r3&date=2027-06-06&start_min=600&end_min=720&options=mirror&requests='+encodeURIComponent('전신거울 2대 준비 부탁드립니다.'));
+  await flush();h.fields.name.value='예약자';h.fields.phone.value='01012345678';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  const memo=h.fields.requests.value;await h.form.events.submit({preventDefault(){}});
+  assert.equal(h.nodes.get('[data-booking-help]').hidden,false);assert.equal(h.form.hidden,false);assert.equal(h.fields.requests.value,memo);
+  assert.equal(h.nodes.get('[data-booking-success]').hidden,true);assert.equal(posts.length,1);
+  assert(!h.nodes.get('[data-submit-error]').textContent.includes('PRIVATE_NETWORK_DETAILS'));
+  await flush();assert.equal(posts.length,1,'help does not retry or send anything');
+  await h.form.events.submit({preventDefault(){}});assert.equal(posts.length,2);assert.equal(posts[1].submissionId,posts[0].submissionId);
+});
+
+test('availability and server failures expose local help, while an editable phone error stays at the phone field',async()=>{
+  let offline=true,phoneError=false;
+  const h=harness(async(_url,options)=>{
+    if(options?.method==='POST')return {ok:false,status:phoneError?400:503,json:async()=>phoneError?{ok:false,field:'phone',message:'휴대전화번호를 확인해 주세요.'}:{ok:false,message:'일정 확인을 준비하고 있습니다.'}};
+    if(offline)throw Error('offline');return {ok:true,json:async()=>({ok:true,blocked:[]})};
+  },'?room=r3&date=2027-06-06');
+  await flush();assert.equal(h.nodes.get('[data-availability-contact]').hidden,false);
+  offline=false;await h.hooks.loadAvailability();assert.equal(h.nodes.get('[data-availability-contact]').hidden,true);
+  h.fields.start_min.value='600';h.fields.start_min.events.change();h.fields.end_min.value='720';h.fields.end_min.events.change();
+  h.fields.name.value='예약자';h.fields.phone.value='01012345678';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  await h.form.events.submit({preventDefault(){}});assert.equal(h.nodes.get('[data-booking-help]').hidden,false);
+  phoneError=true;await h.form.events.submit({preventDefault(){}});assert.equal(h.nodes.get('[data-booking-help]').hidden,true);assert.equal(h.nodes.get('[data-phone-error]').hidden,false);
+});
+
+test('request failure help uses the official chat directly and does not encode customer input or an automatic message',()=>{
+  const html=readFileSync(new URL('../booking.html',import.meta.url),'utf8');
+  for(const marker of ['data-availability-contact','data-booking-help']) {
+    const start=html.indexOf(marker),snippet=html.slice(start,html.indexOf('</a>',start));
+    assert(snippet.includes('href="https://pf.kakao.com/_uTiFX/chat"'));assert(snippet.includes('rel="noopener noreferrer"'));
+    assert(!snippet.includes('onclick='));assert(!snippet.includes('chat?'));
+  }
+  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/checkout-kakao-support-20261204/);
 });

@@ -35,6 +35,7 @@
   var nextGrid = $("[data-next-time-grid]"), nextTimePicker = $("[data-next-time-picker]"), timeGridNote = $("[data-time-grid-note]");
   var inlineTotal = $("[data-inline-total]");
   var submit = $("[data-submit]"), scheduleError = $("[data-schedule-error]"), submitError = $("[data-submit-error]"), phoneError = $("[data-phone-error]");
+  var bookingHelp=$("[data-booking-help]"),availabilityContact=$("[data-availability-contact]");
   var room = function () { return (form.querySelector("[name=room]:checked") || {}).value || "r3"; };
   var capacity = function () { return +((pricing.rooms || {})[room()] || {}).max || { r1: 36, r2: 40, r3: 16, r4: 48, r5: 30 }[room()]; };
   var val = function (key) { return String(fields[key].value || "").trim(); };
@@ -233,6 +234,7 @@
     availability.ready = false; availability.loading = false; availability.blocked = [];
     setError(scheduleError, ""); setError(submitError, "");
     $("[data-blocked-times]").textContent = ""; $("[data-retry-availability]").hidden = true;
+    if(availabilityContact)availabilityContact.hidden=true;
     buildTimes();
     if (!dateIsReal(date) || date < fields.date.min || date > fields.date.max) { $("[data-availability-message]").textContent = date ? "오늘부터 1년 이내의 이용 날짜를 골라 주세요." : "날짜를 선택하면 신청 가능한 시간을 확인합니다."; $("[data-availability-panel]").setAttribute("aria-busy", "false"); return; }
     availability.loading = true;
@@ -269,6 +271,7 @@
       availability.loading = false; availability.ready = false;
       $("[data-availability-message]").textContent = error.name === "AbortError" ? "일정 확인이 지연되고 있습니다. 다시 확인하거나 문의해 주세요." : error.bookingMessage || "일정을 확인할 수 없습니다. 잠시 후 다시 확인하거나 문의해 주세요.";
       $("[data-retry-availability]").hidden = false;
+      if(availabilityContact)availabilityContact.hidden=false;
       buildTimes();
     } finally { clearTimeout(timer); if (serial === availability.serial) { availability.loading = false; $("[data-availability-panel]").setAttribute("aria-busy", "false"); renderSummary(); } }
   };
@@ -302,6 +305,7 @@
   form.addEventListener("submit", async function (event) {
     event.preventDefault(); if (busy || finished) return;
     setError(submitError, ""); setError(scheduleError, "");
+    if(bookingHelp)bookingHelp.hidden=true;
     var phoneValid = validatePhone();
     if (!form.reportValidity()) return;
     if (!phoneValid) { fields.phone.focus(); return; }
@@ -320,10 +324,11 @@
         else if (data.field === "phone") setPhoneError(data.message || phoneErrorMessage);
         else setError(submitError, data.message || (response.status === 429 ? "신청이 많아 잠시 접수를 제한하고 있습니다. 잠시 후 다시 시도해 주세요." : "신청을 접수하지 못했습니다. 입력 내용을 확인하거나 잠시 후 다시 시도해 주세요."));
         if (data.field && fields[data.field] && typeof fields[data.field].focus === "function") fields[data.field].focus();
+        if(bookingHelp)bookingHelp.hidden=data.field==='phone';
         return;
       }
       showSuccess(data, payload);
-    } catch (error) { setError(submitError, error.name === "AbortError" ? "응답이 지연되고 있습니다. 접수 결과 확인을 위해 같은 내용으로 다시 시도해 주세요." : "서버 연결을 확인하지 못했습니다. 같은 내용으로 다시 시도하거나 문의해 주세요."); }
+    } catch (error) { setError(submitError, error.name === "AbortError" ? "응답이 지연되고 있습니다. 접수 결과 확인을 위해 같은 내용으로 다시 시도해 주세요." : "서버 연결을 확인하지 못했습니다. 같은 내용으로 다시 시도하거나 문의해 주세요.");if(bookingHelp)bookingHelp.hidden=false; }
     finally { clearTimeout(timer); busy = false; $$("fieldset").forEach(function (fieldset) { fieldset.disabled = false; }); submit.textContent = "예약 신청하기 →"; form.setAttribute("aria-busy", "false"); renderSummary(); }
   });
   var clearSelectedTimes = function () { fields.start_min.value = ""; fields.end_min.value = ""; };

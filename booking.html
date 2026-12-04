@@ -64,7 +64,7 @@
 <div class="booking-layout"><div class="booking-fields">
 <fieldset class="booking-fieldset"><legend><span class="booking-step">02</span> 이용 일정을 골라 주세요</legend>
 <div class="booking-grid"><label class="booking-field">이용 날짜 <span class="required">필수</span><input type="date" name="date" required aria-describedby="booking-calendar-note"></label><label class="booking-field">이용 인원 <span class="required">필수</span><span class="booking-number"><input type="number" name="people" min="1" max="16" step="1" value="1" inputmode="numeric" required><span>명</span></span><small data-capacity-note>선택한 방 최대 16명 · 인원 추가요금 없음</small></label></div>
-<div class="booking-availability" data-availability-panel aria-busy="false"><p id="booking-calendar-note" data-availability-message role="status">날짜를 선택하면 신청 가능한 시간을 확인합니다.</p><button class="btn-link" type="button" data-retry-availability hidden>일정 다시 확인</button><div class="booking-blocked" data-blocked-times></div></div>
+<div class="booking-availability" data-availability-panel aria-busy="false"><p id="booking-calendar-note" data-availability-message role="status">날짜를 선택하면 신청 가능한 시간을 확인합니다.</p><button class="btn-link" type="button" data-retry-availability hidden>일정 다시 확인</button><p data-availability-contact hidden><a class="btn btn-kakao btn-sm" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener noreferrer">일정 확인이 안 되면 카카오톡 문의</a></p><div class="booking-blocked" data-blocked-times></div></div>
 <div class="booking-time-picker">
 <p class="booking-time-title" id="booking-start-grid-title">시작·종료 시간 바로 선택</p>
 <p class="booking-hint" id="booking-start-grid-note" data-time-grid-note aria-live="polite">시작 시간과 종료 시간을 차례로 누르면 전체 구간이 선택됩니다.</p>
@@ -92,6 +92,7 @@
 <label class="booking-checkbox"><input type="checkbox" name="consent" required><span>예약 접수·상담·이용 안내를 위한 이름, 휴대전화, 예약정보의 수집·이용에 동의합니다. 예약 및 결제 안내는 입력한 번호로 알림톡 또는 문자로 받을 수 있습니다. <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a> <b>(필수)</b></span></label>
 <label class="booking-checkbox"><input type="checkbox" name="conditions" required><span>준비·정리시간을 포함한 예약시간, 신청 후 확인 절차와 <a href="/pricing#refund" target="_blank" rel="noopener">취소·환불 기준</a>을 확인했습니다. <b>(필수)</b></span></label>
 <p class="booking-inline-error" data-submit-error role="alert" hidden></p>
+<div class="booking-notice" data-booking-help hidden><strong>신청 결과가 확인되지 않나요?</strong><p>입력 내용을 바꿔 다시 신청하지 마시고, 현재 화면을 유지한 채 카카오톡으로 문의해 주세요. 이미 받은 접수번호가 있으면 그 번호를 직접 알려 주세요.</p><a class="btn btn-kakao btn-sm" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener noreferrer">카카오톡으로 예약·결제 문의</a></div>
 <button class="btn btn-primary booking-submit" type="submit" disabled data-submit>예약 신청하기 <span aria-hidden="true">→</span></button><p class="booking-hint">신청 단계에서는 결제되지 않습니다.</p>
 </fieldset></div>
 <aside class="booking-summary" aria-label="예약 신청 요약"><span class="eyebrow">Your reservation</span><h2>선택한 예약</h2><dl><div><dt>공간</dt><dd data-summary-room>3번룸</dd></div><div><dt>일시</dt><dd data-summary-time>날짜·시간을 골라 주세요</dd></div><div><dt>이용시간</dt><dd data-summary-duration>—</dd></div><div><dt>인원</dt><dd data-summary-people>1명</dd></div><div><dt>무료 옵션</dt><dd data-summary-options>선택 없음</dd></div></dl><div class="booking-total"><span>예상 대관료</span><strong data-summary-amount>—</strong><small>부가세 포함 · 인원 추가요금 없음</small></div><p class="booking-hint">표시 금액은 공간 이용료입니다. 장비·다과 등 추가 요청은 가능 여부와 별도 비용을 안내합니다.</p><div class="booking-summary-flow"><strong>신청 → 확인 → 결제 → 확정</strong><p>결제 확인 후 예약이 확정됩니다. 추가 요청과 이용 안내를 받을 휴대전화 번호를 확인해 주세요.</p></div><a class="btn-link" href="/contact?purpose=rental#inquiry">여러 방·정기 대관 상담하기 →</a></aside>
@@ -182,7 +183,7 @@
 <script src="js/booking-rates.js?v=customer-audit-20261106"></script>
 <script src="js/site-config.js?v=microphone-options-20261202"></script>
 <script src="js/main.js?v=acct-20261123"></script>
-<script src="js/booking.js?v=booking-mobile-validation-20261204"></script>
+<script src="js/booking.js?v=checkout-kakao-support-20261204"></script>
 <script defer src="https://choisijun.com/k1.js" integrity="sha384-E7Xl7wiU1vNu5AUY41kJB1uV52L+UEvqwYRzRj4zdaBGAeyRfCll926ETRo39Jm6" crossorigin="anonymous"></script>
 </body>
 </html>

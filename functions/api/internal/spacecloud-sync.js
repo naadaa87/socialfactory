@@ -2,7 +2,7 @@ import { reconcileAdminReservations } from '../../_lib/admin-spacecloud-sync.js'
 import { json } from '../../_lib/auth.js';
 import { prepareBookings } from '../../_lib/booking.js';
 import { workerAuthorized,syncEnabled,claimSyncJob,finishSyncJob,heartbeatSyncJob,saveWorkerCalendar } from '../../_lib/booking-spacecloud-sync.js';
-import { sweepUnpaidBookings } from '../../_lib/booking-checkout.js';
+import { sweepUnpaidBookings,recoverCompletedBookingSync } from '../../_lib/booking-checkout.js';
 import { recoverBookingSyncOrphans } from '../../_lib/booking-sync-recovery.js';
 import { loadSpacecloud } from '../../_lib/spacecloud.js';
 import { refreshCalendarDisplay } from '../../_lib/spacecloud-display.js';
@@ -30,7 +30,15 @@ export async function onRequestPost({request,env,waitUntil}) {
       const orphanSync=await recoverBookingSyncOrphans(env);
       await sweepUnpaidBookings(env);await refreshCalendarDisplay(env);
       const adminSync=await reconcileAdminReservations(env);
-      return json({ok:true,maintenance:true,orphan_sync:orphanSync,admin_sync:adminSync});
+      const recovery=recoverCompletedBookingSync(env).catch(()=>{
+        console.error('booking-completed-sync-recovery','recovery-unavailable');
+        return {failed:1};
+      });
+      // Recovery can wait on a provider, but the worker maintenance response
+      // must stay available for its next calendar and queue checks.
+      if(waitUntil)waitUntil(recovery);
+      const completedSync=waitUntil ? {scheduled:true} : await recovery;
+      return json({ok:true,maintenance:true,orphan_sync:orphanSync,completed_sync:completedSync,admin_sync:adminSync});
     }
     if(body?.action==='heartbeat')return json(await heartbeatSyncJob(env,body));
     if(body?.action==='snapshot')return json(await saveWorkerCalendar(env,body));

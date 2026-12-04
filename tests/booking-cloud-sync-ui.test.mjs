@@ -6,21 +6,22 @@ import {readFileSync} from 'node:fs';
 const code=readFileSync(new URL('../js/booking-status.js',import.meta.url),'utf8');
 const response=j=>({ok:true,status:200,json:async()=>j});
 const pending={ok:true,code:'BTEST',kind:'room',label:'소셜팩토리 3번룸',amount:20000,status:'pending',booking:{room:'r3',date:'2099-11-06',start_min:600,end_min:720,people:3,status:'awaiting_payment'},sync:{state:'blocked',fresh:false},can_start_payment:true,can_pay:false,can_cancel:true};
-function harness(fetcher,{blockedNavigation=false}={}){
-  const nodes=new Map(),timers=new Map(),navigations=[];let serial=0;
+function harness(fetcher,{blockedNavigation=false,clipboard,search='?code=BTEST&t=private-token'}={}){
+  const nodes=new Map(),timers=new Map(),navigations=[],windowEvents={};let serial=0;
   function node(id){
     if(!nodes.has(id))nodes.set(id,{textContent:id==='payment-open'?'페이앱으로 결제하기':'',hidden:id==='payment-fallback',disabled:false,checked:false,value:'',children:[],events:{},addEventListener(type,fn){this.events[type]=fn;},append(...els){this.children.push(...els);},replaceChildren(...els){this.children=[...els];},removeAttribute(name){delete this[name];},reportValidity(){return node('payment-agree').checked && ['payment-booker','payment-phone'].every(id=>{const field=node(id);return field.disabled || !field.required || Boolean(field.value);});}});
     return nodes.get(id);
   }
-  const context={document:{getElementById:node,createElement:()=>node(Symbol())},window:{confirm:()=>true},location:{search:'?code=BTEST&t=private-token',assign(value){if(blockedNavigation)throw new Error('Navigation blocked');navigations.push(value);}},URLSearchParams,URL,AbortController,fetch:fetcher,setTimeout:(fn,ms)=>{const id=++serial;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id),console};
+  const context={document:{getElementById:node,createElement:()=>node(Symbol())},window:{confirm:()=>true,addEventListener(type,fn){windowEvents[type]=fn;}},navigator:{clipboard},location:{search,assign(value){if(blockedNavigation)throw new Error('Navigation blocked');navigations.push(value);}},URLSearchParams,URL,AbortController,fetch:fetcher,setTimeout:(fn,ms)=>{const id=++serial;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id),console};
   vm.runInNewContext(code,context);
-  return {nodes,navigations,timers,context,node,async flush(){await new Promise(resolve=>setImmediate(resolve));},async poll(){const task=[...timers].find(([,t])=>t.ms===2000);assert(task,'poll scheduled');timers.delete(task[0]);task[1].fn();await this.flush();}};
+  return {nodes,navigations,timers,context,node,windowEvents,async flush(){await new Promise(resolve=>setImmediate(resolve));},async poll(){const task=[...timers].find(([,t])=>t.ms===2000);assert(task,'poll scheduled');timers.delete(task[0]);task[1].fn();await this.flush();}};
 }
 
 test('opening a ready status page never starts checkout without explicit consent and submit',async()=>{
   let posts=0;const h=harness(async(url,options)=>{if(options.method==='POST')posts++;return response({...pending,can_pay:true});});
   await h.flush();
   assert.equal(h.node('payment-consent').hidden,false);assert.equal(h.node('booking-cancel').hidden,false);assert.equal(posts,0);assert.deepEqual(h.navigations,[]);
+  assert.equal(h.node('payment-help').hidden,true);assert.equal(h.node('payment-contact').hidden,false);
 });
 
 test('an unpaid bundle collects the booking name and phone before going to PayApp',async()=>{
@@ -208,4 +209,77 @@ test('the authenticated standard booking status shows free options and a paid la
 test('a rejected private status response never renders its option fields',async()=>{
   const h=harness(async()=>({ok:false,status:403,json:async()=>({ok:false,selected_options:[{id:'microphone',label:'PRIVATE OPTION',fee:0}]})}));
   await h.flush();assert(!h.node('payment-detail').children.some(n=>n.textContent.includes('PRIVATE OPTION')));assert.equal(h.node('payment-consent').hidden,true);
+});
+
+test('unopenable, failed, expired and uncertain payment states expose nearby Kakao help without another checkout',async()=>{
+  for(const status of ['failed','expired','cancelled','replaced','review','sync_review','sync_conflict','payment_unavailable']) {
+    let posts=0;const h=harness(async(_url,options)=>{if(options.method==='POST')posts++;return response({...pending,status,can_pay:false,can_start_payment:false,can_cancel:false,sync:{state:status==='sync_review'?'review':'released'}});});
+    await h.flush();assert.equal(h.node('payment-help').hidden,false,status);assert.equal(h.node('payment-consent').hidden,true,status);
+    assert.match(h.node('payment-help-message').textContent,/새로 신청하거나 추가 결제하지/);assert.match(h.node('payment-help-code').textContent,/BTEST/);assert.equal(posts,0);
+    assert(!h.node('payment-help-code').textContent.includes('private-token'));
+  }
+  const h=harness(async()=>{throw Error('PRIVATE_INTERNAL_ERROR');});await h.flush();assert.equal(h.node('payment-help').hidden,false);
+  assert(!h.node('payment-message').textContent.includes('PRIVATE_INTERNAL_ERROR'));
+});
+
+test('Kakao support copies only the receipt on explicit request and keeps the number visible if clipboard access fails',async()=>{
+  const copied=[],h=harness(async()=>response({...pending,status:'failed',can_pay:false,can_start_payment:false}),{clipboard:{writeText:async text=>copied.push(text)}});
+  await h.flush();assert.deepEqual(copied,[]);h.node('payment-copy-code').events.click();await h.flush();assert.deepEqual(copied,['BTEST']);
+  assert.match(h.node('payment-copy-feedback').textContent,/접수번호만 복사/);
+  for(const clipboard of [undefined,{writeText:async()=>{throw Error('permission denied');}}]) {
+    const denied=harness(async()=>response({...pending,status:'failed'}),{clipboard});await denied.flush();denied.node('payment-copy-code').events.click();await denied.flush();
+    assert.match(denied.node('payment-copy-feedback').textContent,/직접 복사/);assert.match(denied.node('payment-help-code').textContent,/BTEST/);
+  }
+  const missing=harness(async()=>{throw Error('no request expected');},{search:'?code=%3Cscript%3E&t=private-token'});await missing.flush();
+  assert.equal(missing.node('payment-copy-code').hidden,true);assert.equal(missing.node('payment-help-code').textContent,'');
+});
+
+test('pending verification and a long status delay keep help available while settled successes stay compact',async()=>{
+  let posts=0;const h=harness(async(_url,options)=>{if(options.method==='POST')posts++;return response({...pending,status:'paid_verifying',can_pay:false,can_start_payment:false,booking:{...pending.booking,payment_status:'paid_verifying'}});});
+  await h.flush();assert.equal(h.node('payment-help').hidden,false);assert.match(h.node('payment-help-message').textContent,/추가 결제 없이/);
+  for(let i=0;i<60;i++)await h.poll();assert.equal(posts,0);assert.equal(h.node('payment-help').hidden,false);assert.match(h.node('payment-message').textContent,/지연/);
+  for(const data of [
+    {...pending,status:'paid',booking:{...pending.booking,status:'confirmed'},can_pay:false,can_start_payment:false},
+    {...pending,kind:'office',status:'paid',booking:null,sync:null,can_pay:false,can_start_payment:false},
+    {...pending,kind:'room_bundle',status:'paid',booking:null,sync:null,bundle:{room:'r3',people:4,options:[],sessions:[]},confirmation_state:'confirmed',can_pay:false,can_start_payment:false}
+  ]) {
+    const done=harness(async()=>response(data));await done.flush();assert.equal(done.node('payment-help').hidden,true);assert.equal(done.node('payment-consent').hidden,true);
+  }
+});
+
+test('back-forward restoration discards a verified fallback, refreshes by GET and never repeats checkout automatically',async()=>{
+  const calls=[],h=harness(async(_url,options)=>{calls.push(options.method||'GET');return response(options.method==='POST'?{ok:true,url:'https://payapp.kr/old-approved-link'}:{...pending,can_pay:true});},{blockedNavigation:true});
+  await h.flush();h.node('payment-agree').checked=true;h.node('payment-consent').events.submit({preventDefault(){}});await h.flush();
+  assert.equal(h.node('payment-fallback').hidden,false);assert.equal(h.node('payment-help').hidden,false);
+  h.windowEvents.pagehide();assert.equal(h.node('payment-fallback').hidden,true);assert.equal(h.node('payment-fallback').href,undefined);
+  h.windowEvents.pageshow({persisted:true});await h.flush();assert.equal(calls.filter(method=>method==='POST').length,1);assert.equal(calls.at(-1),'GET');
+  assert.equal(h.node('payment-fallback').hidden,true);assert.deepEqual(h.navigations,[]);assert.equal(h.node('payment-open').disabled,false);
+});
+
+test('an old checkout response arriving after return cannot resurrect its PayApp link or override current state',async()=>{
+  let settle,posts=0,paid=false;const h=harness(async(_url,options)=>{
+    if(options.method==='POST'){posts++;return new Promise(resolve=>{settle=resolve;});}
+    return response(paid?{...pending,status:'paid',can_pay:false,can_start_payment:false,booking:{...pending.booking,status:'confirmed'}}:{...pending,can_pay:true});
+  });
+  await h.flush();h.node('payment-agree').checked=true;h.node('payment-consent').events.submit({preventDefault(){}});await h.flush();
+  h.windowEvents.pagehide();paid=true;h.windowEvents.pageshow({persisted:true});await h.flush();
+  settle(response({ok:true,url:'https://payapp.kr/stale-return-link'}));await h.flush();
+  assert.equal(posts,1);assert.deepEqual(h.navigations,[]);assert.equal(h.node('payment-fallback').href,undefined);assert.equal(h.node('payment-help').hidden,true);
+  assert.equal(h.node('payment-title').textContent,'예약이 확정되었습니다');
+});
+
+test('customer support links open only the official chat without embedding payment tokens, phone numbers or automatic messages',()=>{
+  const html=readFileSync(new URL('../booking-status.html',import.meta.url),'utf8');
+  const chatLinks=[...html.matchAll(/<a[^>]*href="([^"]*pf\.kakao\.com[^"]*)"[^>]*>/g)];
+  assert.equal(chatLinks.length,2);assert(chatLinks.every(link=>link[1]==='https://pf.kakao.com/_uTiFX/chat'));
+  assert(html.indexOf('id="payment-help"')>html.indexOf('id="payment-message"'));
+  assert(html.indexOf('id="payment-help"')<html.indexOf('id="payment-detail"'));
+  assert.match(html,/결제창 직접 열기/);assert.match(html,/checkout-kakao-support-20261204/);
+});
+
+test('an owned blocked hold awaiting issuance explains link preparation rather than waiting for a nonexistent payment',async()=>{
+  let posts=0;const h=harness(async(_url,options)=>{if(options.method==='POST')posts++;return response({...pending,status:'payment_preparing',can_pay:false,can_start_payment:false,can_cancel:false,booking:{...pending.booking,payment_status:'creating'}});});
+  await h.flush();assert.equal(h.node('payment-title').textContent,'결제 링크를 준비하고 있습니다');assert.match(h.node('payment-message').textContent,/예약 시간을 확보했습니다/);
+  assert.equal(h.node('payment-help').hidden,false);assert.equal(h.node('payment-consent').hidden,true);assert.equal(posts,0);
+  await h.poll();assert.equal(posts,0);
 });

@@ -5,9 +5,19 @@
   var feedback=document.getElementById('payment-feedback'),fallback=document.getElementById('payment-fallback'),paymentLabel=pay.textContent;
   var phone=document.getElementById('payment-phone'),phoneField=document.getElementById('payment-phone-field');
   var booker=document.getElementById('payment-booker'),bookerField=document.getElementById('payment-booker-field');
+  var help=document.getElementById('payment-help'),helpMessage=document.getElementById('payment-help-message'),helpCode=document.getElementById('payment-help-code');
+  var copyCode=document.getElementById('payment-copy-code'),copyFeedback=document.getElementById('payment-copy-feedback'),contact=document.getElementById('payment-contact');
   var params=new URLSearchParams(location.search),code=params.get('code') || '',token=params.get('t') || '';
-  var timer,handoffTimer,polls=0,checking=false,posting=false,cancelling=false,checkoutRequested=false,latest=null;
+  var timer,handoffTimer,polls=0,checking=false,posting=false,cancelling=false,checkoutRequested=false,latest=null,pageGeneration=0;
+  var receipt=/^[A-Za-z0-9_-]{4,64}$/.test(code)?code:'';
   var reissueMessage='새로 신청하지 마시고, 위 접수·청구번호로 담당자에게 기존 예약의 결제 링크 재발급 가능 여부를 문의해 주세요.';
+  function support(visible,text){
+    if(help)help.hidden=!visible;
+    if(contact)contact.hidden=!!visible;
+    if(helpMessage)helpMessage.textContent=text || '새로 신청하거나 추가 결제하지 마시고, 접수번호로 기존 예약을 확인해 주세요.';
+    if(helpCode){helpCode.hidden=!receipt;helpCode.textContent=receipt?'접수·청구번호: '+receipt:'';}
+    if(copyCode)copyCode.hidden=!receipt;
+  }
   function item(label,value){var dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;detail.append(dt,dd);}
   function deadlineText(value){
     return typeof value==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?\+09:00$/.test(value) && Number.isFinite(Date.parse(value))
@@ -31,6 +41,7 @@
     fallback.removeAttribute('href');
     pay.textContent=paymentLabel;
     feedback.textContent=text || '';
+    if(help && !help.hidden)support(true);
     controls();
   }
   function poll(){
@@ -39,6 +50,7 @@
     else {
       if(checkoutRequested)stopCheckout('예약 시간 확인이 지연되고 있습니다. 잠시 후 결제 버튼을 다시 눌러 주세요.');
       message.textContent=latest && (latest.status==='paid_verifying' || (latest.booking && latest.booking.payment_status==='paid_verifying'))?'결제는 확인되었지만 최종 일정 확인이 지연되고 있습니다. 추가 결제 없이 다시 확인을 누르거나 접수번호로 담당자에게 문의해 주세요.':'일정 또는 결제 확인이 지연되고 있습니다. 다시 확인을 눌러 주세요. 이미 결제했다면 추가 결제하지 않고 담당자에게 문의해 주세요.';
+      support(true,'진행이 지연되고 있습니다. 새로 신청하거나 추가 결제하지 마시고, 접수번호로 카카오톡 문의해 주세요.');
     }
   }
   function contactField(input,label,required) {
@@ -59,7 +71,7 @@
     var deadline=deadlineText(j.payment_deadline);
     if(deadline && !hasPayment)item('결제 기한 (한국시간)',deadline);
     var deadlineElapsed=j.payment_deadline_elapsed===true && j.kind==='room' && !hasPayment;
-    var terminal=deadlineElapsed || paid || paidVerifying || ['cancelled','replaced','refunded','expired','failed','review','partial_refund','sync_review','sync_conflict'].indexOf(j.status)!==-1 || ['review','conflict','released'].indexOf(sync.state)!==-1 || (j.booking && j.booking.status==='payment_review');
+    var terminal=deadlineElapsed || paid || paidVerifying || ['cancelled','replaced','refunded','expired','failed','review','partial_refund','sync_review','sync_conflict','payment_unavailable'].indexOf(j.status)!==-1 || ['review','conflict','released'].indexOf(sync.state)!==-1 || (j.booking && j.booking.status==='payment_review');
     var interrupted=terminal && checkoutRequested;
     if(interrupted)stopCheckout();
     form.hidden=terminal || !(j.can_pay || j.can_start_payment || checkoutRequested);
@@ -120,8 +132,12 @@
       title.textContent='담당자가 결제 상태를 확인하고 있습니다';message.textContent='추가 결제 없이 담당자에게 접수번호를 알려 주세요.';
     }else if(j.status==='failed'){
       title.textContent='결제요청을 만들지 못했습니다';message.textContent='결제요청 처리와 일정 해제 상태를 확인해야 합니다. '+reissueMessage;
+    }else if(j.status==='payment_unavailable'){
+      title.textContent='현재 결제 링크를 열 수 없습니다';message.textContent='담당자가 기존 청구 상태를 확인해야 합니다. 새로 신청하거나 추가 결제하지 마시고, 접수번호로 카카오톡 문의해 주세요.';
     }else if(deadlineElapsed){
       title.textContent='결제 기한이 지났습니다';message.textContent='기존 결제 링크로는 현재 결제를 진행할 수 없습니다. '+reissueMessage;
+    }else if(j.status==='payment_preparing'){
+      title.textContent='결제 링크를 준비하고 있습니다';message.textContent='예약 시간을 확보했습니다. 페이앱 결제 링크를 준비하고 있으니 잠시 기다려 주세요. 진행이 멈추면 새로 신청하지 마시고 카카오톡으로 문의해 주세요.';poll();
     }else if(j.status==='sync_pending' || ['pending','blocking','verifying'].indexOf(sync.state)!==-1){
       title.textContent='스페이스클라우드 일정을 확인하고 있습니다';message.textContent=sync.message || '신청한 시간을 다른 예약 채널에서도 확보한 뒤 결제할 수 있습니다. 잠시 기다려 주세요.';poll();
     }else{
@@ -130,6 +146,10 @@
       if(j.bundle && !checkoutRequested && (j.can_pay || j.can_start_payment))message.textContent='아래 일정과 요금을 확인해 주세요. 페이앱으로 이동하기 직전에 예약 가능 여부를 다시 확인합니다. 결제 후 예약 확정은 담당자가 안내합니다.';
       if(!j.can_pay && (checkoutRequested || !j.can_start_payment))poll();
     }
+    var complete=(paid && (j.kind==='office' || confirmed || (j.bundle && j.confirmation_state==='confirmed')))
+      || j.status==='refunded' || (j.status==='partial_refund' && confirmed);
+    var needsHelp=!complete && (terminal || !(j.can_pay || j.can_start_payment) || checkoutRequested || j.status==='releasing' || sync.state==='releasing');
+    support(needsHelp,hasPayment?'결제는 확인되었습니다. 추가 결제 없이 상태를 다시 확인하거나, 접수번호로 카카오톡 문의해 주세요.':undefined);
     if(interrupted)feedback.textContent=message.textContent;
     controls();
   }
@@ -142,16 +162,18 @@
     if(phone && !phone.disabled && !/^01[016789]\d{7,8}$/.test(phone.value.replace(/\D/g,''))){
       stopCheckout('결제자 휴대폰 번호를 확인해 주세요.');phone.focus();return Promise.resolve();
     }
+    var generation=pageGeneration;
     clearTimeout(timer);posting=true;checkoutRequested=true;controls();
     pay.textContent='페이앱 연결 확인 중…';
     feedback.textContent='결제 가능 상태를 확인하고 있습니다.';
     return request('/api/booking/payment-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,t:token,consent:agree.checked,...(booker && !booker.disabled ? {name:booker.value.trim()} : {}),...(phone && !phone.disabled ? {phone:phone.value} : {})})}).then(function(j){
-      if(!checkoutRequested || !agree.checked)return;
+      if(generation!==pageGeneration || !checkoutRequested || !agree.checked)return;
       if(j.pending){
         title.textContent='결제 직전 일정을 다시 확인하고 있습니다';
         message.textContent=j.message || '스페이스클라우드 최신 일정을 확인하고 있습니다.';
         pay.textContent='예약 시간 확인 중…';
         feedback.textContent='이 화면을 열어 두세요. 시간 확인이 끝나면 페이앱으로 이동합니다.';
+        support(true,'최신 예약 시간을 확인하고 있습니다. 진행이 멈추면 새로 신청하지 마시고 접수번호로 카카오톡 문의해 주세요.');
         poll();return;
       }
       var u=new URL(j.url);
@@ -160,37 +182,57 @@
       contactField(phone,phoneField,false);
       pay.textContent='페이앱으로 이동 중…';
       feedback.textContent='화면이 이동하지 않으면 아래 링크를 눌러 주세요.';
+      support(true,'결제창이 열리지 않으면 아래의 결제창 직접 열기를 이용해 주세요. 계속 열리지 않거나 이미 결제했다면 추가 결제 없이 카카오톡 문의해 주세요.');
       fallback.href=u.href;
       fallback.hidden=false;
       handoffTimer=setTimeout(function(){stopCheckout('결제 버튼을 누르면 최신 일정을 확인하고 다시 연결합니다.');},15000);
       try{location.assign(u.href);}catch(e){/* Keep the verified link available for a direct tap. */}
     }).catch(function(e){
-      if(!checkoutRequested)return;
+      if(generation!==pageGeneration || !checkoutRequested)return;
       message.textContent=(e.paymentMessage || '결제 연결을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.')+' 문제가 계속되면 '+reissueMessage;
       stopCheckout(message.textContent);
-    }).finally(function(){posting=false;controls();});
+      support(true);
+    }).finally(function(){if(generation===pageGeneration){posting=false;controls();}});
   }
   function check(){
     clearTimeout(timer);if(checking || posting || cancelling)return Promise.resolve();
-    if(!code || !token){form.hidden=true;cancel.hidden=true;title.textContent='확인 링크가 필요합니다';message.textContent='예약 신청 후 받은 진행 상태 링크로 다시 접속해 주세요.';controls();return Promise.resolve();}
+    if(!code || !token){form.hidden=true;cancel.hidden=true;title.textContent='확인 링크가 필요합니다';message.textContent='예약 신청 후 받은 진행 상태 링크로 다시 접속하거나 카카오톡으로 기존 예약을 문의해 주세요.';support(true);controls();return Promise.resolve();}
+    var generation=pageGeneration;
     checking=true;controls();
     return request('/api/booking/payment-status?code='+encodeURIComponent(code)+'&t='+encodeURIComponent(token)).then(function(j){
+      if(generation!==pageGeneration)return;
       show(j);
       // Continue only the checkout explicitly requested on this page, after a fresh receipt.
       if(checkoutRequested && j.can_pay && !j.needs_phone && !j.needs_booker_name && agree.checked)return openPayment();
     }).catch(function(e){
+      if(generation!==pageGeneration)return;
       form.hidden=true;cancel.hidden=true;title.textContent='예약·결제 상태를 확인하지 못했습니다';
       message.textContent=(e.paymentMessage || '서버 연결을 확인하고 잠시 후 다시 시도해 주세요.')+' 이미 결제했다면 추가 결제 없이 다시 확인해 주세요.';
       if(checkoutRequested)stopCheckout(message.textContent);
-    }).finally(function(){checking=false;controls();});
+      support(true);
+    }).finally(function(){if(generation===pageGeneration){checking=false;controls();}});
   }
   form.addEventListener('submit',function(e){e.preventDefault();if(posting || cancelling || !form.reportValidity())return;polls=0;openPayment();});
   agree.addEventListener('change',function(){if(!agree.checked)stopCheckout();});
   cancel.addEventListener('click',function(){
     if(cancelling || posting || !latest || !latest.can_cancel)return;
     if(!window.confirm('예약 신청을 취소할까요? 결제 내역과 확보한 시간의 해제를 확인한 뒤 처리됩니다.'))return;
-    clearTimeout(timer);cancelling=true;stopCheckout();var queued=false;
-    request('/api/booking/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,t:token})}).then(function(j){queued=true;polls=0;message.textContent=j.message || '예약 신청 취소를 처리하고 있습니다.';}).catch(function(e){message.textContent=e.paymentMessage || '취소 결과를 확인하지 못했습니다. 다시 확인하거나 담당자에게 문의해 주세요.';}).finally(function(){cancelling=false;controls();if(queued)check();});
+    clearTimeout(timer);cancelling=true;stopCheckout();var queued=false,generation=pageGeneration;
+    request('/api/booking/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,t:token})}).then(function(j){if(generation!==pageGeneration)return;queued=true;polls=0;message.textContent=j.message || '예약 신청 취소를 처리하고 있습니다.';}).catch(function(e){if(generation!==pageGeneration)return;message.textContent=e.paymentMessage || '취소 결과를 확인하지 못했습니다. 다시 확인하거나 담당자에게 문의해 주세요.';support(true);}).finally(function(){if(generation!==pageGeneration)return;cancelling=false;controls();if(queued)check();});
   });
   button.addEventListener('click',function(){if(!fallback.hidden)stopCheckout();polls=0;check();});check();
+  if(copyCode)copyCode.addEventListener('click',function(){
+    if(!receipt)return;
+    function failed(){if(copyFeedback)copyFeedback.textContent='복사하지 못했습니다. 위 접수·청구번호를 직접 복사해 주세요: '+receipt;}
+    if(typeof navigator==='undefined' || !navigator.clipboard || typeof navigator.clipboard.writeText!=='function'){failed();return;}
+    Promise.resolve().then(function(){return navigator.clipboard.writeText(receipt);}).then(function(){if(copyFeedback)copyFeedback.textContent='접수번호만 복사했습니다. 카카오톡 채팅창에 직접 붙여 넣어 주세요.';},failed);
+  });
+  if(typeof window.addEventListener==='function') {
+    window.addEventListener('pagehide',function(){pageGeneration++;clearTimeout(timer);stopCheckout();});
+    window.addEventListener('pageshow',function(event){
+      if(!event.persisted)return;
+      pageGeneration++;checking=false;posting=false;cancelling=false;clearTimeout(timer);stopCheckout();
+      form.hidden=true;cancel.hidden=true;polls=0;check();
+    });
+  }
 })();
