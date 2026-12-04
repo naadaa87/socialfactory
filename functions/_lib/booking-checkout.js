@@ -1,7 +1,7 @@
 import { randomToken } from './auth.js';
 import { getBooking, kstTimestamp,applyBookingPayment } from './booking.js';
 import { createBookingPayment, cancelBookingPayment, payappConfig, ensurePayappSchema } from './booking-payapp.js';
-import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock, syncError, bookingSegments } from './booking-spacecloud-sync.js';
+import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock, syncError, bookingSegments,ensureUnpaidBookingSync } from './booking-spacecloud-sync.js';
 import { assertCloudAdmission } from './booking-cloud-admission.js';
 
 export const bookingPaymentHoldMinutes = env => Math.max(5,Math.min(60,Number(env.BOOKING_PAYMENT_HOLD_MINUTES) || 60));
@@ -128,13 +128,10 @@ export async function reissueExpiredBooking(env, original) {
   throw syncError('reissue-state','이용 시작 시각이나 기존 결제·시간 해제 상태를 다시 확인해 주세요.');
 }
 
-export async function startSynchronizedBooking(env, booking) {
+export async function startSynchronizedBooking(env, booking,options={}) {
   if (!syncEnabled(env)) return null;
   if (!payappConfig(env).ready) throw syncError('payapp-not-ready','온라인 예약 결제를 준비 중입니다. 담당자에게 문의해 주세요.',503);
-  const result=await env.DB.prepare(`UPDATE booking_requests SET status='awaiting_payment',payment_status='sync_pending',
-    expires_at=NULL,updated_at=?2 WHERE code=?1 AND status='requested'`).bind(booking.code,kstTimestamp()).run();
-  if (!Number(result.meta?.changes) && booking.status!=='awaiting_payment') return null;
-  return enqueueSync(env,booking,'block');
+  return ensureUnpaidBookingSync(env,booking,options);
 }
 
 /** Only a proved external block may reach the provider. Replayed worker acks are safe. */

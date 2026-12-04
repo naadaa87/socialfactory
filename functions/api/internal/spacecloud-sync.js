@@ -3,6 +3,7 @@ import { json } from '../../_lib/auth.js';
 import { prepareBookings } from '../../_lib/booking.js';
 import { workerAuthorized,syncEnabled,claimSyncJob,finishSyncJob,heartbeatSyncJob,saveWorkerCalendar } from '../../_lib/booking-spacecloud-sync.js';
 import { sweepUnpaidBookings } from '../../_lib/booking-checkout.js';
+import { recoverBookingSyncOrphans } from '../../_lib/booking-sync-recovery.js';
 import { loadSpacecloud } from '../../_lib/spacecloud.js';
 import { refreshCalendarDisplay } from '../../_lib/spacecloud-display.js';
 
@@ -14,7 +15,7 @@ const gate = (request,env) => !workerAuthorized(request,env) ? json({ok:false,er
 const failure = error => json({ok:false,error:error?.code || 'sync-error',message:error?.code ? error.message : '예약 연동 작업을 처리하지 못했습니다.'},Number(error?.status) || 503);
 export async function onRequestGet({request,env}) {
   const denied=gate(request,env);if(denied)return denied;
-  try {await prepareBookings(env);await sweepUnpaidBookings(env);await loadSpacecloud(env);await reconcileAdminReservations(env);return json({ok:true,job:await claimSyncJob(env)});}catch(error){return failure(error);}
+  try {await prepareBookings(env);const orphanSync=await recoverBookingSyncOrphans(env);await sweepUnpaidBookings(env);await loadSpacecloud(env);await reconcileAdminReservations(env);return json({ok:true,orphan_sync:orphanSync,job:await claimSyncJob(env)});}catch(error){return failure(error);}
 }
 export async function onRequestPost({request,env,waitUntil}) {
   const denied=gate(request,env);if(denied)return denied;
@@ -26,9 +27,10 @@ export async function onRequestPost({request,env,waitUntil}) {
     // even when the browser is logged out, quarantined or out of usage allowance.
     if(body?.action==='maintenance') {
       noticeOptions={};
+      const orphanSync=await recoverBookingSyncOrphans(env);
       await sweepUnpaidBookings(env);await refreshCalendarDisplay(env);
       const adminSync=await reconcileAdminReservations(env);
-      return json({ok:true,maintenance:true,admin_sync:adminSync});
+      return json({ok:true,maintenance:true,orphan_sync:orphanSync,admin_sync:adminSync});
     }
     if(body?.action==='heartbeat')return json(await heartbeatSyncJob(env,body));
     if(body?.action==='snapshot')return json(await saveWorkerCalendar(env,body));

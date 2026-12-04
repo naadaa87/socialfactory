@@ -92,6 +92,80 @@ export async function getSync(env,code) {
   return unpack(await env.DB.prepare('SELECT * FROM spacecloud_blocks WHERE code=?1').bind(code).first());
 }
 const sameScope = (a,b) => a.room===b.room && a.date===b.date && a.start_min===b.start_min && a.end_min===b.end_min;
+
+/** Bootstrap a never-issued website booking and its first hold/job atomically. */
+export async function ensureUnpaidBookingSync(env,booking,{initialInsert=null,repairOrphan=false,direct=true}={}) {
+  if(!syncEnabled(env))throw syncError('sync-disabled','예약 자동 연동이 준비되지 않았습니다.',503);
+  if(String(env.SPACECLOUD_WORKER_TOKEN || '').length<32)throw syncError('sync-not-configured','예약 연동 작업자 연결을 먼저 설정해 주세요.',503);
+  if(!/^[A-Za-z0-9_-]{8,64}$/.test(booking?.code || '') || (initialInsert && repairOrphan))throw syncError('sync-invalid','예약 연동 정보를 확인해 주세요.',400);
+  bookingSegments(booking);await ensureSyncSchema(env);
+  const {bookingSyncOrphanPredicate}=await import('./booking-sync-recovery.js');
+  const quiet=repairOrphan&&direct!==false;
+  if(quiet) {
+    const {ensureBookingNotifications}=await import('./booking-notify.js');
+    await ensureBookingNotifications(env);
+  }
+  const now=Date.now(),id=randomToken(18),token=randomToken();
+  const clock="datetime(?6/1000,'unixepoch','+9 hours')";
+  const scope='b.code=?1 AND b.room=?2 AND b.date=?3 AND b.start_min=?4 AND b.end_min=?5';
+  const eligible=bookingSyncOrphanPredicate('b','s',{now:clock,initial:!repairOrphan})+(quiet?`
+    AND NOT EXISTS(SELECT 1 FROM booking_notifications n WHERE n.code=b.code AND n.recipient='customer'
+      AND n.kind IN ('received','payment_ready','unpaid_expired') AND n.state='sending')`:'');
+  const args=[booking.code,booking.room,booking.date,booking.start_min,booking.end_min,now,id,token];
+  const created="EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.id=?7 AND j.booking_code=?1 AND j.action='block' AND j.state='queued')";
+  const statements=initialInsert?[initialInsert]:[];
+  const jobIndex=statements.length;
+  statements.push(
+    env.DB.prepare(`INSERT INTO spacecloud_sync_jobs(id,booking_code,room,action,created_at,updated_at)
+      SELECT ?7,b.code,b.room,'block',?6,?6 FROM booking_requests b LEFT JOIN spacecloud_blocks s ON s.code=b.code
+      WHERE ${scope} AND ${eligible}`).bind(...args.slice(0,7)),
+    env.DB.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,created_at,updated_at)
+      SELECT ?1,?2,?3,?4,?5,'SFWEB:'||?1,?8,?6,?6 WHERE ${created} ON CONFLICT(code) DO NOTHING`).bind(...args),
+    env.DB.prepare(`UPDATE spacecloud_blocks SET updated_at=?6 WHERE code=?1 AND ${created}`).bind(...args.slice(0,7)),
+    env.DB.prepare(`UPDATE booking_requests SET status='awaiting_payment',payment_status='sync_pending',expires_at=NULL,
+      updated_at=${clock}${quiet?",payment_link_mode='direct',payment_expires_at=datetime(date,'+'||start_min||' minutes')":''}
+      WHERE code=?1 AND ${created}`).bind(...args.slice(0,7))
+  );
+  if(quiet)statements.push(env.DB.prepare(`UPDATE booking_notifications SET state='skipped',updated_at=${clock}
+    WHERE code=?1 AND recipient='customer' AND kind IN ('received','payment_ready','unpaid_expired')
+      AND state='queued' AND message_id IS NULL AND ${created}`).bind(...args.slice(0,7)));
+  // D1 rolls back the entire batch on any statement error. Make a failed
+  // conditional bootstrap fail inside that batch, including an initial insert.
+  // json('true') succeeds; the fixed non-JSON marker deliberately aborts a
+  // partial bootstrap, rather than leaving a booking or job without its peers.
+  statements.push(env.DB.prepare(`SELECT json(CASE WHEN ${initialInsert?'':'NOT '+created+' OR '}
+    EXISTS(SELECT 1 FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code JOIN spacecloud_sync_jobs j ON j.booking_code=b.code
+      WHERE ${scope} AND j.id=?7 AND j.state='queued' AND j.action='block'
+        AND b.status='awaiting_payment' AND b.payment_status='sync_pending'
+        AND s.state='pending' AND s.cancel_requested=0 AND s.marker='SFWEB:'||b.code
+        AND s.room=b.room AND s.date=b.date AND s.start_min=b.start_min AND s.end_min=b.end_min)
+    THEN 'true' ELSE 'sync-bootstrap-incomplete' END)`).bind(...args.slice(0,7)));
+  let results;
+  try{results=await env.DB.batch(statements);}
+  catch(error){
+    if(/malformed JSON/i.test(String(error?.message)))throw syncError('sync-start-state','예약 상태가 변경되어 연동 작업을 만들지 않았습니다. 최신 상태를 확인해 주세요.');
+    throw error;
+  }
+  const current=await getSync(env,booking.code);
+  if(!current)throw syncError('sync-start-state','현재 예약은 외부 시간 확보를 재개할 수 없습니다. 결제·취소 상태를 확인해 주세요.');
+  if(!sameScope(current,booking))throw syncError('sync-scope','연동된 예약의 시간은 변경할 수 없습니다. 취소 후 다시 신청해 주세요.');
+  if(current.state==='review')throw syncError('sync-review','외부 예약 처리 결과를 담당자가 확인하고 있습니다.');
+  const repaired=Number(results[jobIndex]?.meta?.changes)>0;
+  if(repairOrphan&&!repaired) {
+    const resumed=await env.DB.prepare(`SELECT b.code FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
+      WHERE ${scope} AND b.status='awaiting_payment' AND b.payment_status='sync_pending'
+        AND b.payment_id IS NULL AND b.payment_url IS NULL AND b.paid_at IS NULL AND b.refund_amount=0 AND b.expiry_requested_at IS NULL
+        AND datetime(b.date,'+'||b.start_min||' minutes')>${clock}
+        AND (b.payment_expires_at IS NULL OR b.payment_expires_at>${clock})
+        AND s.state IN ('pending','blocking') AND s.cancel_requested=0
+        AND EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code AND j.action='block' AND j.state IN ('queued','leased'))
+        AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code OR p.replaced_for=b.code)
+        ${quiet?"AND b.payment_link_mode='direct'":''}`).bind(...args.slice(0,6)).first();
+    if(!resumed)throw syncError('sync-start-state','예약·결제 또는 알림 상태가 변경되어 복구하지 않았습니다. 최신 상태를 확인해 주세요.');
+  }
+  return {...current,repaired};
+}
+
 export async function enqueueSync(env,booking,action='block') {
   if (!syncEnabled(env)) throw syncError('sync-disabled','예약 자동 연동이 준비되지 않았습니다.',503);
   if (String(env.SPACECLOUD_WORKER_TOKEN || '').length<32) throw syncError('sync-not-configured','예약 연동 작업자 연결을 먼저 설정해 주세요.',503);
