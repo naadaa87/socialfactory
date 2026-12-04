@@ -79,6 +79,18 @@ test('any provider claim, even an uncertain creating row, excludes automatic iss
   });
 });
 
+test('a successful recheck that finishes after the original preparation window cannot issue a first invoice',async t=>{
+  const f=await fixture(t);f.seed({proofAge:61000});
+  f.sqlite.exec("UPDATE booking_requests SET updated_at='2026-12-04 17:45:01'");
+  assert.equal((await recoverCompletedBookingSync(f.env)).verifying,1);
+  const job=await claimSyncJob(f.env);assert.equal(job.action,'verify');
+  Date.now.mock.mockImplementation(()=>now+2000);
+  await finishSyncJob(f.env,{job_id:job.id,lease_token:job.lease_token,status:'succeeded',receipt:{...job,segments:job.segments,
+    no_conflicts:true,verified_blocked:true,observed_at:Date.now()}});
+  await onSyncCompleted(f.env,code);
+  assert.equal(f.calls.length,0);assert.equal((await getBooking(f.env,code)).payment_status,'sync_pending');
+});
+
 test('expired windows, money, cancellation, uncertain history and missing or malformed completion evidence remain unchanged',async t=>{
   for(const sql of [
     "UPDATE booking_requests SET updated_at='2026-12-04 17:45:00'","UPDATE booking_requests SET payment_expires_at='2026-12-04 17:59:59'",
@@ -150,4 +162,17 @@ test('maintenance invokes completed recovery while accepted customer receipts re
     headers:{authorization:'Bearer '+f.env.SPACECLOUD_WORKER_TOKEN,'content-type':'application/json'},body:JSON.stringify({action:'maintenance'})})});
   const response=await run();assert.equal(response.status,200);assert.equal((await response.json()).completed_sync.resumed,1);
   await run();assert.equal(f.calls.length,1);assert.deepEqual(f.sqlite.prepare('SELECT * FROM booking_notifications').all(),notice);
+});
+
+test('Pages maintenance returns while the provider follow-up is still in progress',async t=>{
+  const f=await fixture(t);f.seed();const pending=[];
+  let reachAdmission,releaseAdmission;
+  const entered=new Promise(resolve=>reachAdmission=resolve),resume=new Promise(resolve=>releaseAdmission=resolve);
+  f.hooks.onAdmission=async()=>{reachAdmission();await resume;};
+  const response=await maintenance({env:f.env,request:new Request('https://example.test/api/internal/spacecloud-sync',{method:'POST',
+    headers:{authorization:'Bearer '+f.env.SPACECLOUD_WORKER_TOKEN,'content-type':'application/json'},body:JSON.stringify({action:'maintenance'})}),
+    waitUntil:work=>pending.push(work)});
+  assert.equal(response.status,200);assert.deepEqual((await response.json()).completed_sync,{scheduled:true});
+  await entered;assert.equal(f.calls.length,0);releaseAdmission();await Promise.all(pending);
+  assert.equal(f.calls.length,1);
 });

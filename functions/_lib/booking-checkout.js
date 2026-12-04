@@ -171,6 +171,8 @@ export async function onSyncCompleted(env, code,{recoverCompleted=false}={}) {
       THEN datetime(date,'+'||start_min||' minutes')
       ELSE MIN(datetime(date,'+'||start_min||' minutes'),datetime(?2,'+'||?3||' minutes')) END),
     updated_at=?2 WHERE code=?1 AND status='awaiting_payment' AND payment_status='sync_pending'
+      AND COALESCE(updated_at,created_at)>?6 AND datetime(date,'+'||start_min||' minutes')>?2
+      AND (payment_expires_at IS NULL OR payment_expires_at>?2)
       AND (?4=0 OR EXISTS(SELECT 1 FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
         WHERE b.code=booking_requests.code AND ${completedUnpaidSyncSql({now:'?5',cutoff:'?6',fresh:true})}
           AND s.receipt_json=?7 AND b.amount=?8))`).bind(code,kstTimestamp(),bookingPaymentHoldMinutes(env),recoverCompleted?1:0,Date.now(),
@@ -244,6 +246,7 @@ async function completedUnpaidSyncCandidate(env,code,{fresh=false}={}) {
 export async function recoverCompletedBookingSync(env) {
   const outcome={checked:0,resumed:0,verifying:0,skipped:0,failed:0};
   let issuanceAttempted=false;
+  let admission;
   if(!syncEnabled(env) || !payappConfig(env).ready)return outcome;
   await prepareBookings(env);
   const {results}=await env.DB.prepare(`SELECT b.code FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
@@ -261,7 +264,8 @@ export async function recoverCompletedBookingSync(env) {
         const result=await onSyncCompleted(env,code,{recoverCompleted:true});
         if(result?.issued)outcome.resumed++;else outcome.skipped++;
       }else {
-        await assertCloudAdmission(env);
+        admission ??= assertCloudAdmission(env);
+        await admission;
         const now=Date.now(),id=randomToken(18),created="EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.id=?4 AND j.booking_code=?3 AND j.state='queued')";
         const args=[now,kstTimestamp(now-pendingHoldMinutes(env)*60000),code,id,block.receipt_json];
         const queued=await env.DB.batch([

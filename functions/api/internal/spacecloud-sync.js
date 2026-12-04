@@ -30,9 +30,14 @@ export async function onRequestPost({request,env,waitUntil}) {
       const orphanSync=await recoverBookingSyncOrphans(env);
       await sweepUnpaidBookings(env);await refreshCalendarDisplay(env);
       const adminSync=await reconcileAdminReservations(env);
-      let completedSync;
-      try {completedSync=await recoverCompletedBookingSync(env);}
-      catch {completedSync={failed:1};console.error('booking-completed-sync-recovery','recovery-unavailable');}
+      const recovery=recoverCompletedBookingSync(env).catch(()=>{
+        console.error('booking-completed-sync-recovery','recovery-unavailable');
+        return {failed:1};
+      });
+      // Recovery can wait on a provider, but the worker maintenance response
+      // must stay available for its next calendar and queue checks.
+      if(waitUntil)waitUntil(recovery);
+      const completedSync=waitUntil ? {scheduled:true} : await recovery;
       return json({ok:true,maintenance:true,orphan_sync:orphanSync,completed_sync:completedSync,admin_sync:adminSync});
     }
     if(body?.action==='heartbeat')return json(await heartbeatSyncJob(env,body));
