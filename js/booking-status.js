@@ -7,7 +7,12 @@
   var booker=document.getElementById('payment-booker'),bookerField=document.getElementById('payment-booker-field');
   var params=new URLSearchParams(location.search),code=params.get('code') || '',token=params.get('t') || '';
   var timer,handoffTimer,polls=0,checking=false,posting=false,cancelling=false,checkoutRequested=false,latest=null;
+  var reissueMessage='새로 신청하지 마시고, 위 접수·청구번호로 담당자에게 기존 예약의 결제 링크 재발급 가능 여부를 문의해 주세요.';
   function item(label,value){var dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=value;detail.append(dt,dd);}
+  function deadlineText(value){
+    return typeof value==='string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?\+09:00$/.test(value) && Number.isFinite(Date.parse(value))
+      ?value.slice(0,19).replace('T',' '):'';
+  }
   function showTime(n){return(n===1440?'24:00':(n>1440?'익일 ':'')+String(Math.floor(n%1440/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0'));}
   function readResponse(r){return r.json().then(function(j){if(!r.ok || !j.ok){var e=new Error();e.paymentMessage=j.message || '예약·결제 상태를 확인하지 못했습니다.';throw e;}return j;});}
   function request(url,options){
@@ -49,11 +54,16 @@
     if(j.refund_amount>0)item('환불금액',Number(j.refund_amount).toLocaleString('ko-KR')+'원');
     var paid=j.status==='paid',confirmed=j.booking && j.booking.status==='confirmed',sync=j.sync || {};
     var paidVerifying=j.status==='paid_verifying' || (j.booking && j.booking.payment_status==='paid_verifying');
-    var terminal=paid || paidVerifying || ['cancelled','replaced','refunded','expired','failed','review','partial_refund','sync_review','sync_conflict'].indexOf(j.status)!==-1 || ['review','conflict','released'].indexOf(sync.state)!==-1 || (j.booking && j.booking.status==='payment_review');
+    var hasPayment=paid || paidVerifying || confirmed || ['refunded','partial_refund'].indexOf(j.status)!==-1
+      || (j.booking && ['paid','refund_pending','refunded'].indexOf(j.booking.payment_status)!==-1);
+    var deadline=deadlineText(j.payment_deadline);
+    if(deadline && !hasPayment)item('결제 기한 (한국시간)',deadline);
+    var deadlineElapsed=j.payment_deadline_elapsed===true && j.kind==='room' && !hasPayment;
+    var terminal=deadlineElapsed || paid || paidVerifying || ['cancelled','replaced','refunded','expired','failed','review','partial_refund','sync_review','sync_conflict'].indexOf(j.status)!==-1 || ['review','conflict','released'].indexOf(sync.state)!==-1 || (j.booking && j.booking.status==='payment_review');
     var interrupted=terminal && checkoutRequested;
     if(interrupted)stopCheckout();
     form.hidden=terminal || !(j.can_pay || j.can_start_payment || checkoutRequested);
-    cancel.hidden=paidVerifying || !j.can_cancel;
+    cancel.hidden=deadlineElapsed || paidVerifying || !j.can_cancel;
     contactField(booker,bookerField,j.needs_booker_name);
     contactField(phone,phoneField,j.needs_phone);
     if(j.booking){
@@ -95,9 +105,9 @@
     }else if(j.status==='releasing' || sync.state==='releasing'){
       title.textContent='예약 신청 취소를 처리하고 있습니다';message.textContent=sync.message || '결제 내역을 확인하고 확보했던 시간을 해제하고 있습니다. 완료될 때까지 잠시 기다려 주세요.';poll();
     }else if(j.status==='expired'){
-      title.textContent=j.bundle?'첫 이용시간이 지나 결제 링크가 만료되었습니다':'미결제로 예약 신청이 만료되었습니다';message.textContent='이용을 원하시면 예약 페이지에서 다시 신청해 주세요.';
+      title.textContent=j.bundle?'첫 이용시간이 지나 결제 링크가 만료되었습니다':'예약 신청의 결제 기한이 지났습니다';message.textContent=reissueMessage;
     }else if(j.status==='replaced'){
-      title.textContent='이전 결제 링크가 교체되었습니다';message.textContent='담당자가 안내한 새 결제 링크를 이용해 주세요.';
+      title.textContent='이전 결제 링크가 교체되었습니다';message.textContent='담당자가 안내한 새 결제 링크를 이용해 주세요. 새 링크가 없다면 '+reissueMessage;
     }else if(j.status==='cancelled' || j.status==='refunded'){
       title.textContent=j.status==='refunded'?'결제 취소가 확인되었습니다':'예약·결제요청이 취소되었습니다';message.textContent='변경이나 재예약은 담당자에게 문의해 주세요. 환불 입금 시점은 결제수단에 따라 다를 수 있습니다.';
     }else if(j.status==='sync_conflict' || sync.state==='conflict'){
@@ -109,7 +119,9 @@
     }else if(j.status==='review' || j.status==='partial_refund' || (j.booking && j.booking.status==='payment_review')){
       title.textContent='담당자가 결제 상태를 확인하고 있습니다';message.textContent='추가 결제 없이 담당자에게 접수번호를 알려 주세요.';
     }else if(j.status==='failed'){
-      title.textContent='결제요청을 만들지 못했습니다';message.textContent='결제요청 처리와 일정 해제 상태를 담당자에게 확인해 주세요.';
+      title.textContent='결제요청을 만들지 못했습니다';message.textContent='결제요청 처리와 일정 해제 상태를 확인해야 합니다. '+reissueMessage;
+    }else if(deadlineElapsed){
+      title.textContent='결제 기한이 지났습니다';message.textContent='기존 결제 링크로는 현재 결제를 진행할 수 없습니다. '+reissueMessage;
     }else if(j.status==='sync_pending' || ['pending','blocking','verifying'].indexOf(sync.state)!==-1){
       title.textContent='스페이스클라우드 일정을 확인하고 있습니다';message.textContent=sync.message || '신청한 시간을 다른 예약 채널에서도 확보한 뒤 결제할 수 있습니다. 잠시 기다려 주세요.';poll();
     }else{
@@ -154,7 +166,7 @@
       try{location.assign(u.href);}catch(e){/* Keep the verified link available for a direct tap. */}
     }).catch(function(e){
       if(!checkoutRequested)return;
-      message.textContent=e.paymentMessage || '결제 연결을 확인하지 못했습니다. 잠시 후 다시 시도하거나 담당자에게 문의해 주세요.';
+      message.textContent=(e.paymentMessage || '결제 연결을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.')+' 문제가 계속되면 '+reissueMessage;
       stopCheckout(message.textContent);
     }).finally(function(){posting=false;controls();});
   }

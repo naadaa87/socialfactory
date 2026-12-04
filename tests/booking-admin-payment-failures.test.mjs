@@ -76,7 +76,7 @@ test('successful or active invoices do not display stale failures and retain exi
   }
 });
 
-function uiHarness(rows) {
+function uiHarness(rows,{holdMinutes,onChange,automaticSync=true}={}) {
   const nodes=new Map();let created=0;
   const node=key=>{
     if(nodes.has(key))return nodes.get(key);
@@ -97,7 +97,8 @@ function uiHarness(rows) {
   // Use the actual shared requestNote fallback rather than a rendering stub.
   vm.runInContext(read('js/admin.js').replace(/  api\("\/api\/admin\/session"\)\.then\(showApp\)\.catch\([^\n]+\);/,''),context);
   const A=window.SF_ADMIN;
-  A.api=async path=>path==='/api/admin/booking-requests'?{results:rows,sync:{enabled:true,ready:true}}:{ready:true,results:[],inquiries:[]};
+  A.api=async(path,options)=>options?onChange?.(path,options)||{message:'처리 완료'}
+    :path==='/api/admin/booking-requests'?{results:rows,sync:{enabled:automaticSync,ready:true},paymentPolicy:{holdMinutes}}:{ready:true,results:[],inquiries:[]};
   vm.runInContext(read('js/admin-bookings.js'),context);
   return {A,node};
 }
@@ -127,7 +128,7 @@ test('admin failure markup escapes injected values and ignores unsupported failu
   await h.A.LOAD.booking();const markup=h.node('#booking-request-list').innerHTML;
   assert.match(markup,/&lt;img src=x onerror=alert\(1\)&gt;/);assert(!markup.includes('<img'));assert(!markup.includes('<script>'));assert(!markup.includes('<svg'));
   assert(!markup.includes('DO_NOT_RENDER'));
-  assert.match(read('admin.html'),/admin-bookings\.js\?v=payment-failure-20261204/);
+  assert.match(read('admin.html'),/admin-bookings\.js\?v=20261204-link-continuity/);
 });
 
 test('only the exact released system memo is corrected for display while original rows and customer requests remain unchanged',async()=>{
@@ -144,4 +145,30 @@ test('only the exact released system memo is corrected for display while origina
   assert.match(summaries[2],/요청·메모<\/b> 결제요청 미발행: 외부 시간 해제 중 · 운영자 확인 필요/);
   assert.match(summaries[3],/고객 요청: &lt;마이크 2대&gt; 준비 여부를 알려 주세요/);assert(!summaries[3].includes('결제요청 미발행:'));
   assert.deepEqual(rows,before);
+});
+
+test('admin direct-link controls describe the unchanged charge, quiet delivery and actual deadline, and submit the current invoice identity',async()=>{
+  const active={...uiRow,code:'B-ACTIVE',status:'awaiting_payment',payment_status:'pending',sync_state:'blocked',payment_failure:null,
+    payment_error_message:null,memo:'메모 보존',payment_id:'123456',payment_url:origin+'/booking-status?code=B-ACTIVE&t=private',payment_link_mode:'automatic'};
+  const changes=[],h=uiHarness([active,{...active,code:'B-DIRECT',payment_link_mode:'direct',payment_expires_at:'2099-12-22 10:00:00'},
+    {...active,code:'B-EXPIRED',status:'expired',payment_status:'cancelled',sync_state:'released'},
+    {...active,code:'B-PREPARING',payment_status:'sync_pending',sync_state:'blocking',payment_id:null,payment_url:null},
+    {...active,code:'B-PAID',status:'confirmed',payment_status:'paid',paid_at:'2026-12-04 12:00:00'}],
+    {holdMinutes:60,onChange:(path,options)=>{changes.push({path,options});return {message:'전환 완료'};}});
+  await h.A.LOAD.booking();const cards=h.node('#booking-request-list').innerHTML.split('<details class="card mt">').slice(1);
+  assert.match(cards[0],/결제 링크만 전달 · 이용 시작 전까지/);assert.match(cards[0],/추가 청구 없이 현재 결제 링크/);
+  assert.match(cards[0],/신청 접수·결제 안내·미결제 만료 알림은 추가 발송하지 않습니다/);
+  assert.match(cards[0],/data-expected-payment-id="123456"/);assert.match(cards[0],/data-expected-amount="220000"/);
+  assert.match(cards[1],/직접 전달용 결제 링크/);assert.match(cards[1],/2099-12-22 10:00:00/);
+  for(const card of cards.slice(1))assert(!card.includes('data-booking-action="direct-payment-link"'));
+  assert.match(cards[2],/이용 시작 전까지 결제 링크 재발급/);assert.match(cards[2],/추가 발송하지 않습니다/);
+  assert.match(h.node('#payapp-ready').textContent,/발급 후 60분간 유효/);
+  const button={dataset:{bookingAction:'direct-payment-link',code:'B-ACTIVE',expectedPaymentId:'123456',expectedAmount:'220000'},disabled:false};
+  h.node('#view-booking').listeners.click({target:{closest:selector=>selector==='[data-booking-action]'?button:null}});
+  assert.equal(changes.length,1);assert.equal(changes[0].path,'/api/admin/booking-requests');
+  assert.equal(changes[0].options.method,'PATCH');assert.equal(changes[0].options.body.action,'direct-payment-link');
+  assert.equal(changes[0].options.body.expected_payment_id,'123456');assert.equal(changes[0].options.body.expected_amount,220000);
+  const overridden=uiHarness([],{holdMinutes:15});await overridden.A.LOAD.booking();assert.match(overridden.node('#payapp-ready').textContent,/발급 후 15분간 유효/);
+  const manual=uiHarness([],{holdMinutes:60,automaticSync:false});await manual.A.LOAD.booking();assert(!manual.node('#payapp-ready').textContent.includes('60분'));
+  assert.match(manual.node('#payapp-ready').textContent,/직접 전달용·만료 후 재발급 링크는 이용 시작 전까지/);
 });

@@ -65,8 +65,12 @@
         +'<p class="small muted">스페이스클라우드 시간을 다시 확인합니다. '+(r.reissued_from?'시간이 확보되면 새 결제 링크를 여기서 확인할 수 있습니다.':'시간이 확보되면 고객에게 새 결제 링크를 자동 안내합니다.')+'</p>'
         +'<div class="acts"><button class="btn btn-light btn-sm" type="button" data-booking-action="retry-sync" data-code="'+esc(r.code)+'">결제 안내 재개 요청</button></div></details>':'';
       var canReissue=syncEnabled&&ready&&r.status==='expired'&&r.payment_status==='cancelled'&&syncState==='released'&&r.payment_id&&!r.paid_at&&!Number(r.refund_amount)&&!reissuedCodes.has(r.code)&&Date.parse(r.date+'T00:00:00+09:00')+r.start_min*60000>Date.now();
-      var reissue=canReissue?'<details class="mt"><summary>만료된 결제 링크 재발급</summary><p class="small muted">같은 방과 시간, 금액으로 새 링크를 만듭니다. 결제 가능 시간은 이용 시작 전까지이며 링크는 어드민에서 복사할 수 있습니다.</p><button class="btn btn-light btn-sm" type="button" data-booking-action="reissue-payment" data-code="'+esc(r.code)+'">이용 시작 전까지 결제 링크 재발급</button></details>':'';
-      var reissueInfo=r.reissued_from?'<p class="small muted">재발급 전 신청 번호 '+esc(r.reissued_from)+' · 결제 기한 '+esc(r.payment_expires_at)+' (한국 시간)</p>':'';
+      var reissue=canReissue?'<details class="mt"><summary>만료된 결제 링크 재발급</summary><p class="small muted">같은 방과 시간, 금액으로 새 링크를 만듭니다. 결제 가능 시간은 이용 시작 전까지이며 링크는 어드민에서 복사할 수 있습니다. 신청 접수·결제 안내·미결제 만료 알림은 추가 발송하지 않습니다.</p><button class="btn btn-light btn-sm" type="button" data-booking-action="reissue-payment" data-code="'+esc(r.code)+'">이용 시작 전까지 결제 링크 재발급</button></details>':'';
+      var reissueInfo=r.reissued_from?'<p class="small muted">재발급 전 신청 번호 '+esc(r.reissued_from)+' · 결제 기한 '+esc(r.payment_expires_at)+' (한국 시간) · 신청 접수·결제 안내·미결제 만료 알림 추가 발송 없음</p>':'';
+      var direct=r.payment_link_mode==='direct',canDirect=!direct&&!r.reissued_from&&r.status==='awaiting_payment'&&r.payment_status==='pending'&&r.payment_id&&url(r.payment_url)&&
+        !r.paid_at&&!Number(r.refund_amount)&&(syncState==='blocked'||(!syncEnabled&&!syncState&&r.external_checked_at))&&Date.parse(r.date+'T00:00:00+09:00')+r.start_min*60000>Date.now();
+      var directLink=canDirect?'<details class="mt"><summary>결제 링크만 전달 · 이용 시작 전까지</summary><p class="small muted">추가 청구 없이 현재 결제 링크와 확보 시간을 이용 시작 전까지 유지합니다. 신청 접수·결제 안내·미결제 만료 알림은 추가 발송하지 않습니다. 전환 후 아래 링크를 복사해 직접 전달해 주세요. 결제 후 예약 확정 알림은 유지됩니다.</p><button class="btn btn-light btn-sm" type="button" data-booking-action="direct-payment-link" data-code="'+esc(r.code)+'" data-expected-payment-id="'+esc(r.payment_id)+'" data-expected-amount="'+esc(r.amount)+'">기존 링크를 직접 전달용으로 전환</button></details>':'';
+      var directInfo=direct?'<p class="small"><strong>직접 전달용 결제 링크</strong> · 결제 기한 '+esc(r.payment_expires_at)+' (한국 시간)<br>신청 접수·결제 안내·미결제 만료 알림 추가 발송 없음 · 결제 후 예약 확정 알림 유지</p>':'';
       var canAddLaptop=ready&&syncState==='blocked'&&r.status==='awaiting_payment'&&!r.paid_at&&!Number(r.refund_amount)&&
         ((!r.laptop_fee&&r.payment_status==='pending'&&r.payment_id)||r.payment_status==='replacing'||
           (r.laptop_fee&&!r.payment_url&&['creating','pending'].indexOf(r.payment_status)!==-1));
@@ -79,7 +83,7 @@
       var requestDisplay=syncState==='released' && r.memo==='결제요청 미발행: 외부 시간 해제 중'
         ? Object.assign({},r,{memo:'결제요청 미발행: 외부 시간 해제 완료'}) : r;
       return '<details class="card mt"><summary><b>'+esc(r.code)+' · '+esc(r.customer_name)+'</b> — '+esc(r.date)+' '+esc(hm(r.start_min))+'–'+esc(hm(r.end_min))+' · '+esc(r.room.replace('r',''))+'번룸 · '+esc(labels[r.status] || r.status)+paymentFailureStatus(r,syncState)+A.optionBadges(r)+A.requestNote(requestDisplay)+'</summary><div class="mt"><p>'+esc(r.phone)+' · '+esc(r.company || '개인')+' · '+esc(r.people)+'명 · '+A.won(r.amount)+'</p><p>활용 목적: '+esc(purposes[r.purpose] || r.purpose)+' '+esc(r.purpose_detail || '')+'</p><p class="small muted">결제 상태: '+esc(labels[r.payment_status] || r.payment_status || '미결제')+(r.expires_at?' · 신청 확보 기한: '+esc(r.expires_at):'')+'</p>'+
-        automatic+retry+reissue+reissueInfo+(r.laptop_fee?'<p class="small muted">노트북 1대 '+A.won(r.laptop_fee)+' 포함</p>':'')+laptop+notificationStatus(r.notifications)+customerNotice+operatorNotice+approval+
+        automatic+retry+reissue+reissueInfo+directInfo+directLink+(r.laptop_fee?'<p class="small muted">노트북 1대 '+A.won(r.laptop_fee)+' 포함</p>':'')+laptop+notificationStatus(r.notifications)+customerNotice+operatorNotice+approval+
         paymentLink(r.payment_url)+(canCancel&&syncState!=='review'?'<div class="acts"><button class="btn btn-light btn-sm" type="button" data-booking-action="cancel" data-code="'+esc(r.code)+'">'+(syncEnabled?'신청 취소 · 확보 시간 해제':'신청 취소 · 미결제 링크 닫기')+'</button></div>':'')+'</div></details>';
     }).join(''):A.emptyMsg('접수된 예약 신청이 없습니다.');
   }
@@ -92,6 +96,9 @@
       if(payments.account==='gu' && !payments.legacyConfigured)$('#payapp-ready').textContent+=' 기존 블랭크 거래의 결제·환불 처리를 위해 구 계정 설정도 유지해 주세요.';
       $('#office-invoice-submit').disabled=!ready;
       if(syncEnabled)$('#payapp-ready').textContent+=' '+(syncReady?'공간대관은 외부 시간 확보 후 결제 링크를 준비합니다.':'스페이스클라우드 자동 일정 확인 연결을 점검해 주세요. 확인 전에는 결제가 진행되지 않습니다.');
+      var holdMinutes=Number((bookings.paymentPolicy || {}).holdMinutes);
+      if(syncEnabled&&Number.isFinite(holdMinutes)&&holdMinutes>0)$('#payapp-ready').textContent+=' 일반 결제 링크는 발급 후 '+holdMinutes+'분간 유효합니다.';
+      $('#payapp-ready').textContent+=' 직접 전달용·만료 후 재발급 링크는 이용 시작 전까지 결제할 수 있습니다.';
       showRows();
       showRecentNotifications(bookings.recentNotifications);
       showNoticeSettings(bookings.notificationSettings);
@@ -121,6 +128,7 @@
       if(action==='approve' && !syncEnabled && (!check || !check.checked)){A.toast('외부 일정 확인과 판매 중지를 체크해 주세요.');return;}
       var change={code:code,action:action,external_checked:!!(check && check.checked),resume_payment:action==='retry-sync'};
       if(action==='add-laptop')change.expected_amount=Number(b.dataset.expectedAmount);
+      if(action==='direct-payment-link'){change.expected_payment_id=b.dataset.expectedPaymentId;change.expected_amount=Number(b.dataset.expectedAmount);}
       b.disabled=true;api('/api/admin/booking-requests',{method:'PATCH',body:change}).then(function(result){A.toast(result.message || (action==='approve'?(syncEnabled?'일정 확인 후 결제 링크를 준비합니다.':'승인했습니다. 공간대관 알림에서 결제 안내 문자 상태를 확인할 수 있습니다.'):(syncEnabled?'신청 취소와 외부 시간 해제를 처리합니다.':'신청을 취소했습니다.')));return load();}).catch(err).finally(function(){b.disabled=false;});return;
     }
     b=event.target.closest('[data-office-save-date]');if(b){var dateInput=b.closest('.card').querySelector('[data-office-use-date]');if(!dateInput.reportValidity())return;var saveButton=b;saveButton.disabled=true;api('/api/admin/booking-payapp',{method:'PATCH',body:{code:saveButton.dataset.officeSaveDate,use_date:dateInput.value}}).then(function(j){A.toast(j.message);return load();}).catch(err).finally(function(){saveButton.disabled=false;});return;}

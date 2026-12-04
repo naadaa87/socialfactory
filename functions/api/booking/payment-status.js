@@ -2,12 +2,12 @@ import { bookingBundleOpen, captureBookingBundleContact, checkBookingBundle, get
 import { json,clean,safeEqual,sameOrigin } from '../../_lib/auth.js';
 import { ensurePayappSchema,payappConfig,validPayappUrl } from '../../_lib/booking-payapp.js';
 import { payappPaymentConfig } from '../../_lib/payapp.js';
-import { prepareBookings,getBooking,externalBookingConflict } from '../../_lib/booking.js';
+import { prepareBookings,getBooking,externalBookingConflict,kstTimestamp } from '../../_lib/booking.js';
 import { getSync,requireVerifiedBlock,enqueueSync,validCheckoutRead,requireCurrentCheckoutRead } from '../../_lib/booking-spacecloud-sync.js';
 import { wakeCloudRunner,readCloudCheckoutHold } from '../../_lib/spacecloud-runner.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
 
-import { bookingPaymentOpen } from '../../_lib/booking-checkout.js';
+import { bookingPaymentOpen,bookingPaymentDeadline } from '../../_lib/booking-checkout.js';
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
 const capacityFailure=()=>json({ok:false,error:'cloud-admission-unavailable',message:'온라인 예약 연동을 점검 중입니다. 잠시 후 다시 시도하거나 담당자에게 문의해 주세요.'},503);
@@ -40,7 +40,12 @@ export async function onRequestGet({request,env}) {
   const context=await paymentContext(env,code,token);
   if(!context)return json({ok:false,message:'결제 확인 링크를 확인해 주세요.'},404);
   const {row,block,booking,bundle,voided,hasBookerName,hasPayerPhone}=context;
-  if(row?.replaced_for)return json({ok:true,code,kind:'room',label:row.label,amount:row.amount,status:'replaced',can_start_payment:false,can_pay:false,can_cancel:false});
+  if(row?.replaced_for)return json({ok:true,code,kind:'room',label:row.label,amount:row.amount,status:'replaced',payment_deadline:null,payment_deadline_elapsed:false,can_start_payment:false,can_pay:false,can_cancel:false});
+  // A legacy expired record may predate the current hold policy. Its original
+  // deadline is unknown unless it was persisted; never invent a new past time.
+  const knownDeadline=booking && (booking.status!=='expired' || booking.payment_expires_at);
+  const deadline=knownDeadline && row?.kind==='room'?bookingPaymentDeadline(env,booking,!!block):NaN;
+  const paymentDeadline=Number.isFinite(deadline)?kstTimestamp(deadline).replace(' ','T')+'+09:00':null;
   const bundleDraftReady=!!(bundle && !row && !voided && bookingBundleOpen(bundle) && payappConfig(env).ready);
   const eligible=bundleDraftReady || !!(row && payappPaymentConfig(env,row).configured && ['requested','pending'].includes(row.status) && validPayappUrl(row.pay_url)
     && (!bundle || (!voided && bookingBundleOpen(bundle))) && (row.kind!=='room' || bookingPaymentOpen(env,booking,!!block)) && (!block || (block.state==='blocked' && !block.cancel_requested)));
@@ -62,6 +67,7 @@ export async function onRequestGet({request,env}) {
   return json({ok:true,code,kind:row?.kind || (bundle ? 'room_bundle' : 'room'),label:row?.label || bundle?.label || `소셜팩토리 ${booking.room.replace('r','')}번룸 ${booking.date}`,
     sellerName:(row || bundle) ? ((row?.merchant_account || payappConfig(env).account)==='gu'?'주식회사 지유공간개발':'주식회사 블랭크') : null,
     amount:row?.amount ?? bundle?.total ?? booking.amount,refund_amount:row?.refund_amount || 0,status,paid_at:row?.paid_at || null,
+    payment_deadline:paymentDeadline,payment_deadline_elapsed:paymentDeadline!==null && deadline<=Date.now(),
     booking:booking ? {room:booking.room,date:booking.date,start_min:booking.start_min,end_min:booking.end_min,people:booking.people,status:booking.status,payment_status:booking.payment_status,selected_options:booking.selected_options} : null,
     ...(booking?{selected_options:booking.selected_options}:{}),
     ...(bundle ? { bundle, needs_phone:eligible && !hasPayerPhone, needs_booker_name:eligible && !hasBookerName,...confirmation } : {}), sync:publicSync(block),can_start_payment:eligible,can_pay:eligible && fresh,can_cancel:canCancel});

@@ -49,20 +49,21 @@ const bookingEvents = `
     LEFT JOIN spacecloud_payment_checks checks ON checks.code=b.code
   ), lifecycle_events AS MATERIALIZED (
     SELECT code,'received',0,created_at,NULL,NULL FROM candidates
-      WHERE reissued_from IS NULL AND laptop_fee=0 AND status IN ('requested','awaiting_payment') AND payment_status IN ('unpaid','sync_pending','creating','pending')
+      WHERE payment_link_mode='automatic' AND reissued_from IS NULL AND laptop_fee=0 AND status IN ('requested','awaiting_payment') AND payment_status IN ('unpaid','sync_pending','creating','pending')
         AND (sync_state IS NULL OR sync_state IN ('pending','blocking','blocked'))
     UNION ALL
     SELECT code,'payment_ready',0,updated_at,token,pay_url FROM candidates
-      WHERE reissued_from IS NULL AND laptop_fee=0 AND status='awaiting_payment' AND payment_status='pending' AND provider_status IN ('requested','pending')
+      WHERE payment_link_mode='automatic' AND reissued_from IS NULL AND laptop_fee=0 AND status='awaiting_payment' AND payment_status='pending' AND provider_status IN ('requested','pending')
         AND paid_at IS NULL AND provider_paid_at IS NULL AND token IS NOT NULL AND payment_id=mul_no
         AND (sync_code IS NULL OR (sync_state='blocked' AND cancel_requested=0))
         AND (payment_expires_at IS NULL OR payment_expires_at>${kst})
         AND datetime(date,'+'||start_min||' minutes')>${kst}
     UNION ALL
     SELECT code,'unpaid_expired',0,updated_at,NULL,NULL FROM candidates
-      WHERE reissued_from IS NULL AND status='expired' AND paid_at IS NULL AND provider_paid_at IS NULL
+      WHERE payment_link_mode='automatic' AND reissued_from IS NULL AND status='expired' AND paid_at IS NULL AND provider_paid_at IS NULL
         AND (provider_status IS NULL OR provider_status='cancelled')
         AND (sync_code IS NULL OR sync_state='released')
+        AND NOT EXISTS(SELECT 1 FROM booking_requests replacement WHERE replacement.reissued_from=candidates.code)
     UNION ALL
     SELECT code,'paid_delay',0,COALESCE(updated_at,created_at),NULL,NULL FROM candidates
       WHERE status='awaiting_payment' AND payment_status='paid_verifying'
@@ -354,7 +355,11 @@ async function processBookingNotifications(env,{limit=15,code=null,checkIntegrat
       WHERE code=? AND kind=? AND version=? AND recipient=? AND state='sending'`)
       .bind(state,id,job.code,job.kind,job.version,job.recipient).run();
     const claim=await env.DB.prepare(`UPDATE booking_notifications SET state='sending',updated_at=${kst}
-      WHERE code=? AND kind=? AND version=? AND recipient=? AND state='queued'`)
+      WHERE code=? AND kind=? AND version=? AND recipient=? AND state='queued'
+        AND (recipient<>'customer' OR kind NOT IN (${customerLifecycleSql}) OR EXISTS(
+          SELECT 1 FROM booking_requests b WHERE b.code=booking_notifications.code AND b.payment_link_mode='automatic'
+            AND b.reissued_from IS NULL AND (booking_notifications.kind<>'unpaid_expired' OR NOT EXISTS(
+              SELECT 1 FROM booking_requests replacement WHERE replacement.reissued_from=b.code))))`)
       .bind(job.code,job.kind,job.version,job.recipient).run();
     if(!claim.meta.changes)return;
     const booking=await env.DB.prepare(`${bookingEvents}
