@@ -27,7 +27,7 @@ function fixture() {
     async run(){return {meta:sqlite.prepare(sql).run(...args)};}};return statement;},async batch(statements){
       const task=batchTail.then(async()=>{sqlite.exec('BEGIN');try{const result=[];for(const s of statements)result.push(await s.run());sqlite.exec('COMMIT');return result;}
       catch(error){sqlite.exec('ROLLBACK');throw error;}});batchTail=task.catch(()=>{});return task;}};
-  return {DB,sqlite,ADMIN_KEY:'test-sync-flow-admin',SPACECLOUD_SYNC_ENABLED:'true',SPACECLOUD_WORKER_TOKEN:'test-only-worker-token-more-than-thirty-two-characters',
+  return {DB,sqlite,ADMIN_KEY:'test-sync-flow-admin',BOOKING_PAYMENT_HOLD_MINUTES:'15',SPACECLOUD_SYNC_ENABLED:'true',SPACECLOUD_WORKER_TOKEN:'test-only-worker-token-more-than-thirty-two-characters',
     SPACECLOUD_RUNNER_URL:'https://runner.example.workers.dev',CLOUD_ADMIN_TOKEN:'test-only-cloud-admission-admin-token-more-than-thirty-two',
     PAYAPP_ENABLED:'1',PAYAPP_USERID:'test-sync-merchant',PAYAPP_LINK_KEY:'test-sync-key',PAYAPP_LINK_VALUE:'test-sync-value',PAYAPP_REQUEST_KEY:'test-sync-request-key',PAYAPP_SITE_URL:ORIGIN};
 }
@@ -270,7 +270,7 @@ test('simultaneous automatic submissions accept one room hold and one synchroniz
 
 test('unpaid timeout cancels the provider request before a worker can release the external hold',async()=>withProvider(async calls=>{
   const env=fixture(),{data}=await create(env),code=data.code;await done(env,await nextJob(env));
-  env.sqlite.prepare("UPDATE booking_requests SET approved_at=datetime('now','+9 hours','-20 minutes') WHERE code=?").run(code);
+  env.sqlite.prepare("UPDATE booking_requests SET approved_at=datetime('now','+9 hours','-20 minutes'),payment_expires_at=datetime('now','+9 hours','-5 minutes') WHERE code=?").run(code);
   const release=await nextJob(env);assert.equal(release.action,'release');
   assert.deepEqual(calls.map(form=>form.get('cmd')),['payrequest','paycancel']);
   assert.equal(paymentRow(env,code).status,'cancelled');assert.equal((await getBooking(env,code)).status,'awaiting_payment');
@@ -453,7 +453,7 @@ test('customer gets one receipt, a verified payment link, then expiry only after
     assert.equal(new URL(link).searchParams.get('t'),payment.token);
     assert.doesNotMatch(message,/payapp\.kr/);
 
-    env.sqlite.prepare("UPDATE booking_requests SET approved_at=datetime('now','+9 hours','-20 minutes') WHERE code=?").run(data.code);
+    env.sqlite.prepare("UPDATE booking_requests SET approved_at=datetime('now','+9 hours','-20 minutes'),payment_expires_at=datetime('now','+9 hours','-5 minutes') WHERE code=?").run(data.code);
     assert.equal((await requestCheckout(env,data.code,tokenFrom(data))).status,409);
     const release=await nextJob(env);
     assert.equal(release.action,'release');
@@ -689,7 +689,7 @@ test('a released expired invoice is replaced once, remains payable until use, an
     const {data,input}=await create(env,body({options:['microphone','mirror'],requests:'무료 대여 준비 요청'})),original=data.code;
     await done(env,await nextJob(env));
     env.sqlite.prepare("UPDATE booking_payapp_requests SET mul_no='987653' WHERE code=?").run(original);
-    env.sqlite.prepare("UPDATE booking_requests SET payment_id='987653',approved_at=? WHERE code=?").run(kstTimestamp(Date.now()-3600000),original);
+    env.sqlite.prepare("UPDATE booking_requests SET payment_id='987653',approved_at=?1,payment_expires_at=?1 WHERE code=?2").run(kstTimestamp(Date.now()-3600000),original);
     await sweepUnpaidBookings(env);
     const release=await nextJob(env);
     assert.equal(release.action,'release');

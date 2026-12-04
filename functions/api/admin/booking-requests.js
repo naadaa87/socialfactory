@@ -1,10 +1,10 @@
 import { json,clean,sameOrigin } from '../../_lib/auth.js';
 import { adminGate,kstNow } from '../../_lib/admin.js';
 import { prepareBookings,BOOKING_COLUMNS,BOOKING_STATUSES,getBooking,externalBookingConflict,isBookingConflict } from '../../_lib/booking.js';
-import { createBookingPayment,payappConfig,payappProviderFailure } from '../../_lib/booking-payapp.js';
+import { createBookingPayment,payappConfig,payappProviderFailure,validPayappUrl,checkoutUrl } from '../../_lib/booking-payapp.js';
 import { syncEnabled,getSync,retryUnpaidBookingSync } from '../../_lib/booking-spacecloud-sync.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
-import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking,addBookingLaptop } from '../../_lib/booking-checkout.js';
+import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking,addBookingLaptop,bookingPaymentHoldMinutes } from '../../_lib/booking-checkout.js';
 import { bookingNotificationSettings,ensureBookingNotifications,scheduleBookingNotices,testBookingOperatorSms,recoverBookingOperatorNotices,recoverBookingCustomerNotice } from '../../_lib/booking-notify.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 import { selectedBookingOptions } from '../../_lib/booking-options.js';
@@ -60,7 +60,7 @@ export async function onRequestGet({request,env}) {
       const sync=await getSync(env,item.code);
       return {...item,...paymentFailure(paymentsByCode.get(item.code)),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,notifications:byCode.get(item.code) || []};
     }));
-    return json({ok:true,results:enriched,recentNotifications,notificationSettings:await bookingNotificationSettings(env),payapp:{ready:payappConfig(env).ready},sync:{enabled:syncEnabled(env),ready:syncEnabled(env) && String(env.SPACECLOUD_WORKER_TOKEN || '').length>=32}});
+    return json({ok:true,results:enriched,recentNotifications,notificationSettings:await bookingNotificationSettings(env),paymentPolicy:{holdMinutes:bookingPaymentHoldMinutes(env)},payapp:{ready:payappConfig(env).ready},sync:{enabled:syncEnabled(env),ready:syncEnabled(env) && String(env.SPACECLOUD_WORKER_TOKEN || '').length>=32}});
   } catch (error) {
     console.error('admin-bookings-get',error?.message);
     return json({ok:false,error:'db-error',message:'예약 신청을 불러오지 못했습니다.'},500);
@@ -79,6 +79,43 @@ export async function onRequestPatch({request,env,waitUntil}) {
     await prepareBookings(env);
     const booking = await getBooking(env,code);
     if (!booking) return json({ok:false,error:'not-found',message:'신청을 찾을 수 없습니다.'},404);
+    if(action==='direct-payment-link') {
+      if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
+      const expectedId=clean(body.expected_payment_id,64),amount=body.expected_amount;
+      if(!/^\d+$/.test(expectedId) || !Number.isSafeInteger(amount) || amount<1000)
+        return json({ok:false,error:'direct-link-payment',message:'현재 결제 링크와 청구금액을 다시 확인해 주세요.'},400);
+      const provider=await env.DB.prepare("SELECT * FROM booking_payapp_requests WHERE code=? AND kind='room'").bind(code).first();
+      if(!provider || !validPayappUrl(provider.pay_url) || booking.payment_url!==checkoutUrl(env,provider))
+        return json({ok:false,error:'direct-link-state',message:'발급이 완료된 정상 미결제 링크만 직접 전달용으로 전환할 수 있습니다.'},409);
+      await ensureBookingNotifications(env);
+      // The same eligibility predicate protects both the booking transition and
+      // suppression of unsent lifecycle notices in one atomic D1 batch. A sender
+      // that has claimed its notice first wins; its in-flight delivery is kept.
+      const eligible=`b.code=?1 AND b.status='awaiting_payment' AND b.payment_status='pending'
+        AND b.payment_id=?2 AND b.amount=?3 AND b.payment_url=?7 AND b.paid_at IS NULL AND b.refund_amount=0
+        AND b.expiry_requested_at IS NULL AND datetime(b.date,'+'||b.start_min||' minutes')>?4
+        AND EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code AND p.kind='room'
+          AND p.mul_no=b.payment_id AND p.amount=b.amount AND p.status IN ('requested','pending')
+          AND p.paid_at IS NULL AND p.refund_amount=0 AND p.replaced_for IS NULL AND p.pay_url=?5 AND p.token=?6)
+        AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds r WHERE r.code=b.code OR r.mul_no=b.payment_id)
+        AND (EXISTS(SELECT 1 FROM spacecloud_blocks s WHERE s.code=b.code AND s.state='blocked' AND s.cancel_requested=0
+          AND s.room=b.room AND s.date=b.date AND s.start_min=b.start_min AND s.end_min=b.end_min)
+          OR (?8=0 AND b.external_checked_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM spacecloud_blocks s WHERE s.code=b.code)))
+        AND NOT EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code AND j.action='release' AND j.state IN ('queued','leased','review'))
+        AND NOT EXISTS(SELECT 1 FROM booking_notifications n WHERE n.code=b.code AND n.recipient='customer'
+          AND n.kind IN ('received','payment_ready','unpaid_expired') AND n.state='sending')`;
+      const args=[code,expectedId,amount,kstNow(),provider.pay_url,provider.token,booking.payment_url,syncEnabled(env)?1:0];
+      const result=await env.DB.batch([
+        env.DB.prepare(`UPDATE booking_requests AS b SET payment_link_mode='direct',
+          payment_expires_at=datetime(b.date,'+'||b.start_min||' minutes'),updated_at=?4 WHERE ${eligible}`).bind(...args),
+        env.DB.prepare(`UPDATE booking_notifications SET state='skipped',updated_at=?4
+          WHERE code=?1 AND recipient='customer' AND kind IN ('received','payment_ready','unpaid_expired')
+            AND state='queued' AND message_id IS NULL AND EXISTS(SELECT 1 FROM booking_requests b
+              WHERE b.payment_link_mode='direct' AND ${eligible})`).bind(...args)
+      ]);
+      if(!Number(result[0]?.meta?.changes))return json({ok:false,error:'direct-link-state',message:'예약·결제 또는 알림 처리 상태가 변경되었습니다. 새로고침 후 확인해 주세요.'},409);
+      return json({ok:true,item:await getBooking(env,code),message:'추가 청구 없이 기존 링크를 직접 전달용으로 전환했습니다. 이용 시작 전까지 결제할 수 있으며 신청 접수·결제 안내·미결제 만료 알림은 추가 발송하지 않습니다.'});
+    }
     if(action==='add-laptop') {
       if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
       const expected=body.expected_amount;
@@ -182,7 +219,7 @@ export async function onRequestPatch({request,env,waitUntil}) {
     console.error('admin-bookings-change',error?.code || error?.message);
     return json({ok:false,error:clean(error?.code,60) || 'db-error',message:clean(error?.message,200) || '신청을 변경하지 못했습니다.'},Number(error?.status) || 500);
   } finally {
-    if(code && !['notify-operators','notify-customer','retry-sync','reissue-payment','add-laptop'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
+    if(code && !['notify-operators','notify-customer','retry-sync','reissue-payment','add-laptop','direct-payment-link'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
   }
 }
 

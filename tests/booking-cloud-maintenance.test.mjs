@@ -19,7 +19,7 @@ function fixture(){
     async first(){return sqlite.prepare(sql).get(...args)||null;},async all(){return {results:sqlite.prepare(sql).all(...args)};},async run(){return {meta:sqlite.prepare(sql).run(...args)};}};return statement;},batch(statements){
     const task=tail.then(async()=>{sqlite.exec('BEGIN');try{const result=[];for(const statement of statements)result.push(await statement.run());sqlite.exec('COMMIT');return result;}catch(error){sqlite.exec('ROLLBACK');throw error;}});tail=task.catch(()=>{});return task;
   }};
-  return {DB,sqlite,SPACECLOUD_SYNC_ENABLED:'true',SPACECLOUD_WORKER_TOKEN:'maintenance-test-worker-token-longer-than-thirty-two',
+  return {DB,sqlite,BOOKING_PAYMENT_HOLD_MINUTES:'15',SPACECLOUD_SYNC_ENABLED:'true',SPACECLOUD_WORKER_TOKEN:'maintenance-test-worker-token-longer-than-thirty-two',
     SPACECLOUD_RUNNER_URL:'https://runner.example.workers.dev',CLOUD_ADMIN_TOKEN:'test-only-cloud-admission-admin-token-more-than-thirty-two',
     PAYAPP_ENABLED:'1',PAYAPP_USERID:'maintenance-test-merchant',PAYAPP_LINK_KEY:'maintenance-test-key',PAYAPP_LINK_VALUE:'maintenance-test-value',
     PAYAPP_REQUEST_KEY:'maintenance-test-request-key',PAYAPP_SITE_URL:ORIGIN};
@@ -38,7 +38,7 @@ async function complete(env,job){
 }
 async function pendingPayment(env){const code=await create(env);await complete(env,await claimSyncJob(env));assert.equal((await getBooking(env,code)).payment_status,'pending');return code;}
 async function maintenance(env,token=env.SPACECLOUD_WORKER_TOKEN){return maintain({request:request('/api/internal/spacecloud-sync',{action:'maintenance'},token),env});}
-const age=(env,code)=>env.sqlite.prepare("UPDATE booking_requests SET approved_at=datetime('now','+9 hours','-20 minutes') WHERE code=?").run(code);
+const age=(env,code)=>env.sqlite.prepare("UPDATE booking_requests SET approved_at=datetime('now','+9 hours','-20 minutes'),payment_expires_at=datetime('now','+9 hours','-5 minutes') WHERE code=?").run(code);
 const stamp=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,19).replace(/\D/g,'');
 async function paidNotification(env,code){
   const row=payment(env,code),fields={userid:env.PAYAPP_USERID,linkkey:env.PAYAPP_LINK_KEY,linkval:env.PAYAPP_LINK_VALUE,responsedate:stamp(),var1:code,var2:row.token,

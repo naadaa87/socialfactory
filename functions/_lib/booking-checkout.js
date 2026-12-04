@@ -4,12 +4,13 @@ import { createBookingPayment, cancelBookingPayment, payappConfig, ensurePayappS
 import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock, syncError, bookingSegments } from './booking-spacecloud-sync.js';
 import { assertCloudAdmission } from './booking-cloud-admission.js';
 
-export const bookingPaymentHoldMinutes = env => Math.max(5,Math.min(60,Number(env.BOOKING_PAYMENT_HOLD_MINUTES) || 15));
+export const bookingPaymentHoldMinutes = env => Math.max(5,Math.min(60,Number(env.BOOKING_PAYMENT_HOLD_MINUTES) || 60));
+const pendingHoldMinutes=env=>Math.min(15,bookingPaymentHoldMinutes(env));
 
 export function bookingPaymentDeadline(env, booking, synchronized) {
   const start = Date.parse(booking.date+'T00:00:00+09:00') + booking.start_min*60000;
   const time = value => value ? Date.parse(value.replace(' ','T')+'+09:00') : Infinity;
-  const expiry = synchronized && !booking.reissued_from
+  const expiry = !booking.payment_expires_at && synchronized && booking.payment_link_mode!=='direct' && !booking.reissued_from
     ? time(booking.approved_at || booking.created_at) + bookingPaymentHoldMinutes(env)*60000
     : time(booking.payment_expires_at);
   return Math.min(start,expiry);
@@ -103,10 +104,10 @@ export async function reissueExpiredBooking(env, original) {
     env.DB.prepare(`INSERT INTO booking_requests
       (code,submission_id,fingerprint,created_at,updated_at,status,room,date,start_min,end_min,people,
       customer_name,phone,email,company,purpose,purpose_detail,requests,amount,consent,notice_version,
-      payment_status,payment_expires_at,reissued_from,laptop_fee,options_json,memo)
+      payment_status,payment_expires_at,reissued_from,laptop_fee,options_json,memo,payment_link_mode)
       SELECT ?2,?3,b.fingerprint,?4,?4,'awaiting_payment',b.room,b.date,b.start_min,b.end_min,b.people,
       b.customer_name,b.phone,b.email,b.company,b.purpose,b.purpose_detail,b.requests,b.amount,b.consent,b.notice_version,
-      'sync_pending',datetime(b.date,'+'||b.start_min||' minutes'),b.code,b.laptop_fee,b.options_json,b.memo
+      'sync_pending',datetime(b.date,'+'||b.start_min||' minutes'),b.code,b.laptop_fee,b.options_json,b.memo,b.payment_link_mode
       FROM booking_requests b JOIN booking_payapp_requests p ON p.code=b.code
       JOIN spacecloud_blocks s ON s.code=b.code
       WHERE b.code=?1 AND b.status='expired' AND b.payment_status='cancelled' AND b.paid_at IS NULL AND b.refund_amount=0
@@ -168,7 +169,10 @@ export async function onSyncCompleted(env, code) {
   await assertCloudAdmission(env);
   await requireVerifiedBlock(env,booking);
   const transition=await env.DB.prepare(`UPDATE booking_requests SET payment_status='creating',approved_at=?2,external_checked_at=?2,
-    updated_at=?2 WHERE code=?1 AND status='awaiting_payment' AND payment_status='sync_pending'`).bind(code,kstTimestamp()).run();
+    payment_expires_at=COALESCE(payment_expires_at,CASE WHEN payment_link_mode='direct' OR reissued_from IS NOT NULL
+      THEN datetime(date,'+'||start_min||' minutes')
+      ELSE MIN(datetime(date,'+'||start_min||' minutes'),datetime(?2,'+'||?3||' minutes')) END),
+    updated_at=?2 WHERE code=?1 AND status='awaiting_payment' AND payment_status='sync_pending'`).bind(code,kstTimestamp(),bookingPaymentHoldMinutes(env)).run();
   if (!Number(transition.meta?.changes)) return;
   try {
     const payment=await createBookingPayment(env,{booking});
@@ -188,6 +192,19 @@ export async function onSyncCompleted(env, code) {
   }
 }
 
+// Selection and the atomic cancellation claim use the same current-row expiry.
+// An admin extension that wins the row first must invalidate a stale sweep.
+function unpaidExpirySql(b,s,{now='?2',enabled='?3',paymentCutoff='?1',pendingCutoff='?4'}={}) {
+  const starts=`datetime(${b}.date,'+'||${b}.start_min||' minutes')`;
+  return `((${enabled} AND ${s}.state IN ('pending','blocking','blocked') AND (
+    CASE WHEN ${b}.payment_status='sync_pending' THEN COALESCE(${b}.updated_at,${b}.created_at)<=${pendingCutoff}
+      WHEN ${b}.payment_expires_at IS NOT NULL OR ${b}.payment_link_mode='direct' OR ${b}.reissued_from IS NOT NULL THEN COALESCE(${b}.payment_expires_at,${starts})<=${now}
+      ELSE COALESCE(${b}.approved_at,${b}.created_at)<=${paymentCutoff} END OR ${starts}<=${now}))
+    OR (${s}.code IS NULL AND (CASE WHEN ${b}.payment_link_mode='direct' THEN COALESCE(${b}.payment_expires_at,${starts})
+      ELSE ${b}.payment_expires_at END)<=${now} AND EXISTS(SELECT 1 FROM booking_payapp_requests p
+      WHERE p.code=${b}.code AND p.kind='room' AND p.mul_no=${b}.payment_id AND p.paid_at IS NULL)))`;
+}
+
 export async function cancelBookingRequest(env, booking, {expired = false, reason = null} = {}) {
   const block=await getSync(env,booking.code);
   if (!block && booking.status!=='awaiting_payment') return false;
@@ -197,11 +214,17 @@ export async function cancelBookingRequest(env, booking, {expired = false, reaso
   if (['confirmed','payment_review'].includes(booking.status) || ['creating','replacing','review','paid','paid_verifying','refund_pending'].includes(booking.payment_status))
     throw syncError('payment-review','결제·환불 결과를 먼저 확인해야 합니다. 시간은 계속 확보됩니다.');
   if(booking.payment_status==='releasing' || block?.cancel_requested)return true;
+  const now=kstTimestamp(),paymentCutoff=kstTimestamp(Date.now()-bookingPaymentHoldMinutes(env)*60000),pendingCutoff=kstTimestamp(Date.now()-pendingHoldMinutes(env)*60000);
   const claim=await env.DB.prepare(`UPDATE booking_requests SET payment_status='cancelling',updated_at=?2,expiry_requested_at=CASE WHEN ?3 THEN ?2 ELSE NULL END
     WHERE code=?1 AND status IN ('requested','awaiting_payment') AND paid_at IS NULL
-    AND payment_status IN ('unpaid','sync_pending','pending','failed')`)
-    .bind(booking.code,kstTimestamp(),expired ? 1 : 0).run();
-  if(!Number(claim.meta?.changes))throw syncError('payment-state-changed','예약 상태가 변경되었습니다. 다시 확인해 주세요.');
+    AND payment_status IN ('unpaid','sync_pending','pending','failed')
+    AND (?3=0 OR EXISTS(SELECT 1 FROM booking_requests current LEFT JOIN spacecloud_blocks hold ON hold.code=current.code
+      WHERE current.code=booking_requests.code AND ${unpaidExpirySql('current','hold',{enabled:'?4',paymentCutoff:'?5',pendingCutoff:'?6'})}))`)
+    .bind(booking.code,now,expired ? 1 : 0,syncEnabled(env)?1:0,paymentCutoff,pendingCutoff).run();
+  if(!Number(claim.meta?.changes)) {
+    if(expired)return false;
+    throw syncError('payment-state-changed','예약 상태가 변경되었습니다. 다시 확인해 주세요.');
+  }
   // A return page or closed browser is never evidence that the provider payment failed.
   try {await cancelBookingPayment(env,{booking});}
   catch(error) {
@@ -235,16 +258,11 @@ export async function releaseAfterPayment(env, code) {
 /** Release timed-out holds only after cancelling the unpaid provider request. */
 export async function sweepUnpaidBookings(env) {
   const minutes=bookingPaymentHoldMinutes(env);
-  const now=kstTimestamp(), cutoff=kstTimestamp(Date.now()-minutes*60000);
+  const now=kstTimestamp(), cutoff=kstTimestamp(Date.now()-minutes*60000),pendingCutoff=kstTimestamp(Date.now()-pendingHoldMinutes(env)*60000);
   const {results}=await env.DB.prepare(`SELECT b.code FROM booking_requests b LEFT JOIN spacecloud_blocks s ON s.code=b.code
     WHERE b.status='awaiting_payment' AND b.paid_at IS NULL AND b.payment_status IN ('sync_pending','pending','failed')
-    AND ((?3 AND s.state IN ('pending','blocking','blocked') AND
-      (CASE WHEN b.payment_status='sync_pending' THEN COALESCE(b.updated_at,b.created_at)<=?1
-            WHEN b.reissued_from IS NOT NULL THEN b.payment_expires_at<=?2
-            ELSE COALESCE(b.approved_at,b.created_at)<=?1 END OR datetime(b.date,'+'||b.start_min||' minutes')<=?2))
-      OR (s.code IS NULL AND b.payment_expires_at<=?2 AND EXISTS (SELECT 1 FROM booking_payapp_requests p
-        WHERE p.code=b.code AND p.kind='room' AND p.mul_no=b.payment_id AND p.paid_at IS NULL)))
-    ORDER BY b.created_at LIMIT 5`).bind(cutoff,now,syncEnabled(env) ? 1 : 0).all();
+    AND ${unpaidExpirySql('b','s')}
+    ORDER BY b.created_at LIMIT 5`).bind(cutoff,now,syncEnabled(env) ? 1 : 0,pendingCutoff).all();
   for(const item of results || []) {
     try {await cancelBookingRequest(env,await getBooking(env,item.code),{expired:true});}
     catch(error) {console.error('booking-hold-cleanup',error.code || 'cleanup-pending');}
