@@ -8,6 +8,8 @@ import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking,add
 import { bookingNotificationSettings,ensureBookingNotifications,scheduleBookingNotices,testBookingOperatorSms,recoverBookingOperatorNotices,recoverBookingCustomerNotice } from '../../_lib/booking-notify.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 import { selectedBookingOptions } from '../../_lib/booking-options.js';
+import { bookingSyncOrphanPredicate,bookingSyncRecoveryCandidate } from '../../_lib/booking-sync-recovery.js';
+import { sendBookingRecoveryApology } from '../../_lib/booking-recovery-notice.js';
 
 function paymentFailure(row) {
   const empty={payment_failure:null,payment_error_code:null,payment_error_message:null};
@@ -48,6 +50,13 @@ export async function onRequestGet({request,env}) {
       if(!byCode.has(code))byCode.set(code,[]);
       byCode.get(code).push(notice);
     }
+    const {results:repairable}=await env.DB.prepare(`SELECT b.code FROM booking_requests b
+      LEFT JOIN spacecloud_blocks s ON s.code=b.code WHERE b.code IN (SELECT value FROM json_each(?2))
+        AND ${bookingSyncOrphanPredicate('b','s',{missingOnly:true})}
+        AND NOT EXISTS(SELECT 1 FROM booking_notifications n WHERE n.code=b.code AND n.recipient='customer'
+          AND n.kind IN ('received','payment_ready','unpaid_expired') AND n.state='sending')`)
+      .bind(kstNow(),codes).all();
+    const repairableCodes=new Set((repairable || []).map(item=>item.code));
     // Reading the history must not activate the bundle notification policy or
     // require its new outbox to exist before the first deployment finishes.
     const bundleNotices=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_bundle_operator_notices'").first();
@@ -58,7 +67,7 @@ export async function onRequestGet({request,env}) {
       ORDER BY updated_at DESC,created_at DESC,code,recipient LIMIT 40`).bind('operator-test').all();
     const enriched=await Promise.all((results || []).map(async item=>{
       const sync=await getSync(env,item.code);
-      return {...item,...paymentFailure(paymentsByCode.get(item.code)),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,notifications:byCode.get(item.code) || []};
+      return {...item,...paymentFailure(paymentsByCode.get(item.code)),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,can_repair_sync:syncEnabled(env) && repairableCodes.has(item.code),notifications:byCode.get(item.code) || []};
     }));
     return json({ok:true,results:enriched,recentNotifications,notificationSettings:await bookingNotificationSettings(env),paymentPolicy:{holdMinutes:bookingPaymentHoldMinutes(env)},payapp:{ready:payappConfig(env).ready},sync:{enabled:syncEnabled(env),ready:syncEnabled(env) && String(env.SPACECLOUD_WORKER_TOKEN || '').length>=32}});
   } catch (error) {
@@ -79,6 +88,33 @@ export async function onRequestPatch({request,env,waitUntil}) {
     await prepareBookings(env);
     const booking = await getBooking(env,code);
     if (!booking) return json({ok:false,error:'not-found',message:'신청을 찾을 수 없습니다.'},404);
+    if(action==='notify-recovery') {
+      if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
+      const expectedPaymentId=clean(body.expected_payment_id,64),expectedAmount=body.expected_amount;
+      if(!/^\d+$/.test(expectedPaymentId) || !Number.isSafeInteger(expectedAmount) || expectedAmount<1000)
+        return json({ok:false,error:'recovery-payment',message:'현재 결제 링크와 청구금액을 다시 확인해 주세요.'},400);
+      const result=await sendBookingRecoveryApology(env,code,{expectedPaymentId,expectedAmount});
+      return json({ok:true,result,state:result.state,message:result.state==='accepted'
+        ? '복구 사과·결제 링크 문자의 발송사 접수를 확인했습니다. 같은 문자는 다시 보내지 않습니다.'
+        : '복구 사과·결제 링크 문자 처리 상태를 공간대관 알림에서 확인해 주세요. 중복 요청하지 마세요.'});
+    }
+    if(action==='repair-sync') {
+      if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
+      if(!syncEnabled(env) || String(env.SPACECLOUD_WORKER_TOKEN || '').length<32)
+        return json({ok:false,error:'sync-not-ready',message:'스페이스클라우드 자동 연동 연결을 확인해 주세요.'},503);
+      if(!payappConfig(env).ready)return json({ok:false,error:'payapp-not-ready',message:'페이앱 연결 설정을 확인해 주세요.'},503);
+      await ensureBookingNotifications(env);
+      const candidate=await bookingSyncRecoveryCandidate(env,code,{missingOnly:true});
+      const sending=await env.DB.prepare(`SELECT 1 FROM booking_notifications WHERE code=? AND recipient='customer'
+        AND kind IN ('received','payment_ready','unpaid_expired') AND state='sending' LIMIT 1`).bind(code).first();
+      if(!candidate || sending)return json({ok:false,error:'sync-repair-state',message:'결제·취소 이력이 없고 연동이 시작되지 않은 신청만 복구할 수 있습니다. 최신 상태를 확인해 주세요.'},409);
+      await assertCloudAdmission(env);
+      const sync=await startSynchronizedBooking(env,candidate,{repairOrphan:true});
+      if(!sync || sync.state!=='pending')return json({ok:false,error:'sync-repair-state',message:'신청 또는 연동 상태가 변경되었습니다. 새로고침 후 확인해 주세요.'},409);
+      await wakeCloudRunner(env,{waitUntil});
+      return json({ok:true,item:await getBooking(env,code),sync_state:sync.state,
+        message:'기존 신청번호로 일정 연동 복구를 요청했습니다. 시간이 확보되면 결제 링크가 여기에 표시됩니다. 링크를 직접 전달해 주세요. 신청 접수·결제 안내·미결제 만료 알림은 추가 발송하지 않습니다.'},202);
+    }
     if(action==='direct-payment-link') {
       if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
       const expectedId=clean(body.expected_payment_id,64),amount=body.expected_amount;
@@ -219,7 +255,7 @@ export async function onRequestPatch({request,env,waitUntil}) {
     console.error('admin-bookings-change',error?.code || error?.message);
     return json({ok:false,error:clean(error?.code,60) || 'db-error',message:clean(error?.message,200) || '신청을 변경하지 못했습니다.'},Number(error?.status) || 500);
   } finally {
-    if(code && !['notify-operators','notify-customer','retry-sync','reissue-payment','add-laptop','direct-payment-link'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
+    if(code && !['notify-operators','notify-customer','notify-recovery','retry-sync','repair-sync','reissue-payment','add-laptop','direct-payment-link'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
   }
 }
 
