@@ -171,6 +171,46 @@ test('a fresh block cannot expose an existing provider URL after cloud capacity 
   }
 });
 
+test('checkout cannot open or apply consent to a different invoice that wins during the final calendar check',async t=>{
+  for(const change of ['cancelled','replaced','paid'])await t.test(change,async()=>{
+    let env,code,changeInvoice=false;
+    await withProvider(async calls=>{
+      env=fixture();const {data}=await create(env);code=data.code;await done(env,await nextJob(env));
+      changeInvoice=true;
+      const response=await requestCheckout(env,code,tokenFrom(data));
+      assert.equal(response.status,409);assert.equal((await response.json()).url,undefined);
+      assert.equal(paymentRow(env,code).accepted_at,null);assert.equal(calls.length,1);
+    },{cloudStatus(){
+      if(!changeInvoice)return;
+      changeInvoice=false;
+      if(change==='replaced') {
+        env.sqlite.prepare("UPDATE booking_payapp_requests SET token='replacement-token',mul_no='987655',pay_url='https://payapp.kr/new-invoice' WHERE code=?").run(code);
+        env.sqlite.prepare("UPDATE booking_requests SET payment_id='987655' WHERE code=?").run(code);
+      }else env.sqlite.prepare('UPDATE booking_payapp_requests SET status=? WHERE code=?').run(change,code);
+    }});
+  });
+});
+
+test('a verification enqueued after the last proof check invalidates the final checkout claim',async()=>withProvider(async calls=>{
+  const env=fixture(),{data}=await create(env),code=data.code;await done(env,await nextJob(env));
+  const prepare=env.DB.prepare;
+  env.DB.prepare=sql=>{
+    if(sql.startsWith('UPDATE booking_payapp_requests SET accepted_at='))
+      env.sqlite.prepare('UPDATE spacecloud_blocks SET verified_at=NULL,updated_at=updated_at+1 WHERE code=?').run(code);
+    return prepare(sql);
+  };
+  const response=await requestCheckout(env,code,tokenFrom(data));
+  assert.equal(response.status,409);assert.equal((await response.json()).url,undefined);
+  assert.equal(paymentRow(env,code).accepted_at,null);assert.equal(calls.length,1);
+}));
+
+test('an unopenable invoice explicitly reports payment unavailable while keeping its provider URL private',async()=>withProvider(async()=>{
+  const env=fixture(),{data}=await create(env),code=data.code;await done(env,await nextJob(env));
+  env.sqlite.prepare('UPDATE booking_payapp_requests SET pay_url=NULL WHERE code=?').run(code);
+  const status=await (await paymentStatus({request:new Request(ORIGIN+data.status_url),env})).json();
+  assert.equal(status.status,'payment_unavailable');assert.equal(status.can_start_payment,false);assert.equal(status.can_pay,false);assert.equal(status.url,undefined);
+}));
+
 test('a cloud status response cannot refresh stale calendar proof before issuing an invoice or returning its URL',async()=>{
   let env,code,ageProof=false;
   await withProvider(async calls=>{
@@ -208,6 +248,8 @@ test('definite provider refusal queues release and retains occupancy until the w
   assert.equal((await create(env)).response.status,409);
   const release=await nextJob(env);assert.equal(release.action,'release');await done(env,release,{proof:receipt(release,{verified_released:true,verified_blocked:false})});
   assert.equal((await getBooking(env,code)).status,'cancelled');assert.equal((await getSync(env,code)).state,'released');assert.equal(calls.length,1);
+  const status=await (await paymentStatus({request:new Request(ORIGIN+data.status_url),env})).json();
+  assert.equal(status.status,'failed');assert.equal(status.can_start_payment,false);assert.equal(status.can_pay,false);
   assert.equal((await create(env)).response.status,200);
 },{mode:'rejected'}));
 

@@ -38,6 +38,13 @@
     .payment-text-action:disabled { opacity: .65; cursor: wait; }
     .payment-cancel { display: flex; width: 100%; border-top: 1px solid var(--line); color: #8b3b45; }
     .payment-cancel[hidden] { display: none; }
+    .payment-help { border: 1px solid #eed68b; border-radius: 14px; background: #fffaf0; padding: 18px; margin: 18px 0; }
+    .payment-help[hidden] { display: none; }
+    .payment-help h2 { margin: 0 0 8px; font-size: 18px; }
+    .payment-help p { margin: 8px 0; font-size: 14px; }
+    .payment-help-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    .payment-help .btn { min-height: 44px; text-align: center; }
+    .payment-help-code { overflow-wrap: anywhere; font-weight: 700; }
   </style>
 </head>
 <body>
@@ -45,6 +52,17 @@
   <a href="/" aria-label="소셜팩토리 홈">SOCIAL FACTORY</a>
   <h1 id="payment-title">예약·결제 상태를 확인하고 있습니다</h1>
   <p id="payment-message" role="status" aria-live="polite">예약 일정과 페이앱 결제 확인 결과를 불러옵니다.</p>
+  <section class="payment-help" id="payment-help" hidden aria-label="예약·결제 문의">
+    <h2>진행이 멈췄다면 카카오톡으로 문의해 주세요</h2>
+    <p id="payment-help-message">새로 신청하거나 추가 결제하지 마시고, 접수번호로 기존 예약을 확인해 주세요.</p>
+    <div class="payment-help-actions">
+      <a class="btn btn-kakao" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener noreferrer">카카오톡으로 결제 문의</a>
+      <button class="btn btn-outline" id="payment-copy-code" type="button" hidden>접수번호 복사</button>
+    </div>
+    <p class="payment-help-code" id="payment-help-code" hidden></p>
+    <p id="payment-copy-feedback" role="status"></p>
+    <p>문의 버튼은 채팅방만 엽니다. 복사한 접수번호를 직접 붙여 넣어 주세요.</p>
+  </section>
   <dl id="payment-detail" hidden></dl>
   <form id="payment-consent" hidden>
     <p class="payment-terms">공간대관은 준비·정리 시간을 포함해 이용하며, 변경·취소는 담당자에게 요청해 주세요. 독립사무실은 상담에서 확정한 호실·이용기간·납부 조건이 적용됩니다.</p>
@@ -69,13 +87,13 @@
   <a class="payment-text-action payment-fallback" id="payment-fallback" hidden>페이앱 결제창 직접 열기</a>
   <div class="payment-support">
     <button type="button" class="payment-text-action" id="payment-reload">상태 다시 확인</button>
-    <a href="/contact" class="payment-text-action">접수번호로 결제 링크 문의</a>
+    <a href="https://pf.kakao.com/_uTiFX/chat" class="payment-text-action" id="payment-contact" target="_blank" rel="noopener noreferrer">카카오톡으로 결제 문의</a>
     <a href="/shop" class="payment-text-action">예약·구매 안내</a>
   </div>
   <button type="button" class="payment-text-action payment-cancel" id="booking-cancel" hidden>미결제 예약 취소</button>
   <section class="mt-booking" data-meet-booking hidden aria-live="polite"></section>
 </main>
-<script src="/js/booking-status.js?v=payment-deadline-continuity-20261204"></script>
+<script src="/js/booking-status.js?v=checkout-kakao-support-20261204"></script>
 <script src="/js/meet.js?v=mk-20261121" defer></script>
 <script defer src="https://choisijun.com/k1.js" integrity="sha384-E7Xl7wiU1vNu5AUY41kJB1uV52L+UEvqwYRzRj4zdaBGAeyRfCll926ETRo39Jm6" crossorigin="anonymous"></script>
 </body></html>

@@ -11,6 +11,7 @@ import { bookingPaymentOpen,bookingPaymentDeadline } from '../../_lib/booking-ch
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
 const capacityFailure=()=>json({ok:false,error:'cloud-admission-unavailable',message:'온라인 예약 연동을 점검 중입니다. 잠시 후 다시 시도하거나 담당자에게 문의해 주세요.'},503);
+const paymentChanged=()=>json({ok:false,error:'payment-changed',message:'결제 링크 상태가 바뀌었습니다. 상태를 다시 확인해 주세요.'},409);
 
 export async function paymentContext(env,code,token) {
   await prepareBookings(env);await ensurePayappSchema(env);
@@ -54,10 +55,14 @@ export async function onRequestGet({request,env}) {
   let status=row?.status || (bundle ? 'awaiting_payer' : 'sync_pending');
   if(voided)status='cancelled';
   if(booking?.payment_status==='paid_verifying')status='paid_verifying';
+  if(booking?.payment_status==='review' && !row)status='review';
+  if(block?.state==='blocked' && !block.cancel_requested && ['sync_pending','creating'].includes(booking?.payment_status)
+    && (!row || row.status==='creating'))status='payment_preparing';
   if(block?.state==='review')status='sync_review';
   else if(block?.state==='conflict')status='sync_conflict';
   else if(block?.state==='releasing')status='releasing';
-  else if(block?.state==='released' && (!row || row.status==='failed'))status='cancelled';
+  else if(block?.state==='released' && !row)status='cancelled';
+  if(['requested','pending'].includes(status) && row && (!validPayappUrl(row.pay_url) || !payappPaymentConfig(env,row).configured))status='payment_unavailable';
   if(bundle && ['awaiting_payer','requested','pending'].includes(status) && !bookingBundleOpen(bundle))status='expired';
   if(booking?.status==='expired')status='expired';
   const bundleItem=bundle?(await listBookingBundles(env,{code}))[0]:null;
@@ -136,12 +141,6 @@ export async function onRequestPost({request,env,waitUntil}) {
       }
     } else if(await externalBookingConflict(env,booking))return json({ok:false,message:'외부 일정이 변경되었습니다. 담당자에게 확인해 주세요.'},409);
   }
-  const accepted=await env.DB.prepare(`UPDATE booking_payapp_requests SET accepted_at=datetime('now','+9 hours'),consent_version='2026-11-06'
-    WHERE code=?1 AND status IN ('requested','pending')
-    AND (kind<>'room_bundle' OR EXISTS (SELECT 1 FROM booking_bundles g WHERE g.code=?1 AND g.voided=0 AND g.booker_name IS NOT NULL AND g.payer_phone IS NOT NULL))
-    AND (kind<>'room' OR EXISTS (SELECT 1 FROM booking_requests b WHERE b.code=?1
-      AND b.status='awaiting_payment' AND b.payment_status='pending'))`).bind(row.code).run();
-  if(!Number(accepted.meta?.changes))return json({ok:false,message:'결제 상태가 변경되었습니다. 다시 확인해 주세요.'},409);
   if(block) {
     try {await assertCloudAdmission(env);}
     catch {
@@ -149,14 +148,33 @@ export async function onRequestPost({request,env,waitUntil}) {
       return capacityFailure();
     }
   }
+  let deadline=null,checkedBlock=null;
   if(row.kind==='room') {
     const latest=await getBooking(env,row.code);
-    if(!bookingPaymentOpen(env,latest,!!block))return json({ok:false,message:'예약 상태가 변경되었습니다. 다시 확인해 주세요.'},409);
+    if(!bookingPaymentOpen(env,latest,!!block))return paymentChanged();
     // The status request can take time: its response cannot refresh calendar proof.
     if(block)try {
-      if(directReceipt)await requireCurrentCheckoutRead(env,latest,block,directReceipt,directStartedAt);
-      else await requireVerifiedBlock(env,latest);
+      checkedBlock=directReceipt ? await requireCurrentCheckoutRead(env,latest,block,directReceipt,directStartedAt)
+        : await requireVerifiedBlock(env,latest);
     }catch{return json({ok:false,message:'스페이스클라우드 최신 일정을 다시 확인한 뒤 결제를 진행해 주세요.'},409);}
+    deadline=kstTimestamp(bookingPaymentDeadline(env,latest,!!block));
   }
+  // Only the invoice checked by this request can receive consent and be returned.
+  // Verification can take long enough for payment, cancellation or replacement.
+  const accepted=await env.DB.prepare(`UPDATE booking_payapp_requests SET accepted_at=datetime('now','+9 hours'),consent_version='2026-11-06'
+    WHERE code=?1 AND token=?2 AND mul_no=?3 AND pay_url=?4 AND kind=?5 AND amount=?6
+    AND merchant_account=?7 AND merchant_userid IS ?8 AND status IN ('requested','pending')
+    AND paid_at IS NULL AND refund_amount=0 AND replaced_for IS NULL
+    AND (kind<>'room_bundle' OR EXISTS (SELECT 1 FROM booking_bundles g WHERE g.code=?1 AND g.voided=0 AND g.booker_name IS NOT NULL AND g.payer_phone IS NOT NULL))
+    AND (kind<>'room' OR (?9>datetime('now','+9 hours') AND EXISTS (
+      SELECT 1 FROM booking_requests b WHERE b.code=?1 AND b.status='awaiting_payment' AND b.payment_status='pending'
+        AND b.payment_id=?3 AND b.amount=?6 AND b.paid_at IS NULL AND b.refund_amount=0 AND b.expiry_requested_at IS NULL
+        AND (b.payment_expires_at IS NULL OR b.payment_expires_at>datetime('now','+9 hours'))
+        AND (?10 IS NULL OR EXISTS (SELECT 1 FROM spacecloud_blocks s WHERE s.code=b.code AND s.state='blocked'
+          AND s.cancel_requested=0 AND s.room=b.room AND s.date=b.date AND s.start_min=b.start_min AND s.end_min=b.end_min
+          AND s.updated_at=?10 AND s.verified_at IS ?11 AND s.receipt_json IS ?12)))))`)
+    .bind(row.code,row.token,row.mul_no,row.pay_url,row.kind,row.amount,row.merchant_account,row.merchant_userid,deadline,
+      checkedBlock?.updated_at ?? null,checkedBlock?.verified_at ?? null,checkedBlock?.receipt_json ?? null).run();
+  if(!Number(accepted.meta?.changes))return paymentChanged();
   return json({ok:true,url:row.pay_url});
 }
