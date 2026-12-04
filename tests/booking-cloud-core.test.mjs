@@ -57,6 +57,38 @@ test('validation rejects impossible dates, fractional/negative times, bad capaci
   assert(validateBooking({...base,start_min:1380,end_min:1500}).value);
 });
 
+test('new bookings require an eleven-digit 010 mobile number while preserving legacy mobile formats',()=>{
+  for(const [phone,formatted] of [
+    ['01050517281','010-5051-7281'],['010-5051-7281','010-5051-7281'],['010 5051 7281','010-5051-7281'],
+    ['0111234567','011-123-4567'],['01612345678','016-1234-5678'],['0171234567','017-123-4567'],
+    ['01812345678','018-1234-5678'],['0191234567','019-123-4567']
+  ]) assert.equal(validateBooking(value({phone})).value?.phone,formatted,phone);
+  for(const phone of ['010-505-1728','0105051728','010505172811','021234567','03112345678','01212345678','01512345678','011123456','019123456789']) {
+    const result=validateBooking(value({phone}));
+    assert.equal(result.field,'phone',phone);
+    assert.equal(result.message,'휴대전화번호를 확인해 주세요. 010 번호는 11자리입니다.');
+    assert.equal(result.value,undefined);
+  }
+});
+
+test('invalid mobile numbers return a field error before database access, external holds or payment requests',async()=>{
+  const env=setup();env.SPACECLOUD_SYNC_ENABLED='true';
+  let databaseCalls=0,networkCalls=0;
+  env.DB={prepare(){databaseCalls++;throw new Error('invalid phone must not reach the database');}};
+  const old=globalThis.fetch;
+  globalThis.fetch=async()=>{networkCalls++;throw new Error('invalid phone must not request an external hold or payment');};
+  try {
+    for(const phone of ['010-505-1728','021234567','010505172811']) {
+      const result=await send(env,value({phone}));
+      assert.equal(result.status,400,phone);assert.equal(result.data.error,'invalid');assert.equal(result.data.field,'phone');
+      assert.equal(result.data.message,'휴대전화번호를 확인해 주세요. 010 번호는 11자리입니다.');
+    }
+    assert.equal(databaseCalls,0);assert.equal(networkCalls,0);
+    for(const table of ['booking_requests','spacecloud_blocks','booking_payapp_requests'])
+      assert.equal(env.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n,0,table);
+  } finally {globalThis.fetch=old;}
+});
+
 test('submission is idempotent, computes amount on server and does not confirm or create a sale',async()=>{
   const env=setup(),body=value({amount:1});
   const first=await send(env,body),second=await send(env,body);

@@ -17,7 +17,8 @@ export const PAYAPP_SCHEMA = [
     amount INTEGER NOT NULL, token TEXT NOT NULL, mul_no TEXT UNIQUE, pay_url TEXT,
     merchant_account TEXT NOT NULL DEFAULT 'blank' CHECK(merchant_account IN ('blank','gu')), merchant_userid TEXT,
     status TEXT NOT NULL DEFAULT 'creating', provider_state TEXT, provider_stamp TEXT,
-    paid_at TEXT, use_date TEXT, accepted_at TEXT, consent_version TEXT, refund_amount INTEGER NOT NULL DEFAULT 0, failure TEXT, replaced_for TEXT,
+    paid_at TEXT, use_date TEXT, accepted_at TEXT, consent_version TEXT, refund_amount INTEGER NOT NULL DEFAULT 0, failure TEXT,
+    provider_error_code TEXT, provider_error_message TEXT, replaced_for TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now','+9 hours')), updated_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS booking_bundles (
     code TEXT PRIMARY KEY, draft_hash TEXT UNIQUE, name TEXT NOT NULL, room TEXT NOT NULL,
@@ -67,6 +68,10 @@ export async function ensurePayappSchema(env) {
         try{await env.DB.prepare('ALTER TABLE booking_payapp_requests ADD COLUMN replaced_for TEXT').run();}
         catch(error){if(!/duplicate column/i.test(error.message))throw error;}
       }
+      for(const name of ['provider_error_code','provider_error_message'])if(!results.some(column=>column.name===name)) {
+        try {await env.DB.prepare('ALTER TABLE booking_payapp_requests ADD COLUMN '+name+' TEXT').run();}
+        catch(error){if(!/duplicate column/i.test(error.message))throw error;}
+      }
       await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_booking_payapp_replaced ON booking_payapp_requests(replaced_for) WHERE replaced_for IS NOT NULL').run();
       await ensureBookingBundleSchema(env);
     })();
@@ -113,6 +118,25 @@ export function checkoutUrl(env,row) {
   if (!cfg.validOrigin) throw paymentError('PAYAPP_NOT_CONFIGURED', '정식 HTTPS 홈페이지 주소를 확인해 주세요.', 503);
   return cfg.origin + '/booking-status?code=' + encodeURIComponent(row.code) + '&t=' + encodeURIComponent(row.token);
 }
+const providerFailureMessages=Object.freeze({
+  '20020':'페이앱 결제요청 정보를 확인해 주세요.',
+  '30051':'페이앱 판매자 계정의 결제 이용 상태를 확인해 주세요.',
+  '30052':'페이앱 거래금액을 확인해 주세요.',
+  '30053':'페이앱 API 요청을 처리하지 못했습니다. 판매자 결제내역을 확인해 주세요.',
+  '40018':'결제요청 수신 휴대전화번호를 확인해 주세요.',
+  '50054':'페이앱 최소 결제요청 금액을 확인해 주세요.',
+  '70001':'페이앱 HTTPS 연동 주소를 확인해 주세요.',
+  '70010':'페이앱 판매자 아이디와 연동 KEY 설정을 확인해 주세요.',
+  '70020':'페이앱 결제요청 파라미터를 확인해 주세요.',
+  '70040':'페이앱 연동 요청 종류를 확인해 주세요.',
+  '70060':'페이앱 판매자 계정의 결제 권한과 이용 상태를 확인해 주세요.',
+  '70080':'페이앱 결제통보 응답 연결을 확인해 주세요.'
+});
+export function payappProviderFailure(value) {
+  const text=typeof value==='string'?value.trim():'';
+  const code=/^[0-9]{5}$/.test(text)?text:null;
+  return {code,message:providerFailureMessages[code] || '페이앱에서 결제요청을 거절했습니다. 판매자 결제내역을 확인해 주세요.'};
+}
 async function callPayapp(env, fields, cfg = payappConfig(env), requireLive = true) {
   if (!(requireLive ? cfg.ready : cfg.configured)) throw paymentError('PAYAPP_NOT_CONFIGURED', '페이앱 연결 설정을 먼저 완료해 주세요.', 503);
   const requestdate = stamp();
@@ -125,7 +149,13 @@ async function callPayapp(env, fields, cfg = payappConfig(env), requireLive = tr
     const text = await response.text();
     if (text.length > 65536) throw paymentError('PAYAPP_UNCERTAIN', '페이앱 응답을 확인하지 못했습니다.', 502);
     const result = Object.fromEntries(new URLSearchParams(text));
-    if (result.state === '0') throw paymentError('PAYAPP_REJECTED', '페이앱 요청이 거절되었습니다. 판매자 설정과 결제내역을 확인해 주세요.', 502);
+    if (result.state === '0') {
+      // Provider prose may echo request values or credentials. Keep only a
+      // normalized code and our own fixed safe wording, never errorMessage.
+      const provider=payappProviderFailure(result.errno);
+      throw Object.assign(paymentError('PAYAPP_REJECTED', '페이앱 요청이 거절되었습니다. 판매자 설정과 결제내역을 확인해 주세요.', 502),
+        {providerCode:provider.code,providerMessage:provider.message});
+    }
     if (result.state !== '1') throw paymentError('PAYAPP_UNCERTAIN', '페이앱 응답 형식을 확인하지 못했습니다. 판매자 결제내역을 확인해 주세요.', 502);
     return result;
   } catch (error) {
@@ -170,8 +200,10 @@ export async function createPayment(env, { code, kind, label, amount, phone, ema
     if (row.mul_no !== result.mul_no) throw paymentError('PAYAPP_UNCERTAIN', '결제번호 확인이 필요합니다.', 502);
     return { id: result.mul_no, url: checkoutUrl(env,row) };
   } catch (error) {
-    await env.DB.prepare("UPDATE booking_payapp_requests SET status=CASE WHEN status='creating' THEN ?3 ELSE status END,failure=?1,updated_at=datetime('now','+9 hours') WHERE code=?2")
-      .bind(error.code || 'PAYAPP_UNCERTAIN', code,error.code==='PAYAPP_REJECTED'?'failed':'review').run();
+    const provider=error.code==='PAYAPP_REJECTED'?payappProviderFailure(error.providerCode):{code:null,message:null};
+    await env.DB.prepare(`UPDATE booking_payapp_requests SET status=CASE WHEN status='creating' THEN ?3 ELSE status END,
+      failure=?1,provider_error_code=?4,provider_error_message=?5,updated_at=datetime('now','+9 hours') WHERE code=?2`)
+      .bind(error.code || 'PAYAPP_UNCERTAIN', code,error.code==='PAYAPP_REJECTED'?'failed':'review',provider.code,provider.message).run();
     throw error;
   }
 }

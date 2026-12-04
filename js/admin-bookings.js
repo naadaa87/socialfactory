@@ -10,6 +10,16 @@
   function err(e){if(!A.guard(e))A.toast((e.data && e.data.message) || e.message);}
   function url(value){try{var u=new URL(value),canonical=new URL((window.SF_CONFIG || {}).siteUrl || location.origin).origin;return u.protocol==='https:' && (((u.origin===location.origin || u.origin===canonical) && u.pathname==='/booking-status') || u.hostname==='payapp.kr' || u.hostname.endsWith('.payapp.kr'))?u.href:'';}catch(e){return '';}}
   function paymentLink(value){var u=url(value);return u?'<div class="acts"><a class="btn btn-light btn-sm" href="'+esc(u)+'" target="_blank" rel="noopener noreferrer">결제 링크 열기</a><button class="btn btn-light btn-sm" type="button" data-copy-payment="'+esc(u)+'">링크 복사</button></div>':'';}
+  function paymentFailureStatus(r,syncState){
+    var messages={PAYAPP_REJECTED:'페이앱에서 발급이 거절되었습니다. 상세 사유 기록이 없습니다.',
+      PAYAPP_NOT_CONFIGURED:'페이앱 연결 설정을 확인해 주세요. 결제 링크가 발급되지 않았습니다.',
+      PAYAPP_UNCERTAIN:'판매자 결제내역을 확인하기 전에는 중복 발급하지 마세요.'};
+    if(!Object.prototype.hasOwnProperty.call(messages,r.payment_failure))return '';
+    var title=r.payment_failure==='PAYAPP_UNCERTAIN'?'결제 링크 발급 결과 확인 필요':'결제 링크 발급 실패';
+    var code=/^\d{5}$/.test(r.payment_error_code || '')?' · 오류 코드 '+esc(r.payment_error_code):'';
+    var released=syncState==='released'?' · 시간 해제 완료':'';
+    return '<p class="small"><strong>'+title+'</strong>'+code+' · '+esc(r.payment_error_message || messages[r.payment_failure])+released+'</p>';
+  }
   function hm(min){return (min>=1440?'익일 ':'')+String(Math.floor(min%1440/60)).padStart(2,'0')+':'+String(min%60).padStart(2,'0');}
   var noticeKinds={received:'신청 접수',payment_ready:'결제 링크 안내',unpaid_expired:'미결제 만료',confirmed:'예약 확정',cancelled:'예약 취소',
     partial:'부분환불',review:'결제 확인 필요',paid_delay:'결제 후 확정 지연',sync_issue:'연동 확인 필요',sync_outage:'대관 연동 장애',bundle_confirmed:'일괄대관 결제 완료'};
@@ -66,7 +76,9 @@
       var operatorNotice=r.status==='confirmed' && r.payment_status==='paid' && r.paid_at && !Number(r.refund_amount)?'<div class="acts"><button class="btn btn-light btn-sm" type="button" data-booking-action="notify-operators" data-code="'+esc(r.code)+'">운영자 결제 문자 보내기</button></div><p class="small muted">발송 기록이 없는 운영자에게만 결제 문자를 보냅니다.</p>':'';
       var customerDelivery=(r.notifications || []).find(function(n){return n.kind==='confirmed' && n.recipient==='customer';});
       var customerNotice=r.status==='confirmed' && r.payment_status==='paid' && r.paid_at && !Number(r.refund_amount) && (!customerDelivery || ['queued','skipped'].includes(customerDelivery.state))?'<div class="acts"><button class="btn btn-light btn-sm" type="button" data-booking-action="notify-customer" data-code="'+esc(r.code)+'">고객 예약 확정 알림톡 보내기</button></div>':'';
-      return '<details class="card mt"><summary><b>'+esc(r.code)+' · '+esc(r.customer_name)+'</b> — '+esc(r.date)+' '+esc(hm(r.start_min))+'–'+esc(hm(r.end_min))+' · '+esc(r.room.replace('r',''))+'번룸 · '+esc(labels[r.status] || r.status)+A.optionBadges(r)+A.requestNote(r)+'</summary><div class="mt"><p>'+esc(r.phone)+' · '+esc(r.company || '개인')+' · '+esc(r.people)+'명 · '+A.won(r.amount)+'</p><p>활용 목적: '+esc(purposes[r.purpose] || r.purpose)+' '+esc(r.purpose_detail || '')+'</p><p class="small muted">결제 상태: '+esc(labels[r.payment_status] || r.payment_status || '미결제')+(r.expires_at?' · 신청 확보 기한: '+esc(r.expires_at):'')+'</p>'+
+      var requestDisplay=syncState==='released' && r.memo==='결제요청 미발행: 외부 시간 해제 중'
+        ? Object.assign({},r,{memo:'결제요청 미발행: 외부 시간 해제 완료'}) : r;
+      return '<details class="card mt"><summary><b>'+esc(r.code)+' · '+esc(r.customer_name)+'</b> — '+esc(r.date)+' '+esc(hm(r.start_min))+'–'+esc(hm(r.end_min))+' · '+esc(r.room.replace('r',''))+'번룸 · '+esc(labels[r.status] || r.status)+paymentFailureStatus(r,syncState)+A.optionBadges(r)+A.requestNote(requestDisplay)+'</summary><div class="mt"><p>'+esc(r.phone)+' · '+esc(r.company || '개인')+' · '+esc(r.people)+'명 · '+A.won(r.amount)+'</p><p>활용 목적: '+esc(purposes[r.purpose] || r.purpose)+' '+esc(r.purpose_detail || '')+'</p><p class="small muted">결제 상태: '+esc(labels[r.payment_status] || r.payment_status || '미결제')+(r.expires_at?' · 신청 확보 기한: '+esc(r.expires_at):'')+'</p>'+
         automatic+retry+reissue+reissueInfo+(r.laptop_fee?'<p class="small muted">노트북 1대 '+A.won(r.laptop_fee)+' 포함</p>':'')+laptop+notificationStatus(r.notifications)+customerNotice+operatorNotice+approval+
         paymentLink(r.payment_url)+(canCancel&&syncState!=='review'?'<div class="acts"><button class="btn btn-light btn-sm" type="button" data-booking-action="cancel" data-code="'+esc(r.code)+'">'+(syncEnabled?'신청 취소 · 확보 시간 해제':'신청 취소 · 미결제 링크 닫기')+'</button></div>':'')+'</div></details>';
     }).join(''):A.emptyMsg('접수된 예약 신청이 없습니다.');
