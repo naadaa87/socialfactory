@@ -34,8 +34,8 @@ async function fixture(t,{synchronized=true,holdMinutes,allowIssue=false}={}) {
     const created=kstTimestamp(clock-age*60000);
     sqlite.prepare(`INSERT INTO booking_requests(code,submission_id,fingerprint,status,room,date,start_min,end_min,people,
       customer_name,phone,purpose,amount,consent,notice_version,payment_status,payment_id,paid_at,approved_at,created_at,updated_at,payment_expires_at,payment_link_mode,reissued_from)
-      VALUES(?,?,'test',?,'r2',?,?,?,40,'테스트','01012345678','meeting',220000,1,'test',?,'123456',?,?,?,?,?,?,?)`)
-      .run(code,code,status,date,start,start+480,paymentStatus,paidAt,paymentStatus==='sync_pending'?null:created,created,created,expiry,mode,reissued?'B-OLD-EXPIRED':null);
+      VALUES(?,?,'test',?,'r2',?,?,?,40,'테스트','01012345678','meeting',220000,1,'test',?,?,?,?,?,?,?,?,?)`)
+      .run(code,code,status,date,start,start+480,paymentStatus,paymentStatus==='sync_pending'?null:'123456',paidAt,paymentStatus==='sync_pending'?null:created,created,created,expiry,mode,reissued?'B-OLD-EXPIRED':null);
     if(paymentStatus!=='sync_pending')sqlite.prepare(`INSERT INTO booking_payapp_requests(code,kind,label,amount,token,mul_no,status,paid_at,merchant_userid)
       VALUES(?,'room','테스트 청구',220000,'private-provider-token','123456',?,?,'test-merchant')`).run(code,providerStatus,paidAt);
     if(synchronized)sqlite.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,state,created_at,updated_at,verified_at)

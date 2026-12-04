@@ -97,6 +97,30 @@ test('checkout waits for a fresh verification, then continues only the submitted
   assert.equal(calls.filter(c=>c.body).every(c=>c.body.code==='BTEST' && c.body.t==='private-token' && c.body.consent===true),true);
 });
 
+test('a consented first invoice continues once as soon as it is issued, including when calendar proof still needs refreshing',async()=>{
+  const preparation={...pending,status:'payment_preparing',can_prepare_payment:true,booking:{...pending.booking,payment_status:'sync_pending'}};
+  const checkoutBodies=[];let status=preparation;
+  const h=harness(async(_url,options)=>{
+    if(options.method!=='POST')return response(status);
+    checkoutBodies.push(JSON.parse(options.body));
+    return response(checkoutBodies.length<3?{ok:true,pending:true}:{ok:true,url:'https://payapp.kr/issued-checkout'});
+  });
+  await h.flush();
+  assert.equal(h.node('payment-consent').hidden,false);
+  assert.match(h.node('payment-message').textContent,/페이앱으로 결제하기를 눌러 주세요/);
+  await h.poll();assert.equal(checkoutBodies.length,0);assert.deepEqual(h.navigations,[]);
+  h.node('payment-agree').checked=true;h.node('payment-consent').events.submit({preventDefault(){}});await h.flush();
+  assert.match(h.node('payment-open').textContent,/결제 링크 준비 중/);
+  await h.poll();assert.equal(checkoutBodies.length,1);assert.deepEqual(h.navigations,[]);
+  status={...pending,can_prepare_payment:false};
+  await h.poll();assert.equal(checkoutBodies.length,2);assert.deepEqual(h.navigations,[]);
+  await h.poll();assert.equal(checkoutBodies.length,2,'an issued invoice gets only one continuation without a fresh receipt');
+  status={...status,can_pay:true};
+  await h.poll();assert.equal(checkoutBodies.length,3);
+  assert(checkoutBodies.every(body=>body.code==='BTEST' && body.t==='private-token' && body.consent===true));
+  assert.deepEqual(h.navigations,['https://payapp.kr/issued-checkout']);
+});
+
 test('blocked automatic navigation offers a temporary direct link after verification',async()=>{
   const verifiedUrl='https://payapp.kr/verified-checkout';
   const h=harness(async(_url,options)=>response(options.method==='POST'?{ok:true,url:verifiedUrl}:{...pending,can_pay:true}),{blockedNavigation:true});
@@ -274,7 +298,7 @@ test('customer support links open only the official chat without embedding payme
   assert.equal(chatLinks.length,2);assert(chatLinks.every(link=>link[1]==='https://pf.kakao.com/_uTiFX/chat'));
   assert(html.indexOf('id="payment-help"')>html.indexOf('id="payment-message"'));
   assert(html.indexOf('id="payment-help"')<html.indexOf('id="payment-detail"'));
-  assert.match(html,/결제창 직접 열기/);assert.match(html,/checkout-kakao-support-20261204/);
+  assert.match(html,/결제창 직접 열기/);assert.match(html,/checkout-first-invoice-resume-20261204/);
 });
 
 test('an owned blocked hold awaiting issuance explains link preparation rather than waiting for a nonexistent payment',async()=>{

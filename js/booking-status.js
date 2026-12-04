@@ -8,7 +8,7 @@
   var help=document.getElementById('payment-help'),helpMessage=document.getElementById('payment-help-message'),helpCode=document.getElementById('payment-help-code');
   var copyCode=document.getElementById('payment-copy-code'),copyFeedback=document.getElementById('payment-copy-feedback'),contact=document.getElementById('payment-contact');
   var params=new URLSearchParams(location.search),code=params.get('code') || '',token=params.get('t') || '';
-  var timer,handoffTimer,polls=0,checking=false,posting=false,cancelling=false,checkoutRequested=false,latest=null,pageGeneration=0;
+  var timer,handoffTimer,polls=0,checking=false,posting=false,cancelling=false,checkoutRequested=false,waitingForInvoice=false,latest=null,pageGeneration=0;
   var receipt=/^[A-Za-z0-9_-]{4,64}$/.test(code)?code:'';
   var reissueMessage='새로 신청하지 마시고, 위 접수·청구번호로 담당자에게 기존 예약의 결제 링크 재발급 가능 여부를 문의해 주세요.';
   function support(visible,text){
@@ -36,6 +36,7 @@
   }
   function stopCheckout(text){
     checkoutRequested=false;
+    waitingForInvoice=false;
     clearTimeout(handoffTimer);
     fallback.hidden=true;
     fallback.removeAttribute('href');
@@ -137,7 +138,10 @@
     }else if(deadlineElapsed){
       title.textContent='결제 기한이 지났습니다';message.textContent='기존 결제 링크로는 현재 결제를 진행할 수 없습니다. '+reissueMessage;
     }else if(j.status==='payment_preparing'){
-      title.textContent='결제 링크를 준비하고 있습니다';message.textContent='예약 시간을 확보했습니다. 페이앱 결제 링크를 준비하고 있으니 잠시 기다려 주세요. 진행이 멈추면 새로 신청하지 마시고 카카오톡으로 문의해 주세요.';poll();
+      title.textContent='결제 링크를 준비하고 있습니다';
+      message.textContent=j.can_prepare_payment && !checkoutRequested
+        ?'예약 시간을 확보했습니다. 아래 예약 내용을 확인한 뒤 페이앱으로 결제하기를 눌러 주세요.'
+        :'예약 시간을 확보했습니다. 페이앱 결제 링크를 준비하고 있으니 잠시 기다려 주세요. 진행이 멈추면 새로 신청하지 마시고 카카오톡으로 문의해 주세요.';poll();
     }else if(j.status==='sync_pending' || ['pending','blocking','verifying'].indexOf(sync.state)!==-1){
       title.textContent='스페이스클라우드 일정을 확인하고 있습니다';message.textContent=sync.message || '신청한 시간을 다른 예약 채널에서도 확보한 뒤 결제할 수 있습니다. 잠시 기다려 주세요.';poll();
     }else{
@@ -162,17 +166,19 @@
     if(phone && !phone.disabled && !/^01[016789]\d{7,8}$/.test(phone.value.replace(/\D/g,''))){
       stopCheckout('결제자 휴대폰 번호를 확인해 주세요.');phone.focus();return Promise.resolve();
     }
-    var generation=pageGeneration;
+    var generation=pageGeneration,preparingInvoice=latest && latest.can_prepare_payment===true;
     clearTimeout(timer);posting=true;checkoutRequested=true;controls();
     pay.textContent='페이앱 연결 확인 중…';
     feedback.textContent='결제 가능 상태를 확인하고 있습니다.';
     return request('/api/booking/payment-status',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,t:token,consent:agree.checked,...(booker && !booker.disabled ? {name:booker.value.trim()} : {}),...(phone && !phone.disabled ? {phone:phone.value} : {})})}).then(function(j){
       if(generation!==pageGeneration || !checkoutRequested || !agree.checked)return;
       if(j.pending){
-        title.textContent='결제 직전 일정을 다시 확인하고 있습니다';
+        preparingInvoice=preparingInvoice || j.preparing_payment===true;
+        waitingForInvoice=preparingInvoice;
+        title.textContent=preparingInvoice?'결제 링크를 준비하고 있습니다':'결제 직전 일정을 다시 확인하고 있습니다';
         message.textContent=j.message || '스페이스클라우드 최신 일정을 확인하고 있습니다.';
-        pay.textContent='예약 시간 확인 중…';
-        feedback.textContent='이 화면을 열어 두세요. 시간 확인이 끝나면 페이앱으로 이동합니다.';
+        pay.textContent=preparingInvoice?'결제 링크 준비 중…':'예약 시간 확인 중…';
+        feedback.textContent=preparingInvoice?'이 화면을 열어 두세요. 결제 링크가 준비되면 최신 일정을 확인한 뒤 페이앱으로 이동합니다.':'이 화면을 열어 두세요. 시간 확인이 끝나면 페이앱으로 이동합니다.';
         support(true,'최신 예약 시간을 확인하고 있습니다. 진행이 멈추면 새로 신청하지 마시고 접수번호로 카카오톡 문의해 주세요.');
         poll();return;
       }
@@ -202,8 +208,13 @@
     return request('/api/booking/payment-status?code='+encodeURIComponent(code)+'&t='+encodeURIComponent(token)).then(function(j){
       if(generation!==pageGeneration)return;
       show(j);
-      // Continue only the checkout explicitly requested on this page, after a fresh receipt.
-      if(checkoutRequested && j.can_pay && !j.needs_phone && !j.needs_booker_name && agree.checked)return openPayment();
+      // A newly issued invoice gets one continuation through the server's checkout check.
+      // Subsequent pending responses wait for a fresh calendar receipt.
+      var invoiceReady=waitingForInvoice && j.can_start_payment && !j.can_prepare_payment;
+      if(checkoutRequested && (j.can_pay || invoiceReady) && !j.needs_phone && !j.needs_booker_name && agree.checked){
+        waitingForInvoice=false;
+        return openPayment();
+      }
     }).catch(function(e){
       if(generation!==pageGeneration)return;
       form.hidden=true;cancel.hidden=true;title.textContent='예약·결제 상태를 확인하지 못했습니다';

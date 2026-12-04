@@ -8,7 +8,7 @@ import { wakeCloudRunner,readCloudCheckoutHold } from '../../_lib/spacecloud-run
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
 import { bookingHoldMatchesSql } from '../../_lib/booking-hold-scope.js';
 
-import { bookingPaymentOpen,bookingPaymentDeadline } from '../../_lib/booking-checkout.js';
+import { bookingPaymentOpen,bookingPaymentDeadline,completedUnpaidSyncCandidate,issueUnpaidBookingCheckout,queueUnpaidCheckoutVerification } from '../../_lib/booking-checkout.js';
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
 const capacityFailure=()=>json({ok:false,error:'cloud-admission-unavailable',message:'온라인 예약 연동을 점검 중입니다. 잠시 후 다시 시도하거나 담당자에게 문의해 주세요.'},503);
@@ -32,6 +32,18 @@ export async function paymentContext(env,code,token) {
   const booking=(row?.kind==='room' || block) ? await getBooking(env,code) : null;
   return {row,block,booking};
 }
+const preparingRoomPayment = (booking,block) => booking?.status==='awaiting_payment' && booking.payment_status==='sync_pending'
+  && block?.state==='blocked' && !block.cancel_requested;
+const pendingRoomPayment = () => json({ok:true,pending:true,preparing_payment:true,message:'확보한 일정의 결제 링크를 준비하고 있습니다.'},202);
+
+async function readCheckoutScope(env,booking,block) {
+  const startedAt=Date.now();
+  const scope=block.end_min-block.start_min===1500
+    ? {...block,booking_start_min:booking.start_min,booking_end_min:booking.end_min} : block;
+  const receipt=await readCloudCheckoutHold(env,scope);
+  return {startedAt,receipt:validCheckoutRead(receipt,block,startedAt)?receipt:null};
+}
+
 const publicSync = block => block ? {state:block.state,message:({pending:'외부 예약 시간을 확인하고 있습니다.',blocking:'스페이스클라우드 시간을 확보하고 있습니다.',
   blocked:'예약 시간을 확보했습니다. 결제 직전 일정을 다시 확인합니다.',releasing:'결제 취소를 확인했습니다. 예약 시간 확보를 해제하고 있습니다.',
   released:'예약 시간 확보가 해제되었습니다.',review:'담당자가 외부 예약 상태를 확인하고 있습니다. 추가 결제 없이 기다려 주세요.',conflict:'선택한 시간에 다른 예약이 있어 결제를 진행할 수 없습니다.'})[block.state]} : null;
@@ -49,6 +61,8 @@ export async function onRequestGet({request,env}) {
   const deadline=knownDeadline && row?.kind==='room'?bookingPaymentDeadline(env,booking,!!block):NaN;
   const paymentDeadline=Number.isFinite(deadline)?kstTimestamp(deadline).replace(' ','T')+'+09:00':null;
   const bundleDraftReady=!!(bundle && !row && !voided && bookingBundleOpen(bundle) && payappConfig(env).ready);
+  const canPrepareRoom=!row && preparingRoomPayment(booking,block) && payappConfig(env).ready
+    && !!await completedUnpaidSyncCandidate(env,code);
   const eligible=bundleDraftReady || !!(row && payappPaymentConfig(env,row).configured && ['requested','pending'].includes(row.status) && validPayappUrl(row.pay_url)
     && (!bundle || (!voided && bookingBundleOpen(bundle))) && (row.kind!=='room' || bookingPaymentOpen(env,booking,!!block)) && (!block || (block.state==='blocked' && !block.cancel_requested)));
   let fresh=!block;
@@ -76,7 +90,7 @@ export async function onRequestGet({request,env}) {
     payment_deadline:paymentDeadline,payment_deadline_elapsed:paymentDeadline!==null && deadline<=Date.now(),
     booking:booking ? {room:booking.room,date:booking.date,start_min:booking.start_min,end_min:booking.end_min,people:booking.people,status:booking.status,payment_status:booking.payment_status,selected_options:booking.selected_options} : null,
     ...(booking?{selected_options:booking.selected_options}:{}),
-    ...(bundle ? { bundle, needs_phone:eligible && !hasPayerPhone, needs_booker_name:eligible && !hasBookerName,...confirmation } : {}), sync:publicSync(block),can_start_payment:eligible,can_pay:eligible && fresh,can_cancel:canCancel});
+    ...(bundle ? { bundle, needs_phone:eligible && !hasPayerPhone, needs_booker_name:eligible && !hasBookerName,...confirmation } : {}), sync:publicSync(block),can_start_payment:eligible || canPrepareRoom,can_prepare_payment:canPrepareRoom,can_pay:eligible && fresh,can_cancel:canCancel});
 }
 
 export async function onRequestPost({request,env,waitUntil}) {
@@ -88,6 +102,7 @@ export async function onRequestPost({request,env,waitUntil}) {
   if(!context)return json({ok:false,message:'결제 확인 링크를 확인해 주세요.'},404);
   let {row}=context;
   const {block,booking,bundle,voided,hasBookerName,hasPayerPhone}=context;
+  if(!row && !bundle && preparingRoomPayment(booking,block))return prepareRoomPayment(env,booking,waitUntil);
   if(voided || (row && (row.replaced_for || !['requested','pending'].includes(row.status) || !validPayappUrl(row.pay_url))) || (!row && !bundle))
     return json({ok:false,message:'현재 결제를 진행할 수 없습니다. 담당자에게 확인해 주세요.'},409);
   if(row ? !payappPaymentConfig(env,row).configured : !payappConfig(env).ready)
@@ -126,12 +141,10 @@ export async function onRequestPost({request,env,waitUntil}) {
           await scheduleBookingNotices(env,waitUntil,{integrationFailed:true});
           return capacityFailure();
         }
-        directStartedAt=Date.now();
-        const scope=block.end_min-block.start_min===1500
-          ? {...block,booking_start_min:booking.start_min,booking_end_min:booking.end_min} : block;
-        const receipt=await readCloudCheckoutHold(env,scope);
-        if(validCheckoutRead(receipt,block,directStartedAt))directReceipt=receipt;
-        else {
+        const checked=await readCheckoutScope(env,booking,block);
+        directStartedAt=checked.startedAt;
+        directReceipt=checked.receipt;
+        if(!directReceipt) {
           // Do not clear a receipt that was refreshed while the direct read was running.
           try {await requireVerifiedBlock(env,booking);}
           catch {
@@ -180,4 +193,36 @@ export async function onRequestPost({request,env,waitUntil}) {
       checkedBlock?.updated_at ?? null,checkedBlock?.verified_at ?? null,checkedBlock?.receipt_json ?? null).run();
   if(!Number(accepted.meta?.changes))return paymentChanged();
   return json({ok:true,url:row.pay_url});
+}
+
+// This path only starts the first unpaid invoice for the token's original booking.
+// Server-side amount, original hold and fresh provider proof are rechecked at the claim.
+async function prepareRoomPayment(env,booking,waitUntil) {
+  if(!payappConfig(env).ready)return json({ok:false,message:'결제 연결 설정을 확인하고 있습니다. 담당자에게 문의해 주세요.'},503);
+  const candidate=await completedUnpaidSyncCandidate(env,booking.code);
+  if(!candidate)return pendingRoomPayment();
+  try {await assertCloudAdmission(env);}
+  catch {
+    await scheduleBookingNotices(env,waitUntil,{integrationFailed:true});
+    return capacityFailure();
+  }
+  const {block}=candidate;
+  let directReceipt=null,directStartedAt=0;
+  if(Date.now()-block.verified_at>30000) {
+    const checked=await readCheckoutScope(env,candidate.booking,block);
+    directReceipt=checked.receipt;
+    directStartedAt=checked.startedAt;
+    if(!directReceipt) {
+      if(await queueUnpaidCheckoutVerification(env,block))await wakeCloudRunner(env,{waitUntil});
+      return pendingRoomPayment();
+    }
+  }
+  try {
+    const result=await issueUnpaidBookingCheckout(env,{...candidate,directReceipt,directStartedAt});
+    if(result?.issued)await scheduleBookingNotices(env,waitUntil,{code:booking.code});
+    return pendingRoomPayment();
+  }catch(error){
+    if(error?.code==='sync-not-ready')return pendingRoomPayment();
+    return json({ok:false,message:'결제 링크 발급 상태를 확인해야 합니다. 담당자에게 문의해 주세요.'},503);
+  }
 }
