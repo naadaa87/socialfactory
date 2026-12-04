@@ -1,0 +1,147 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+import {prepareBookings} from '../functions/_lib/booking.js';
+import {onRequestGet} from '../functions/api/admin/booking-requests.js';
+
+const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
+const origin='https://example.test';
+async function fixture(t) {
+  const sqlite=new DatabaseSync(':memory:');sqlite.exec(read('schema.sql'));t.after(()=>sqlite.close());
+  const DB={prepare(sql){let args=[];const q={bind(...values){args=values;return q;},async first(){return sqlite.prepare(sql).get(...args)||null;},
+    async all(){return {results:sqlite.prepare(sql).all(...args)};},async run(){return {meta:sqlite.prepare(sql).run(...args)};}};return q;},
+    async batch(statements){sqlite.exec('BEGIN');try{const results=[];for(const q of statements)results.push(await q.run());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}}};
+  const env={DB,ADMIN_KEY:'test-payment-failure-admin'};await prepareBookings(env);let index=0;
+  const add=(code,{kind='room',status='failed',failure='PAYAPP_REJECTED',providerCode=null,message='PRIVATE_RAW_PROVIDER_MESSAGE',paymentUrl=null}={})=>{
+    const date='2099-12-'+String(++index).padStart(2,'0');
+    sqlite.prepare(`INSERT INTO booking_requests(code,submission_id,fingerprint,status,room,date,start_min,end_min,people,
+      customer_name,phone,purpose,amount,consent,notice_version,payment_status,payment_url,memo)
+      VALUES(?,?,?,'cancelled','r2',?,600,1080,40,'예약자','010-1234-5678','meeting',220000,1,'test','cancelled',?,'결제요청 미발행: 외부 시간 해제 중')`)
+      .run(code,code,'test-'+code,date,paymentUrl);
+    sqlite.prepare(`INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status,failure,provider_error_code,provider_error_message)
+      VALUES(?,?,'테스트 청구',220000,'PRIVATE_CHECKOUT_TOKEN',?,?,?,?)`).run(code,kind,status,failure,providerCode,message);
+    sqlite.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,state,created_at,updated_at)
+      VALUES(?,'r2',?,600,1080,?,'PRIVATE_BLOCK_TOKEN','released',1,2)`).run(code,date,'marker-'+code);
+  };
+  const list=async(admin=true)=>{
+    const response=await onRequestGet({env,request:new Request(origin+'/api/admin/booking-requests',{headers:admin?{authorization:'Bearer '+env.ADMIN_KEY}:{}})});
+    return {response,body:await response.json()};
+  };
+  return {sqlite,env,add,list};
+}
+
+test('admin failure diagnostics use exact room invoices and fixed messages without exposing provider prose or secrets',async t=>{
+  const f=await fixture(t);
+  f.add('B-LEGACY');
+  f.add('B-KNOWN',{providerCode:'40018',message:'PRIVATE_KEY=secret phone=01012345678 <img src=x onerror=alert(1)>'});
+  f.add('B-UNKNOWN',{providerCode:'54321'});
+  f.add('B-BADCODE',{providerCode:'70010&PRIVATE_KEY=secret'});
+  f.add('B-OTHERKIND',{kind:'office',providerCode:'40018'});
+  f.add('B-BADFAILURE',{failure:'<script>PRIVATE_KEY</script>',providerCode:'40018'});
+  f.add('B-UNCERTAIN',{status:'review',failure:'PAYAPP_UNCERTAIN',providerCode:'40018'});
+  const before=f.sqlite.prepare('SELECT * FROM booking_payapp_requests ORDER BY code').all();
+  const {response,body}=await f.list();assert.equal(response.status,200);
+  const rows=new Map(body.results.map(row=>[row.code,row]));
+  assert.equal(rows.get('B-LEGACY').payment_failure,'PAYAPP_REJECTED');
+  assert.equal(rows.get('B-LEGACY').payment_error_code,null);
+  assert.equal(rows.get('B-LEGACY').payment_error_message,'페이앱에서 발급이 거절되었습니다. 상세 사유 기록이 없습니다.');
+  assert(!rows.get('B-LEGACY').payment_error_message.includes('휴대전화'));
+  assert.equal(rows.get('B-KNOWN').payment_error_code,'40018');
+  assert.equal(rows.get('B-KNOWN').payment_error_message,'결제요청 수신 휴대전화번호를 확인해 주세요.');
+  assert.equal(rows.get('B-UNKNOWN').payment_error_code,'54321');
+  assert.equal(rows.get('B-UNKNOWN').payment_error_message,'페이앱에서 결제요청을 거절했습니다. 판매자 결제내역을 확인해 주세요.');
+  assert.equal(rows.get('B-BADCODE').payment_error_code,null);
+  for(const code of ['B-OTHERKIND','B-BADFAILURE']) {
+    assert.equal(rows.get(code).payment_failure,null);assert.equal(rows.get(code).payment_error_message,null);
+  }
+  assert.equal(rows.get('B-UNCERTAIN').payment_failure,'PAYAPP_UNCERTAIN');
+  assert.equal(rows.get('B-UNCERTAIN').payment_error_code,null);
+  assert.match(rows.get('B-UNCERTAIN').payment_error_message,/중복 발급하지 마세요/);
+  assert(!JSON.stringify(body).includes('PRIVATE_'));assert(!JSON.stringify(body).includes('<img'));
+  assert.deepEqual(f.sqlite.prepare('SELECT * FROM booking_payapp_requests ORDER BY code').all(),before);
+  assert.equal(rows.get('B-LEGACY').memo,'결제요청 미발행: 외부 시간 해제 중');
+  const denied=await f.list(false);assert.equal(denied.response.status,401);assert(!JSON.stringify(denied.body).includes('B-LEGACY'));
+});
+
+test('successful or active invoices do not display stale failures and retain existing payment links',async t=>{
+  const f=await fixture(t),paymentUrl=origin+'/booking-status?code=B-ACTIVE&t=current-checkout';
+  for(const status of ['creating','requested','pending','paid','partial_refund','refunded'])
+    f.add('B-'+status.toUpperCase(),{status,providerCode:'40018',paymentUrl});
+  const {response,body}=await f.list();assert.equal(response.status,200);
+  for(const row of body.results) {
+    assert.equal(row.payment_failure,null);assert.equal(row.payment_error_code,null);assert.equal(row.payment_error_message,null);
+    assert.equal(row.payment_url,paymentUrl);
+  }
+});
+
+function uiHarness(rows) {
+  const nodes=new Map();let created=0;
+  const node=key=>{
+    if(nodes.has(key))return nodes.get(key);
+    const children=[],element={innerHTML:'',textContent:'',value:'',hidden:false,checked:false,disabled:false,dataset:{},children,
+      clientWidth:1000,scrollWidth:1000,classList:{add(){},remove(){},toggle(){}},listeners:{},
+      addEventListener(type,fn){this.listeners[type]=fn;},setAttribute(){},removeAttribute(){},add(item){children.push(item);},focus(){},
+      replaceChildren(...items){children.splice(0,children.length,...items);},append(...items){children.push(...items);},appendChild(item){children.push(item);},
+      querySelector:selector=>node(selector),querySelectorAll:()=>[],getBoundingClientRect:()=>({width:720,left:0})};
+    Object.defineProperties(element,{firstChild:{get:()=>children[0]},lastChild:{get:()=>children.at(-1)},childElementCount:{get:()=>children.length}});
+    nodes.set(key,element);return element;
+  };
+  const document={querySelector:node,querySelectorAll:()=>[],getElementById:id=>node('#'+id),addEventListener(){},
+    createElement:tag=>node('created-'+tag+'-'+(++created)),body:node('body'),hidden:false};
+  const window={SF_CONFIG:{siteUrl:origin},addEventListener(){},scrollTo(){}};
+  const context=vm.createContext({window,document,sessionStorage:{removeItem(){}},location:{hash:'',pathname:'/admin',origin},
+    history:{replaceState(){}},setTimeout(){},clearTimeout(){},setInterval(){},navigator:{},console,AbortController,URL,
+    fetch:async()=>{throw Error('No network expected');},Option:function(text,value){this.text=text;this.value=value;}});
+  // Use the actual shared requestNote fallback rather than a rendering stub.
+  vm.runInContext(read('js/admin.js').replace(/  api\("\/api\/admin\/session"\)\.then\(showApp\)\.catch\([^\n]+\);/,''),context);
+  const A=window.SF_ADMIN;
+  A.api=async path=>path==='/api/admin/booking-requests'?{results:rows,sync:{enabled:true,ready:true}}:{ready:true,results:[],inquiries:[]};
+  vm.runInContext(read('js/admin-bookings.js'),context);
+  return {A,node};
+}
+const uiRow={code:'B-FAILURE',customer_name:'예약자',date:'2099-12-22',start_min:600,end_min:1080,room:'r2',people:40,
+  status:'cancelled',payment_status:'cancelled',amount:220000,phone:'010-1234-5678',purpose:'meeting',sync_state:'released',
+  memo:'결제요청 미발행: 외부 시간 해제 중',payment_failure:'PAYAPP_REJECTED',payment_error_code:null,
+  payment_error_message:'페이앱에서 발급이 거절되었습니다. 상세 사유 기록이 없습니다.'};
+
+test('collapsed admin summaries distinguish failed issuance, completed release and uncertain results while preserving the current link',async()=>{
+  const activeUrl=origin+'/booking-status?code=B-ACTIVE&t=normal';
+  const h=uiHarness([uiRow,{...uiRow,code:'B-KNOWN',payment_error_code:'40018',payment_error_message:'결제요청 수신 휴대전화번호를 확인해 주세요.'},
+    {...uiRow,code:'B-REVIEW',status:'payment_review',payment_status:'review',sync_state:'blocked',payment_failure:'PAYAPP_UNCERTAIN',payment_error_message:'판매자 결제내역 확인 전 중복 발급하지 마세요.'},
+    {...uiRow,code:'B-ACTIVE',status:'awaiting_payment',payment_status:'pending',sync_state:'blocked',payment_failure:null,payment_error_message:null,payment_url:activeUrl}]);
+  await h.A.LOAD.booking();const markup=h.node('#booking-request-list').innerHTML;
+  const summaries=[...markup.matchAll(/<details class="card mt"><summary>([\s\S]*?)<\/summary>/g)].map(match=>match[1]);
+  assert.match(summaries[0],/결제 링크 발급 실패/);assert.match(summaries[0],/상세 사유 기록이 없습니다/);assert.match(summaries[0],/시간 해제 완료/);
+  assert(!summaries[0].includes('해제 중'));assert(!summaries[0].includes('휴대전화'));
+  assert.match(summaries[1],/오류 코드 40018/);assert.match(summaries[1],/수신 휴대전화번호/);
+  assert.match(summaries[2],/결제 링크 발급 결과 확인 필요/);assert(!summaries[2].includes('발급 실패'));assert(!summaries[2].includes('시간 해제 완료'));
+  assert(!summaries[3].includes('발급 실패'));assert(!summaries[3].includes('상세 사유'));
+  assert.match(markup,/결제 링크 열기/);assert(markup.includes('href="'+activeUrl.replace('&','&amp;')+'"'));
+});
+
+test('admin failure markup escapes injected values and ignores unsupported failure identifiers',async()=>{
+  const h=uiHarness([{...uiRow,payment_error_code:'<script>1</script>',payment_error_message:'<img src=x onerror=alert(1)>'},
+    {...uiRow,code:'B-UNSUPPORTED',payment_failure:'<svg onload=alert(1)>',payment_error_message:'DO_NOT_RENDER'}]);
+  await h.A.LOAD.booking();const markup=h.node('#booking-request-list').innerHTML;
+  assert.match(markup,/&lt;img src=x onerror=alert\(1\)&gt;/);assert(!markup.includes('<img'));assert(!markup.includes('<script>'));assert(!markup.includes('<svg'));
+  assert(!markup.includes('DO_NOT_RENDER'));
+  assert.match(read('admin.html'),/admin-bookings\.js\?v=payment-failure-20261204/);
+});
+
+test('only the exact released system memo is corrected for display while original rows and customer requests remain unchanged',async()=>{
+  const rows=[
+    {...uiRow,code:'B-RELEASED'},
+    {...uiRow,code:'B-RELEASING',sync_state:'releasing'},
+    {...uiRow,code:'B-CUSTOM-MEMO',memo:uiRow.memo+' · 운영자 확인 필요'},
+    {...uiRow,code:'B-CUSTOMER',requests:'고객 요청: <마이크 2대> 준비 여부를 알려 주세요.'}
+  ].map(Object.freeze),before=structuredClone(rows),h=uiHarness(rows);
+  await h.A.LOAD.booking();
+  const summaries=[...h.node('#booking-request-list').innerHTML.matchAll(/<details class="card mt"><summary>([\s\S]*?)<\/summary>/g)].map(match=>match[1]);
+  assert.match(summaries[0],/요청·메모<\/b> 결제요청 미발행: 외부 시간 해제 완료/);assert(!summaries[0].includes('해제 중'));
+  assert.match(summaries[1],/요청·메모<\/b> 결제요청 미발행: 외부 시간 해제 중/);assert(!summaries[1].includes('시간 해제 완료'));
+  assert.match(summaries[2],/요청·메모<\/b> 결제요청 미발행: 외부 시간 해제 중 · 운영자 확인 필요/);
+  assert.match(summaries[3],/고객 요청: &lt;마이크 2대&gt; 준비 여부를 알려 주세요/);assert(!summaries[3].includes('결제요청 미발행:'));
+  assert.deepEqual(rows,before);
+});

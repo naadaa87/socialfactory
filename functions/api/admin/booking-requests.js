@@ -1,13 +1,31 @@
 import { json,clean,sameOrigin } from '../../_lib/auth.js';
 import { adminGate,kstNow } from '../../_lib/admin.js';
 import { prepareBookings,BOOKING_COLUMNS,BOOKING_STATUSES,getBooking,externalBookingConflict,isBookingConflict } from '../../_lib/booking.js';
-import { createBookingPayment,payappConfig } from '../../_lib/booking-payapp.js';
+import { createBookingPayment,payappConfig,payappProviderFailure } from '../../_lib/booking-payapp.js';
 import { syncEnabled,getSync,retryUnpaidBookingSync } from '../../_lib/booking-spacecloud-sync.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
 import { startSynchronizedBooking,cancelBookingRequest,reissueExpiredBooking,addBookingLaptop } from '../../_lib/booking-checkout.js';
 import { bookingNotificationSettings,ensureBookingNotifications,scheduleBookingNotices,testBookingOperatorSms,recoverBookingOperatorNotices,recoverBookingCustomerNotice } from '../../_lib/booking-notify.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 import { selectedBookingOptions } from '../../_lib/booking-options.js';
+
+function paymentFailure(row) {
+  const empty={payment_failure:null,payment_error_code:null,payment_error_message:null};
+  if(!row || !['failed','review','cancelled'].includes(row.status))return empty;
+  if(row.failure==='PAYAPP_REJECTED') {
+    // Regenerate fixed wording from the bounded provider code. Provider prose
+    // and even a previously stored message must never enter the admin payload.
+    const provider=payappProviderFailure(row.provider_error_code);
+    return {payment_failure:row.failure,payment_error_code:provider.code,payment_error_message:provider.code
+      ? provider.message : '페이앱에서 발급이 거절되었습니다. 상세 사유 기록이 없습니다.'};
+  }
+  const messages={
+    PAYAPP_NOT_CONFIGURED:'페이앱 연결 설정을 확인해 주세요. 결제 링크가 발급되지 않았습니다.',
+    PAYAPP_UNCERTAIN:'페이앱 발급 결과를 확인하지 못했습니다. 판매자 결제내역을 확인하기 전에는 중복 발급하지 마세요.'
+  };
+  return Object.hasOwn(messages,row.failure)
+    ? {payment_failure:row.failure,payment_error_code:null,payment_error_message:messages[row.failure]} : empty;
+}
 
 export async function onRequestGet({request,env}) {
   const denied = await adminGate(request,env); if (denied) return denied;
@@ -17,10 +35,14 @@ export async function onRequestGet({request,env}) {
     const where = BOOKING_STATUSES.includes(status) ? ' WHERE status=?1' : '';
     const statement = env.DB.prepare(`SELECT ${BOOKING_COLUMNS} FROM booking_requests${where} ORDER BY created_at DESC,id DESC LIMIT 500`);
     const {results} = await (where ? statement.bind(status) : statement).all();
+    const codes=JSON.stringify((results || []).map(item=>item.code));
+    const {results:payments}=await env.DB.prepare(`SELECT code,status,failure,provider_error_code FROM booking_payapp_requests
+      WHERE kind='room' AND code IN (SELECT value FROM json_each(?))`).bind(codes).all();
+    const paymentsByCode=new Map((payments || []).map(item=>[item.code,item]));
     await ensureBookingNotifications(env);
     const {results:notices}=await env.DB.prepare(`SELECT n.code,n.kind,n.recipient,n.last4,n.state,n.updated_at FROM booking_notifications n
       WHERE n.code IN (SELECT value FROM json_each(?)) AND n.version=(SELECT MAX(i.version) FROM booking_notifications i
-        WHERE i.code=n.code AND i.kind=n.kind AND i.recipient=n.recipient)`).bind(JSON.stringify((results || []).map(item=>item.code))).all();
+        WHERE i.code=n.code AND i.kind=n.kind AND i.recipient=n.recipient)`).bind(codes).all();
     const byCode=new Map();
     for(const {code,...notice} of notices) {
       if(!byCode.has(code))byCode.set(code,[]);
@@ -36,7 +58,7 @@ export async function onRequestGet({request,env}) {
       ORDER BY updated_at DESC,created_at DESC,code,recipient LIMIT 40`).bind('operator-test').all();
     const enriched=await Promise.all((results || []).map(async item=>{
       const sync=await getSync(env,item.code);
-      return {...item,selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,notifications:byCode.get(item.code) || []};
+      return {...item,...paymentFailure(paymentsByCode.get(item.code)),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,notifications:byCode.get(item.code) || []};
     }));
     return json({ok:true,results:enriched,recentNotifications,notificationSettings:await bookingNotificationSettings(env),payapp:{ready:payappConfig(env).ready},sync:{enabled:syncEnabled(env),ready:syncEnabled(env) && String(env.SPACECLOUD_WORKER_TOKEN || '').length>=32}});
   } catch (error) {

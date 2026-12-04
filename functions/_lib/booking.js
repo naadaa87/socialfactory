@@ -53,7 +53,7 @@ export function validateBooking(body, now = Date.now()) {
   if (Date.parse(v.date + 'T00:00:00+09:00') + v.start_min * 60000 <= now) return error('start_min','현재 시각 이후의 이용시간을 골라 주세요.');
   if (!Number.isInteger(v.people) || v.people < 1 || v.people > BOOKING_RATES.rooms[v.room].max) return error('people',`이 방은 1명부터 최대 ${BOOKING_RATES.rooms[v.room].max}명까지 이용할 수 있습니다.`);
   if (!v.customer_name) return error('name','예약자 이름을 적어 주세요.');
-  if (!/^0\d{8,10}$/.test(phoneDigits(body.phone))) return error('phone','연락 가능한 전화번호를 확인해 주세요.');
+  if (!/^(?:010\d{8}|01[16789]\d{7,8})$/.test(phoneDigits(body.phone))) return error('phone','휴대전화번호를 확인해 주세요. 010 번호는 11자리입니다.');
   if (v.email && !validEmail(v.email)) return error('email','이메일 주소를 확인해 주세요.');
   if (!BOOKING_PURPOSES.includes(v.purpose)) return error('purpose','공간 활용 목적을 골라 주세요.');
   if (v.purpose === 'other' && !v.purpose_detail) return error('purpose_detail','기타 이용 목적을 적어 주세요.');

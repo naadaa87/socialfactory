@@ -10,7 +10,7 @@ function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:t
   function node(key='') {
     if(nodes.has(key)) return nodes.get(key);
     const x={value:'',checked:false,hidden:false,disabled:false,required:false,textContent:'',options:[],children:[],events:{},attributes:{},max:'16',
-      addEventListener(type,fn){this.events[type]=fn;},dispatchEvent(event){return this.events[event.type]?.(event);},click(){if(!this.disabled)this.events.click?.();},setAttribute(k,v){this.attributes[k]=v;},appendChild(el){this.children.push(el);if(key==='start_min'||key==='end_min')this.options.push(el);},focus(){this.focused=true;},scrollIntoView(){},
+      addEventListener(type,fn){this.events[type]=fn;},dispatchEvent(event){return this.events[event.type]?.(event);},click(){if(!this.disabled)this.events.click?.();},setAttribute(k,v){this.attributes[k]=v;},setCustomValidity(message){this.validationMessage=message;},appendChild(el){this.children.push(el);if(key==='start_min'||key==='end_min')this.options.push(el);},focus(){this.focused=true;},scrollIntoView(){},
       get selectedOptions(){return this.options.filter(o=>o.value===String(this.value));},
       set innerHTML(v){this._html=v;this.children=[];this.options=[];this.value='';},get innerHTML(){return this._html||'';}};
     Object.defineProperty(x,'value',{get(){return this._value||'';},set(v){this._value=String(v);},configurable:true});
@@ -27,6 +27,7 @@ function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:t
   form.querySelector=s=>s==='[name=room]:checked'?radios.find(r=>r.checked):radios.find(r=>s.includes('value="'+r.value+'"'));
   const root={querySelector:s=>s==='[data-booking-form]'?form:node(s),querySelectorAll:s=>s==='[name=room]'?radios:s==='[data-booking-option]'?freeOptions:[]};
   node('[data-booking-success]').hidden=true;
+  node('[data-phone-error]').hidden=true;
   const document={hidden:false,addEventListener(type,fn){documentEvents[type]=fn;},querySelector:()=>root,createElement:tag=>{const x=node(Symbol(tag));x.value='';return x;}};
   let n=0;
   const window={SF_CONFIG:{pricing},SF_BOOKING_RATES:pricing,location:{search},crypto:{randomUUID:()=>`test-request-${++n}`},addEventListener(type,fn){windowEvents[type]=fn;},setInterval(fn,ms){intervals.push({fn,ms});return intervals.length;}};
@@ -253,6 +254,66 @@ test('uncertain network submission reuses its identifier on retry and never inve
   assert(h.nodes.get('[data-submit-error]').textContent.includes('같은 내용'));
 });
 
+test('short 010 numbers, landlines and unsupported prefixes never submit and show a phone-field error',async()=>{
+  const posts=[],h=harness(async(url,options)=>{
+    if(options?.method==='POST')posts.push(JSON.parse(options.body));
+    return {ok:true,json:async()=>({ok:true,blocked:[]})};
+  },'?room=r3&date=2027-06-06&start_min=600&end_min=720');
+  await flush();h.fields.name.value='테스트';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  for(const phone of ['0101234567','010-123-4567','010123456789','02-123-4567','01212345678','01512345678','010abc12345678']) {
+    h.fields.phone.value=phone;await h.form.events.submit({preventDefault(){}});
+    assert.equal(posts.length,0,phone);assert.equal(h.form.hidden,false);
+    assert.equal(h.nodes.get('[data-phone-error]').hidden,false);
+    assert.equal(h.nodes.get('[data-phone-error]').textContent,'휴대전화번호를 확인해 주세요. 010 번호는 11자리입니다.');
+    assert.equal(h.fields.phone.attributes['aria-invalid'],'true');assert.equal(h.fields.phone.focused,true);
+  }
+});
+
+test('correcting a phone-field error clears native validity on input and preserves the selected options, memo and status link',async()=>{
+  let sent;const statusUrl='/booking-status?code=B-PHONE&t=existing-status-token';
+  const h=harness(async(url,options)=>{
+    if(options?.method==='POST'){sent=JSON.parse(options.body);return {ok:true,json:async()=>({ok:true,code:'B-PHONE',amount:30000,status_url:statusUrl})};}
+    return {ok:true,json:async()=>({ok:true,blocked:[]})};
+  },'?room=r3&date=2027-06-06&start_min=600&end_min=720&options=mirror&requests='+encodeURIComponent('전신거울 2개 요청'));
+  await flush();h.fields.name.value='테스트';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  const memo=h.fields.requests.value,amount=h.nodes.get('[data-summary-amount]').textContent;
+  h.fields.phone.value='0101234567';h.fields.phone.events.blur();
+  assert.equal(h.nodes.get('[data-phone-error]').hidden,false);assert(h.fields.phone.validationMessage);
+  h.fields.phone.value='010 1234 5678';h.fields.phone.events.input();
+  assert.equal(h.nodes.get('[data-phone-error]').hidden,true);assert.equal(h.fields.phone.validationMessage,'');
+  assert.equal(h.fields.phone.attributes['aria-invalid'],'false');assert.equal(h.fields.requests.value,memo);
+  assert.equal(h.nodes.get('[data-summary-amount]').textContent,amount);
+  await h.form.events.submit({preventDefault(){}});
+  assert.equal(sent.phone,'010 1234 5678');assert.deepEqual(sent.options,['mirror']);assert.equal(sent.requests,memo);
+  assert.equal(sent.amount,undefined);assert.equal(h.nodes.get('[data-booking-status-link]').href,statusUrl);
+});
+
+test('formatted eleven-digit 010 numbers and ten- or eleven-digit legacy mobile numbers keep their existing submission format',async()=>{
+  const posts=[],h=harness(async(url,options)=>{
+    if(options?.method==='POST'){posts.push(JSON.parse(options.body));return {ok:false,status:503,json:async()=>({ok:false,message:'시험 응답'})};}
+    return {ok:true,json:async()=>({ok:true,blocked:[]})};
+  },'?room=r3&date=2027-06-06&start_min=600&end_min=720');
+  await flush();h.fields.name.value='테스트';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  const phones=['01012345678','010-1234-5678',' 010 1234 5678 ',...['011','016','017','018','019'].flatMap(prefix=>[prefix+'1234567',prefix+'12345678'])];
+  for(const phone of phones) {
+    h.fields.phone.value=phone;await h.form.events.submit({preventDefault(){}});
+    assert.equal(h.nodes.get('[data-phone-error]').hidden,true,phone);assert.equal(h.fields.phone.validationMessage,'');
+  }
+  assert.deepEqual(posts.map(payload=>payload.phone),phones.map(phone=>phone.trim()));
+});
+
+test('server phone validation errors stay beside the input and can be cleared by editing',async()=>{
+  const message='휴대전화번호를 확인해 주세요. 010 번호는 11자리입니다.';
+  const h=harness(async(url,options)=>options?.method==='POST'?{ok:false,status:400,json:async()=>({ok:false,field:'phone',message})}:{ok:true,json:async()=>({ok:true,blocked:[]})},
+    '?room=r3&date=2027-06-06&start_min=600&end_min=720');
+  await flush();h.fields.name.value='테스트';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;h.fields.phone.value='01012345678';
+  await h.form.events.submit({preventDefault(){}});
+  assert.equal(h.nodes.get('[data-phone-error]').textContent,message);assert.equal(h.fields.phone.attributes['aria-invalid'],'true');
+  assert.equal(h.nodes.get('[data-submit-error]').hidden,true);
+  h.fields.phone.value='010-8765-4321';h.fields.phone.events.input();
+  assert.equal(h.nodes.get('[data-phone-error]').hidden,true);assert.equal(h.fields.phone.validationMessage,'');
+});
+
 test('free option changes keep a single managed memo line and preserve the complete customer memo',()=>{
   const h=harness(),memo='마이크 2개 필요\n노트북 대여 1대 / '+ '가'.repeat(975);
   h.fields.requests.value=memo;
@@ -301,5 +362,6 @@ test('new public pages provide complete input and communicate the actual approva
   assert(booking.includes('<option value="meeting">회의</option>'));assert(!booking.includes('</option value='));
   assert(booking.includes('예약 신청 단계'));assert(booking.includes('페이앱 결제'));assert(booking.includes('data-submit'));
   assert(booking.includes('value="microphone"'));assert(booking.includes('value="mirror"'));assert(booking.includes('옵션명과 필요한 수량을 메모에도 꼭 남겨 주세요.'));
+  assert(booking.includes('aria-describedby="booking-phone-help booking-phone-error"'));assert(booking.includes('data-phone-error role="alert" hidden'));
   assert(!shop.includes('/product/locker-month'));assert(!shop.includes('js/shop.js'));assert(shop.includes('현장 무인 키오스크 결제'));assert(shop.includes('id="policy"'));assert(shop.includes('/booking'));
 });

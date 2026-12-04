@@ -80,7 +80,7 @@
 <p class="booking-inline-error" data-schedule-error role="alert" hidden></p>
 </fieldset>
 <fieldset class="booking-fieldset"><legend><span class="booking-step">03</span> 예약 정보를 입력해 주세요</legend>
-<div class="booking-grid"><label class="booking-field">예약자 이름 <span class="required">필수</span><input name="name" autocomplete="name" maxlength="40" required placeholder="실제 연락 담당자 이름"></label><label class="booking-field">휴대전화 <span class="required">필수</span><input type="tel" name="phone" autocomplete="tel" maxlength="20" inputmode="tel" required placeholder="010-0000-0000"></label><label class="booking-field">소속·단체명 <small>선택</small><input name="company" autocomplete="organization" maxlength="100" placeholder="회사·학교·모임 이름"></label><label class="booking-field">이메일 <small>선택</small><input type="email" name="email" autocomplete="email" maxlength="120" placeholder="name@example.com"></label></div>
+<div class="booking-grid"><label class="booking-field">예약자 이름 <span class="required">필수</span><input name="name" autocomplete="name" maxlength="40" required placeholder="실제 연락 담당자 이름"></label><label class="booking-field">휴대전화 <span class="required">필수</span><input type="tel" name="phone" autocomplete="tel" maxlength="20" inputmode="tel" required placeholder="010-0000-0000" aria-describedby="booking-phone-help booking-phone-error"><span class="booking-hint" id="booking-phone-help">010 번호는 11자리입니다. 하이픈·공백을 사용할 수 있습니다.</span><span class="booking-inline-error" id="booking-phone-error" data-phone-error role="alert" hidden></span></label><label class="booking-field">소속·단체명 <small>선택</small><input name="company" autocomplete="organization" maxlength="100" placeholder="회사·학교·모임 이름"></label><label class="booking-field">이메일 <small>선택</small><input type="email" name="email" autocomplete="email" maxlength="120" placeholder="name@example.com"></label></div>
 <label class="booking-field">공간 활용 목적 <span class="required">필수</span><select name="purpose" required><option value="">어떤 모임인가요?</option><option value="meeting">회의</option><option value="education">교육·클래스</option><option value="seminar">세미나·강연</option><option value="study">스터디</option><option value="workshop">워크숍</option><option value="shooting">촬영</option><option value="other">기타</option></select></label>
 <label class="booking-field">활용 목적 상세 <small data-purpose-detail-note>선택</small><input name="purpose_detail" maxlength="200" placeholder="모임 내용을 간단히 알려 주세요"></label>
 <div class="booking-options" role="group" aria-labelledby="booking-options-title"><h3 id="booking-options-title">무료 대여 옵션</h3><p class="booking-option-reminder"><strong>필요한 옵션을 선택하고, 수량은 아래 메모에도 꼭 적어 주세요.</strong> 선택한 옵션명은 메모에 자동으로 남습니다.</p><div class="booking-option-choices"><label class="booking-option"><input type="checkbox" name="options" value="microphone" data-booking-option><span>마이크 대여(무료)</span></label><label class="booking-option"><input type="checkbox" name="options" value="mirror" data-booking-option><span>전신거울 대여(무료)</span></label></div></div>
@@ -182,7 +182,7 @@
 <script src="js/booking-rates.js?v=customer-audit-20261106"></script>
 <script src="js/site-config.js?v=microphone-options-20261202"></script>
 <script src="js/main.js?v=acct-20261123"></script>
-<script src="js/booking.js?v=booking-options-20261202"></script>
+<script src="js/booking.js?v=booking-mobile-validation-20261204"></script>
 <script defer src="https://choisijun.com/k1.js" integrity="sha384-E7Xl7wiU1vNu5AUY41kJB1uV52L+UEvqwYRzRj4zdaBGAeyRfCll926ETRo39Jm6" crossorigin="anonymous"></script>
 </body>
 </html>

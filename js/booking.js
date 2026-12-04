@@ -34,7 +34,7 @@
   var startGrid = $("[data-start-time-grid]"), timeButtons = [];
   var nextGrid = $("[data-next-time-grid]"), nextTimePicker = $("[data-next-time-picker]"), timeGridNote = $("[data-time-grid-note]");
   var inlineTotal = $("[data-inline-total]");
-  var submit = $("[data-submit]"), scheduleError = $("[data-schedule-error]"), submitError = $("[data-submit-error]");
+  var submit = $("[data-submit]"), scheduleError = $("[data-schedule-error]"), submitError = $("[data-submit-error]"), phoneError = $("[data-phone-error]");
   var room = function () { return (form.querySelector("[name=room]:checked") || {}).value || "r3"; };
   var capacity = function () { return +((pricing.rooms || {})[room()] || {}).max || { r1: 36, r2: 40, r3: 16, r4: 48, r5: 30 }[room()]; };
   var val = function (key) { return String(fields[key].value || "").trim(); };
@@ -54,6 +54,18 @@
   };
   var selectedMinutes = function () { return { start: val("start_min") === "" ? NaN : +val("start_min"), end: val("end_min") === "" ? NaN : +val("end_min") }; };
   var setError = function (node, message) { node.textContent = message || ""; node.hidden = !message; };
+  var phoneErrorMessage = "휴대전화번호를 확인해 주세요. 010 번호는 11자리입니다.";
+  var setPhoneError = function (message) {
+    setError(phoneError, message);
+    fields.phone.setAttribute("aria-invalid", message ? "true" : "false");
+    fields.phone.setCustomValidity(message || "");
+  };
+  var validatePhone = function () {
+    var raw = val("phone"), digits = raw.replace(/\D/g, "");
+    var valid = /^[0-9+()\s-]{9,20}$/.test(raw) && /^(?:010\d{8}|01[16789]\d{7,8})$/.test(digits);
+    setPhoneError(valid ? "" : phoneErrorMessage);
+    return valid;
+  };
   var syncDateBounds = function (now) { fields.date.min = now.date; fields.date.max = addDays(now.date, 365); };
   var startTimeReason = function (start, now) {
     if (!dateIsReal(val("date"))) return "날짜 선택 후";
@@ -290,10 +302,11 @@
   form.addEventListener("submit", async function (event) {
     event.preventDefault(); if (busy || finished) return;
     setError(submitError, ""); setError(scheduleError, "");
+    var phoneValid = validatePhone();
     if (!form.reportValidity()) return;
+    if (!phoneValid) { fields.phone.focus(); return; }
     var problem = scheduleProblem();
     if (problem) { setError(scheduleError, problem); fields.start_min.focus(); return; }
-    if (!/^[0-9+()\s-]{9,20}$/.test(val("phone")) || val("phone").replace(/\D/g, "").length < 9) { setError(submitError, "연락받으실 휴대전화 번호를 확인해 주세요."); fields.phone.focus(); return; }
     var payload = requestPayload(), fingerprint = JSON.stringify(payload);
     if (!submission || submission.fingerprint !== fingerprint) submission = { fingerprint: fingerprint, id: requestId() };
     payload.submissionId = submission.id;
@@ -304,6 +317,7 @@
       var data = await response.json();
       if (!response.ok || !data.ok || !data.code) {
         if (response.status === 409) { await loadAvailability(); setError(submitError, data.message || "선택하신 시간이 먼저 신청되었습니다. 다른 시간을 골라 주세요."); }
+        else if (data.field === "phone") setPhoneError(data.message || phoneErrorMessage);
         else setError(submitError, data.message || (response.status === 429 ? "신청이 많아 잠시 접수를 제한하고 있습니다. 잠시 후 다시 시도해 주세요." : "신청을 접수하지 못했습니다. 입력 내용을 확인하거나 잠시 후 다시 시도해 주세요."));
         if (data.field && fields[data.field] && typeof fields[data.field].focus === "function") fields[data.field].focus();
         return;
@@ -318,6 +332,10 @@
   fields.start_min.addEventListener("change", function () { setError(scheduleError, ""); refreshStartOptions(kstNow()); buildEndTimes(); });
   fields.end_min.addEventListener("change", function () { setError(scheduleError, scheduleProblem()); renderSummary(); });
   fields.people.addEventListener("input", function () { var people = +val("people"); setError(scheduleError, people > capacity() ? roomNames[room()] + "은 최대 " + capacity() + "명입니다." : ""); renderSummary(); });
+  fields.phone.addEventListener("invalid", validatePhone);
+  fields.phone.addEventListener("blur", function () { if (val("phone")) validatePhone(); });
+  fields.phone.addEventListener("input", function () { if (!phoneError.hidden) validatePhone(); });
+  fields.phone.addEventListener("change", validatePhone);
   fields.purpose.addEventListener("change", function () { var other = val("purpose") === "other"; fields.purpose_detail.required = other; $("[data-purpose-detail-note]").textContent = other ? "기타 선택 시 필수" : "선택"; });
   optionInputs.forEach(function (input) { input.addEventListener("change", function () { syncOptionMemo(); renderSummary(); }); });
   $("[data-retry-availability]").addEventListener("click", loadAvailability);
