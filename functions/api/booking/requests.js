@@ -5,6 +5,7 @@ import { startSynchronizedBooking,syncStatusUrl } from '../../_lib/booking-check
 import { payappConfig } from '../../_lib/booking-payapp.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
+import {bookingHoldScope} from '../../_lib/booking-hold-scope.js';
 
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
@@ -27,7 +28,6 @@ export async function onRequestPost({request,env,waitUntil}) {
   if (!parsed.value) return json({ok:false,error:'invalid',field:parsed.field,message:parsed.message},400);
   if (!env.DB) return json({ok:false,error:'no-db',message:'예약 신청을 준비 중입니다. 카카오톡으로 문의해 주세요.'},503);
   const value = parsed.value;
-  if(syncEnabled(env) && (value.start_min%60 || value.end_min%60))return json({ok:false,error:'sync-time-step',field:'start_min',message:'자동 연동 예약은 1시간 단위로 선택해 주세요.'},400);
   if(syncEnabled(env) && (!payappConfig(env).ready || String(env.SPACECLOUD_WORKER_TOKEN || '').length<32))return json({ok:false,error:'sync-not-ready',message:'온라인 예약 결제를 준비 중입니다. 담당자에게 문의해 주세요.'},503);
   try {
     await prepareBookings(env);
@@ -41,13 +41,18 @@ export async function onRequestPost({request,env,waitUntil}) {
       await scheduleBookingNotices(env,waitUntil,{code:booking.code});
       return success(booking,true,sync);
     }
+    const automatic=syncEnabled(env);
+    if(automatic && Date.parse(value.date+'T00:00:00+09:00')+bookingHoldScope(value).start_min*60000<=Date.now())
+      return json({ok:false,error:'sync-start-past',field:'start_min',message:'외부 일정 확보에 필요한 시간이 지났습니다. 다음 정시 이후의 시작 시간을 골라 주세요.'},400);
     const ip = await ipHashOf(request,env);
     const recent = await env.DB.prepare(`SELECT COUNT(*) AS n FROM booking_requests
       WHERE created_at > datetime('now','+9 hours','-10 minutes') AND (phone=?1 OR (?2 <> '' AND ip_hash=?2))`).bind(value.phone,ip).first();
     if (Number(recent?.n) >= 5) return json({ok:false,error:'too-many',message:'신청이 많이 접수되었습니다. 10분 뒤 다시 시도하거나 카카오톡으로 문의해 주세요.'},429);
     // Existing receipts remain accessible; only a new hold needs live readiness.
     if(syncEnabled(env))await assertCloudAdmission(env);
-    if (await externalBookingConflict(env,value)) return json({ok:false,error:'conflict',field:'start_min',message:'선택한 시간에 다른 예약이 있습니다. 다른 시간을 골라 주세요.'},409);
+    if (await externalBookingConflict(env,value,{padded:automatic})) return json({ok:false,error:'conflict',field:'start_min',message:automatic
+      ? '선택한 시간 또는 외부 일정 확보에 필요한 앞뒤 시간에 다른 예약이 있습니다. 다른 시간을 골라 주세요.'
+      : '선택한 시간에 다른 예약이 있습니다. 다른 시간을 골라 주세요.'},409);
     const amount = calculateBookingAmount(value);
     const start = Date.parse(value.date+'T00:00:00+09:00') + value.start_min * 60000;
     const expires = kstTimestamp(Math.min(Date.now() + 24 * 3600000,start));

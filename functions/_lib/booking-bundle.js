@@ -4,6 +4,8 @@ import { BOOKING_RATES, bookingCalendarRows, bookingIntervalsOverlap, calculateB
 import { LAPTOP_FEE } from './booking-checkout.js';
 import { cancelBookingPayment, checkoutUrl, createPayment, payappConfig, paymentError } from './booking-payapp.js';
 import { parsePublicAvailability, readPublicAvailabilityMonth } from '../../integrations/spacecloud-worker/public-availability.mjs';
+import {syncEnabled} from './booking-spacecloud-sync.js';
+import {bookingHoldScope} from './booking-hold-scope.js';
 
 const MAX_DATES = 31;
 const DATE_MESSAGE = '현재 이후부터 1년 이내의 이용일을 중복 없이 최대 31개 선택해 주세요.';
@@ -66,11 +68,12 @@ export async function checkBookingBundle(env, bundle) {
   ]);
 
   const snapshots = new Map(live);
+  const scope=row=>syncEnabled(env)?bookingHoldScope(row):row;
   return sessions.map(session => {
     const { date } = session;
-    const interval = { date, start_min, end_min };
-    if (calendar.local.some(row => bookingIntervalsOverlap(interval, row))) return { ...session, availability:'admin_conflict' };
-    if (calendar.remote.some(row => bookingIntervalsOverlap(interval, row))) return { ...session, availability:'spacecloud_conflict' };
+    const interval = scope({ date, start_min, end_min });
+    if (calendar.local.some(row => bookingIntervalsOverlap(interval, scope(row)))) return { ...session, availability:'admin_conflict' };
+    if (calendar.remote.some(row => bookingIntervalsOverlap(interval, scope(row)))) return { ...session, availability:'spacecloud_conflict' };
     try {
       const access = parsePublicAvailability(snapshots.get(date.slice(0, 7)), { room, date });
       const hours = access.hours.slice(Math.floor(start_min / 60), Math.ceil(end_min / 60));

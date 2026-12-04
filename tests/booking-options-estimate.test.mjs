@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import {calculateBookingAmount} from '../functions/_lib/booking.js';
 
 function estimate() {
   const nodes=new Map(),noop=()=>{},classList={toggle:noop,remove:noop,add:noop};
   function node(key) {
     if(nodes.has(key))return nodes.get(key);
-    const value={value:'',checked:false,hidden:false,dataset:{},validity:{valid:true},classList,events:{},
-      addEventListener(type,fn){this.events[type]=fn;},setAttribute:noop,removeAttribute:noop,hasAttribute:()=>false,
+    const value={value:'',checked:false,hidden:false,dataset:{},validity:{valid:true},classList,events:{},attributes:{},
+      addEventListener(type,fn){this.events[type]=fn;},setAttribute(name,text){this.attributes[name]=text;},removeAttribute(name){delete this.attributes[name];delete this[name];},hasAttribute(name){return Object.hasOwn(this.attributes,name);},
       querySelector:selector=>node(selector),querySelectorAll:()=>[]};nodes.set(key,value);return value;
   }
   const form=node('.est-form'),action=node('[data-es-action]');
@@ -40,4 +41,54 @@ test('free options add zero to the estimate while microphone uses its canonical 
   h.fields['opt-microphone'].checked=true;h.fields['opt-mirror'].checked=true;h.render();
   assert.equal(h.nodes.get('[data-es-total]').textContent,base);assert.equal(h.url().searchParams.has('requests'),false);
   const pricing=readFileSync(new URL('../pricing.html',import.meta.url),'utf8');assert(pricing.includes('name="opt-microphone"'));assert(!pricing.includes('opt-speaker'));assert(pricing.includes('마이크 대여(무료)'));
+});
+
+test('half-hour estimates match the server rate calculation across noon, midnight, weekends and holidays',()=>{
+  const h=estimate(),calculator=h.window.SF_ESTIMATE;
+  for(const [room,date,start,hours] of [
+    ['r3','2026-11-06',11.5,2.5],['r3','2026-11-06',23.5,2.5],['r3','2026-11-07',23.5,2.5],
+    ['r3','2026-12-25',11.5,2.5],['r1','2026-11-06',23.5,24],['r5','2026-11-07',6.5,2]
+  ]){
+    const amount=calculator.calcRoom({room,date:calculator.parse(date),start,hours,holiday:false});
+    assert.equal(amount.rent,calculateBookingAmount({room,date,start_min:start*60,end_min:(start+hours)*60}),[room,date,start,hours].join(' '));
+    assert.equal(amount.groups.reduce((sum,group)=>sum+group.n,0),hours);
+  }
+});
+
+test('half-hour estimates display exact times and duration, preserve selected options and pass exact minutes without a trusted amount',()=>{
+  const h=estimate();h.fields.date.value='2026-11-06';h.fields.start.value='11.5';h.fields.hours.value='2.5';
+  h.fields['opt-microphone'].checked=true;h.fields['opt-laptop'].value='2';h.render();
+  assert.match(h.nodes.get('[data-when]').textContent,/11:30 ~ 14:00/);
+  assert.match(h.nodes.get('[data-when]').textContent,/2시간 30분/);
+  assert.match(h.nodes.get('[data-es-lines]').innerHTML,/평일 오전·심야 시간당 10,000원 × 30분/);
+  assert.match(h.nodes.get('[data-es-lines]').innerHTML,/평일 오후·저녁 시간당 15,000원 × 2시간/);
+  assert.equal(h.nodes.get('[data-es-total]').textContent,'55,000원');
+  assert.equal(h.url().searchParams.get('start_min'),'690');assert.equal(h.url().searchParams.get('end_min'),'840');
+  assert.deepEqual(h.url().searchParams.getAll('options'),['microphone']);
+  assert.match(h.url().searchParams.get('requests'),/노트북 대여 2대/);assert.equal(h.url().searchParams.has('amount'),false);
+  h.fields.start.value='23.5';h.fields.hours.value='24';h.render();
+  assert.match(h.nodes.get('[data-when]').textContent,/23:30 ~ 11월 7일\(토\) 23:30/);
+  assert.equal(h.url().searchParams.get('start_min'),'1410');assert.equal(h.url().searchParams.get('end_min'),'2850');
+  assert(!h.nodes.get('[data-when]').textContent.includes('23.5'));
+});
+
+test('estimate rejects fractional non-half-hour values and durations outside two to twenty-four hours',()=>{
+  const h=estimate(),calculator=h.window.SF_ESTIMATE,date=calculator.parse('2027-06-07');
+  for(const [start,hours] of [[10.25,2],[10,2.25],[10,1.5],[10,24.5],[24,2],[NaN,2],[10,Infinity]]){
+    assert.equal(calculator.calcRoom({room:'r3',date,start,hours,holiday:false}),null);
+    h.fields.start.value=String(start);h.fields.hours.value=String(hours);h.render();
+    assert.equal(h.nodes.get('[data-es-action]').href,undefined);
+    assert.equal(h.nodes.get('[data-es-action]').attributes['aria-disabled'],'true');
+  }
+});
+
+test('pricing controls offer every half-hour start and every half-hour duration within the booking limits',()=>{
+  const html=readFileSync(new URL('../pricing.html',import.meta.url),'utf8');
+  const values=name=>[...html.match(new RegExp('<select name="'+name+'">([\\s\\S]*?)</select>'))[1]
+    .matchAll(/<option value="([\d.]+)"[^>]*>([^<]+)<\/option>/g)].map(match=>({value:Number(match[1]),label:match[2]}));
+  const starts=values('start'),hours=values('hours');
+  assert.equal(starts.length,48);assert.equal(starts[1].label,'00:30');assert.equal(starts.at(-1).label,'23:30');
+  assert.equal(hours.length,45);assert.equal(hours[0].value,2);assert.equal(hours[1].label,'2시간 30분');assert.equal(hours.at(-1).value,24);
+  assert(starts.every((option,index)=>option.value===index/2));assert(hours.every((option,index)=>option.value===2+index/2));
+  assert.match(html,/estimate\.js\?v=half-hour-estimate-20261204/);
 });

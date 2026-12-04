@@ -163,6 +163,37 @@ test('half-hour grids and next-day collisions use full interval values without r
   const late=grid().find(button=>button.value==='1380');assert.equal(late.disabled,true);assert.equal(late.children[1].textContent,'2시간 확보 불가');assert.equal(h.fields.start_min.value,'');
 });
 
+test('half-hour starts and lengths retain exact prices, option URL preferences and the twenty-four-hour limit',async()=>{
+  const calls=[],h=harness(async(url,options)=>{calls.push({url,options});return {ok:true,json:async()=>({ok:true,blocked:[],step_minutes:30})};},
+    '?room=r3&date=2027-06-07&start_min=630&end_min=780&options=microphone');
+  await flush();assert.equal(h.fields.start_min.value,'630');assert.equal(h.fields.end_min.value,'780');assert.equal(h.freeOptions[0].checked,true);
+  assert.match(h.nodes.get('[data-summary-time]').textContent,/10:30/);assert.match(h.nodes.get('[data-summary-time]').textContent,/13:00/);
+  assert.match(h.nodes.get('[data-summary-duration]').textContent,/2시간 30분/);assert.equal(h.nodes.get('[data-summary-amount]').textContent,'30,000원');
+  assert.match(h.nodes.get('[data-time-step]').textContent,/30분/);assert.equal(h.nodes.get('[data-start-time-grid]').children.length,48);
+  assert.equal(h.fields.end_min.options.filter(option=>option.value!=='').at(-1).value,'2070');
+  const grid=h.nodes.get('[data-start-time-grid]').children;
+  grid.find(button=>button.value==='1410').click();
+  // A later time edits the selected end. Reset first to choose a new start.
+  grid.find(button=>button.value==='630').click();grid.find(button=>button.value==='1410').click();
+  assert.equal(h.fields.start_min.value,'1410');
+  const ends=h.fields.end_min.options.filter(option=>option.value!=='');
+  assert.equal(ends[0].value,'1530');assert.equal(ends.at(-1).value,'2850');
+  h.nodes.get('[data-next-time-grid]').children.find(button=>button.value==='2850').click();
+  assert.equal(h.fields.end_min.value,'2850');assert.match(h.nodes.get('[data-summary-duration]').textContent,/24시간/);
+  assert(calls.every(call=>!call.options?.method));
+});
+
+test('half-hour choices respect the server-provided enclosing hourly block without rounding the charged interval',async()=>{
+  const h=harness(async()=>({ok:true,json:async()=>({ok:true,blocked:[{start_min:600,end_min:780}],step_minutes:30})}));
+  h.fields.date.value='2027-06-07';await h.hooks.loadAvailability();
+  const grid=h.nodes.get('[data-start-time-grid]').children,at=minute=>grid.find(button=>button.value===String(minute));
+  assert.equal(at(630).disabled,true);assert.equal(at(750).disabled,true);assert.equal(at(510).disabled,true);
+  at(480).click();at(600).click();assert.equal(h.fields.start_min.value,'480');assert.equal(h.fields.end_min.value,'600');
+  at(480).click();at(810).click();at(960).click();
+  assert.equal(h.fields.start_min.value,'810');assert.equal(h.fields.end_min.value,'960');
+  assert.match(h.nodes.get('[data-summary-duration]').textContent,/2시간 30분/);assert.equal(h.nodes.get('[data-summary-amount]').textContent,'37,500원');
+});
+
 test('editing the selected end extends and shortens the range while keeping the start, summary and pricing in sync',async()=>{
   const h=harness(async()=>({ok:true,json:async()=>({ok:true,blocked:[],step_minutes:60})}));
   h.fields.date.value='2027-06-06';await h.hooks.loadAvailability();
@@ -403,5 +434,5 @@ test('request failure help uses the official chat directly and does not encode c
     assert(snippet.includes('href="https://pf.kakao.com/_uTiFX/chat"'));assert(snippet.includes('rel="noopener noreferrer"'));
     assert(!snippet.includes('onclick='));assert(!snippet.includes('chat?'));
   }
-  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/checkout-kakao-support-20261204/);
+  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/half-hour-booking-20261204/);
 });

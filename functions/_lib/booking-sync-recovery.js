@@ -2,6 +2,7 @@ import { kstTimestamp,prepareBookings } from './booking.js';
 import { syncEnabled,syncError } from './booking-spacecloud-sync.js';
 import { payappConfig } from './booking-payapp.js';
 import { assertCloudAdmission } from './booking-cloud-admission.js';
+import { bookingHoldMatchesSql,holdStartSql } from './booking-hold-scope.js';
 
 // Only a never-started synchronization may be reconstructed automatically.
 // Any provider row or job history is evidence to retain for manual review.
@@ -9,8 +10,7 @@ import { assertCloudAdmission } from './booking-cloud-admission.js';
 export function bookingSyncOrphanPredicate(b='b',s='s',{now='?1',missingOnly=false,initial=false}={}) {
   const missing=`${s}.code IS NULL`;
   const pending=`${s}.state='pending' AND ${s}.cancel_requested=0
-    AND ${s}.room=${b}.room AND ${s}.date=${b}.date
-    AND ${s}.start_min=${b}.start_min AND ${s}.end_min=${b}.end_min
+    AND ${bookingHoldMatchesSql(s,b)}
     AND ${s}.marker='SFWEB:'||${b}.code AND length(${s}.access_token)>0
     AND ${s}.receipt_json IS NULL AND ${s}.verified_at IS NULL AND ${s}.error IS NULL`;
   const state=initial?`((${b}.status='requested' AND ${b}.payment_status='unpaid'
@@ -23,9 +23,9 @@ export function bookingSyncOrphanPredicate(b='b',s='s',{now='?1',missingOnly=fal
     AND ${b}.approved_at IS NULL AND ${b}.external_checked_at IS NULL
     AND (${b}.payment_expires_at IS NULL OR ${b}.payment_expires_at>${now})
     AND ${b}.room IN ('r1','r2','r3','r4','r5') AND date(${b}.date)=${b}.date
-    AND ${b}.start_min>=0 AND ${b}.start_min<1440 AND ${b}.start_min%60=0
-    AND ${b}.end_min>${b}.start_min AND ${b}.end_min-${b}.start_min<=1440 AND ${b}.end_min%60=0
-    AND datetime(${b}.date,'+'||${b}.start_min||' minutes')>${now}
+    AND ${b}.start_min>=0 AND ${b}.start_min<1440 AND ${b}.start_min%30=0
+    AND ${b}.end_min-${b}.start_min BETWEEN 120 AND 1440 AND ${b}.end_min%30=0
+    AND datetime(${b}.date,'+'||${holdStartSql(b+'.start_min')}||' minutes')>${now}
     AND (${missingOnly?missing:`${missing} OR (${pending})`})
     AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=${b}.code OR p.replaced_for=${b}.code)
     AND NOT EXISTS(SELECT 1 FROM booking_payapp_refunds r WHERE r.code=${b}.code)

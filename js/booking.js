@@ -6,6 +6,7 @@
   var addDays = function (s, n) { return new Date(Date.parse(s + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10); };
   var kstNow = function () { var d = new Date(Date.now() + 9 * 3600000); return { date: d.toISOString().slice(0, 10), minute: d.getUTCHours() * 60 + d.getUTCMinutes() }; };
   var hm = function (n) { var d = Math.floor(n / 1440), m = ((n % 1440) + 1440) % 1440; return (d === 1 ? "다음 날 " : d === -1 ? "전날 " : d ? d + "일 뒤 " : "") + pad(Math.floor(m / 60)) + ":" + pad(m % 60); };
+  var duration = function (minutes) { var hours = Math.floor(minutes / 60), rest = minutes % 60; return (hours ? hours + "시간" : "") + (rest ? (hours ? " " : "") + rest + "분" : ""); };
   var overlaps = function (s, e, blocked) { return blocked.some(function (b) { return s < b.end_min && b.start_min < e; }); };
   var money = function (v) { return Math.round(v).toLocaleString("ko-KR") + "원"; };
   var dateTime = function (date, minute) { return addDays(date, Math.floor(minute / 1440)).replace(/-/g, ".") + " " + hm(minute % 1440); };
@@ -187,11 +188,11 @@
     $("[data-summary-room]").textContent = roomNames[room()];
     $("[data-summary-people]").textContent = val("people") ? val("people") + "명" : "인원을 입력해 주세요";
     $("[data-summary-time]").textContent = validTimes ? dateTime(val("date"), s.start) + " ~ " + dateTime(val("date"), s.end) : "날짜·시간을 골라 주세요";
-    $("[data-summary-duration]").textContent = validTimes ? (s.end - s.start) / 60 + "시간" : "—";
+    $("[data-summary-duration]").textContent = validTimes ? duration(s.end - s.start) : "—";
     $("[data-summary-options]").textContent = optionSummary(selectedOptions()) || "선택 없음";
     var amount = validTimes ? quote(pricing, room(), val("date"), s.start, s.end) : null;
     $("[data-summary-amount]").textContent = amount === null ? "—" : money(amount);
-    var inlineText = amount === null ? "" : (s.end - s.start) / 60 + "시간 · 예상 대관료 " + money(amount);
+    var inlineText = amount === null ? "" : duration(s.end - s.start) + " · 예상 대관료 " + money(amount);
     if (inlineTotal.textContent !== inlineText) inlineTotal.textContent = inlineText;
     var problem = scheduleProblem();
     submit.disabled = busy || finished || !!problem;

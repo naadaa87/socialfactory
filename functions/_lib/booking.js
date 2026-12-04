@@ -6,6 +6,7 @@ import { ensureBookingSchema, expireBookingRequests } from './booking-schema.js'
 import { ensurePayappSchema } from './booking-payapp.js';
 import { normalizeBookingOptions,selectedBookingOptions,bookingOptionRequests,bookingReservationMemo } from './booking-options.js';
 import { ensureSyncSchema,syncEnabled,loadWorkerCalendar,getSync,enqueueSync,requireVerifiedBlock } from './booking-spacecloud-sync.js';
+import {bookingHoldScope} from './booking-hold-scope.js';
 
 export const BOOKING_RATES = globalThis.SF_BOOKING_RATES;
 export const BOOKING_NOTICE = '2026-11-06';
@@ -101,32 +102,35 @@ export async function bookingCalendarRows(env, room, from, to, externalOptions =
 }
 
 export async function bookingAvailability(env, room, date, { force = false } = {}) {
+  const automatic=syncEnabled(env);
   const { local, remote, external } = await bookingCalendarRows(env,room,addDaysIso(date,-1),addDaysIso(date,1),{force});
-  const rows = local.concat(remote);
+  const rows = local.concat(remote).map(row=>automatic?bookingHoldScope(row):row);
   const base = dayIndex(date) * 1440;
   const blocked = rows.map(r => ({ start_min: dayIndex(r.date) * 1440 + r.start_min - base, end_min: dayIndex(r.date) * 1440 + r.end_min - base }))
-    .filter(r => r.end_min > 0 && r.start_min < 2880).sort((a,b) => a.start_min - b.start_min);
-  const merged = [];
-  for (const row of blocked) { const last = merged[merged.length-1]; if (last && row.start_min <= last.end_min) last.end_min = Math.max(last.end_min,row.end_min); else merged.push({...row}); }
+    .filter(r => r.end_min > 0 && r.start_min < 2880);
   if (date === kstToday()) {
     const wall = new Date(Date.now() + 9 * 3600000);
-    const past = Math.ceil((wall.getUTCHours() * 60 + wall.getUTCMinutes() + 1) / 30) * 30;
-    merged.push({start_min:0,end_min:past});
+    const step=automatic?60:30;
+    const past = Math.ceil((wall.getUTCHours() * 60 + wall.getUTCMinutes() + 1) / step) * step;
+    blocked.push({start_min:0,end_min:past});
   }
+  blocked.sort((a,b)=>a.start_min-b.start_min);
+  const merged = [];
+  for (const row of blocked) { const last = merged[merged.length-1]; if (last && row.start_min <= last.end_min) last.end_min = Math.max(last.end_min,row.end_min); else merged.push({...row}); }
   const roomInfo = external.info.rooms?.find(r => r.space === room);
   const configured = !!roomInfo, stale = !configured || !!roomInfo.stale || !!external.info.error;
-  const automatic=syncEnabled(env);
-  return { ok:true, room,date,booking_open:env.SPACECLOUD_BOOKING_OPEN!=='false',today:kstToday(),capacity:BOOKING_RATES.rooms[room].max,min_minutes:120,step_minutes:automatic ? 60 : 30,
+  return { ok:true, room,date,booking_open:env.SPACECLOUD_BOOKING_OPEN!=='false',today:kstToday(),capacity:BOOKING_RATES.rooms[room].max,min_minutes:120,step_minutes:30,
     blocked:merged, external:{configured,stale,checked_at:roomInfo?.checked_at || null,
-      message:automatic ? '스페이스클라우드 예약을 함께 반영합니다. 신청 후 최신 일정과 시간 확보를 확인해야 결제할 수 있습니다.' : stale ? '외부 예약 일정은 운영자가 다시 확인합니다. 신청만으로 예약이 확정되지 않습니다.' : '외부 일정에는 반영 지연이 있을 수 있어 운영자 확인 후 결제를 안내합니다.'},
+      message:automatic ? '30분 단위로 선택할 수 있습니다. 다른 예약 채널에서는 앞뒤 정시까지 시간을 확보하므로 표시된 예약 불가 시간과 겹치지 않게 선택해 주세요.' : stale ? '외부 예약 일정은 운영자가 다시 확인합니다. 신청만으로 예약이 확정되지 않습니다.' : '외부 일정에는 반영 지연이 있을 수 있어 운영자 확인 후 결제를 안내합니다.'},
     message:automatic ? '예약 신청 → 외부 시간 확보 → 페이앱 결제 → 예약 확정' : '예약 신청 → 운영자 일정 확인 → 페이앱 결제 → 예약 확정' };
 }
 
-export async function externalBookingConflict(env, booking, { force = true } = {}) {
+export async function externalBookingConflict(env, booking, { force = true,padded = false } = {}) {
   const snapshot = await loadSpacecloud(env,{force});
   const worker=await loadWorkerCalendar(env,{room:booking.room});
-  return snapshot.results.some(row => row.space === booking.room && bookingIntervalsOverlap(booking,row))
-    || worker.results.some(row => row.marker!=='SFWEB:'+booking.code && bookingIntervalsOverlap(booking,row));
+  const scope=padded?bookingHoldScope(booking):booking,occupied=row=>padded?bookingHoldScope(row):row;
+  return snapshot.results.some(row => row.space === booking.room && bookingIntervalsOverlap(scope,occupied(row)))
+    || worker.results.some(row => row.marker!=='SFWEB:'+booking.code && bookingIntervalsOverlap(scope,occupied(row)));
 }
 
 export async function getBooking(env, code) {

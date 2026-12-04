@@ -30,11 +30,19 @@ export const memoFor = segment => `홈페이지 예약 연동 · ${segment.marke
 export function planJob(job) {
   const jobId=String(job?.job_id ?? job?.id ?? '');
   const admin=/^BADM[a-f0-9]{32}$/.test(job?.code || '');
+  // Only an actual 24-hour booking beginning at :30 may need a 25-hour
+  // whole-hour hold. The authenticated queue must provide its original times;
+  // accepting an arbitrary 25-hour request would widen the write boundary.
+  const actualStart=job?.booking_start_min,actualEnd=job?.booking_end_min;
+  const paddedDay=!admin && Number.isInteger(actualStart) && Number.isInteger(actualEnd)
+    && actualStart>=0 && actualStart<1440 && actualStart%60===30 && actualEnd%30===0
+    && actualEnd-actualStart===1440 && job.start_min===Math.floor(actualStart/60)*60
+    && job.end_min===Math.ceil(actualEnd/60)*60 && job.end_min-job.start_min===1500;
   if (!job || !['block','verify','release'].includes(job.action) || !/^r[1-5]$/.test(job.room)
     || !/^B[A-Za-z0-9_-]{6,40}$/.test(job.code) || job.marker !== `SFWEB:${job.code}`
     || !dateOK(job.date) || !Number.isInteger(job.start_min) || !Number.isInteger(job.end_min)
     || job.start_min < 0 || job.start_min >= 1440 || job.start_min % 60 || job.end_min % 60
-    || job.end_min - job.start_min < (admin?60:120) || job.end_min - job.start_min > (admin?1500:1440)
+    || job.end_min - job.start_min < (admin?60:120) || job.end_min - job.start_min > (admin||paddedDay?1500:1440)
     || !job.lease_token || !/^[A-Za-z0-9_-]{1,128}$/.test(jobId)) {
     throw new ReviewRequired('잘못된 작업 또는 시간 단위입니다. 실제 예약은 변경하지 않았습니다.');
   }

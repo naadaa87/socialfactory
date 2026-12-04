@@ -1,4 +1,5 @@
 import { clean, randomToken, safeEqual } from './auth.js';
+import { bookingHoldScope, bookingHoldMatchesSql, holdStartSql, holdEndSql } from './booking-hold-scope.js';
 
 const LEASE_MS = 120000;
 const REVIEW_HOLD = "('pending','blocking','blocked','releasing','review')";
@@ -36,6 +37,16 @@ export const SYNC_SCHEMA = [
     room TEXT NOT NULL, date TEXT NOT NULL, events_json TEXT NOT NULL, checked_at INTEGER NOT NULL,
     PRIMARY KEY(room,date)
   )`,
+  `CREATE TRIGGER IF NOT EXISTS sc_website_hold_insert BEFORE INSERT ON spacecloud_blocks
+    WHEN EXISTS(SELECT 1 FROM booking_requests own WHERE own.code=NEW.code)
+      AND NOT EXISTS(SELECT 1 FROM spacecloud_blocks own_hold WHERE own_hold.code=NEW.code)
+    BEGIN SELECT CASE WHEN EXISTS(SELECT 1 FROM spacecloud_blocks s WHERE s.code<>NEW.code
+      AND s.room=NEW.room AND s.state IN ${REVIEW_HOLD} AND ${overlaps('s','NEW')}) OR EXISTS(
+      SELECT 1 FROM booking_requests b WHERE b.code<>NEW.code AND b.room=NEW.room
+      AND (b.status IN ('awaiting_payment','confirmed','payment_review') OR
+        (b.status='requested' AND b.expires_at>datetime('now','+9 hours'))) AND ${overlaps('b','NEW')}) OR EXISTS(
+      SELECT 1 FROM reservations r WHERE r.code<>NEW.code AND r.space=NEW.room AND r.status='confirmed' AND ${overlaps('r','NEW')})
+      THEN RAISE(ABORT,'booking-conflict') END; END`,
   ...['INSERT','UPDATE'].map(action => `CREATE TRIGGER IF NOT EXISTS sc_booking_hold_${action.toLowerCase()}
     BEFORE ${action} ON booking_requests WHEN NEW.status IN ('requested','awaiting_payment','confirmed','payment_review')
     BEGIN SELECT CASE WHEN EXISTS (SELECT 1 FROM spacecloud_blocks b WHERE b.code <> NEW.code
@@ -74,7 +85,7 @@ const nextDate = value => new Date(Date.parse(value+'T00:00:00Z')+86400000).toIS
 export function bookingSegments(booking) {
   if (!/^r[1-5]$/.test(booking?.room) || !isoDate(booking.date) || !Number.isInteger(booking.start_min)
     || !Number.isInteger(booking.end_min) || booking.start_min < 0 || booking.start_min >= 1440
-    || booking.end_min <= booking.start_min || booking.end_min-booking.start_min > (/^BADM[a-f0-9]{32}$/.test(booking.code || '')?1500:1440)
+    || booking.end_min <= booking.start_min || booking.end_min-booking.start_min > 1500
     || booking.start_min%60 || booking.end_min%60)
     throw syncError('sync-time-step','스페이스클라우드 자동 연동 예약은 1시간 단위로 선택해 주세요.',400);
   const marker = 'SFWEB:'+booking.code;
@@ -92,13 +103,23 @@ export async function getSync(env,code) {
   return unpack(await env.DB.prepare('SELECT * FROM spacecloud_blocks WHERE code=?1').bind(code).first());
 }
 const sameScope = (a,b) => a.room===b.room && a.date===b.date && a.start_min===b.start_min && a.end_min===b.end_min;
+const sameBookingHold = (block,booking) => sameScope(block,bookingHoldScope(booking));
+function checkedWebsiteHold(booking) {
+  const {start_min:start,end_min:end}=booking;
+  if(!Number.isInteger(start) || !Number.isInteger(end) || start<0 || start>=1440
+    || start%30 || end%30 || end-start<120 || end-start>1440)
+    throw syncError('sync-time-step','예약은 30분 단위로 2시간부터 24시간까지 선택해 주세요.',400);
+  const scope=bookingHoldScope(booking);
+  bookingSegments(scope);
+  return scope;
+}
 
 /** Bootstrap a never-issued website booking and its first hold/job atomically. */
 export async function ensureUnpaidBookingSync(env,booking,{initialInsert=null,repairOrphan=false,direct=true}={}) {
   if(!syncEnabled(env))throw syncError('sync-disabled','예약 자동 연동이 준비되지 않았습니다.',503);
   if(String(env.SPACECLOUD_WORKER_TOKEN || '').length<32)throw syncError('sync-not-configured','예약 연동 작업자 연결을 먼저 설정해 주세요.',503);
   if(!/^[A-Za-z0-9_-]{8,64}$/.test(booking?.code || '') || (initialInsert && repairOrphan))throw syncError('sync-invalid','예약 연동 정보를 확인해 주세요.',400);
-  bookingSegments(booking);await ensureSyncSchema(env);
+  checkedWebsiteHold(booking);await ensureSyncSchema(env);
   const {bookingSyncOrphanPredicate}=await import('./booking-sync-recovery.js');
   const quiet=repairOrphan&&direct!==false;
   if(quiet) {
@@ -120,7 +141,7 @@ export async function ensureUnpaidBookingSync(env,booking,{initialInsert=null,re
       SELECT ?7,b.code,b.room,'block',?6,?6 FROM booking_requests b LEFT JOIN spacecloud_blocks s ON s.code=b.code
       WHERE ${scope} AND ${eligible}`).bind(...args.slice(0,7)),
     env.DB.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,created_at,updated_at)
-      SELECT ?1,?2,?3,?4,?5,'SFWEB:'||?1,?8,?6,?6 WHERE ${created} ON CONFLICT(code) DO NOTHING`).bind(...args),
+      SELECT ?1,?2,?3,${holdStartSql('?4')},${holdEndSql('?5')},'SFWEB:'||?1,?8,?6,?6 WHERE ${created} ON CONFLICT(code) DO NOTHING`).bind(...args),
     env.DB.prepare(`UPDATE spacecloud_blocks SET updated_at=?6 WHERE code=?1 AND ${created}`).bind(...args.slice(0,7)),
     env.DB.prepare(`UPDATE booking_requests SET status='awaiting_payment',payment_status='sync_pending',expires_at=NULL,
       updated_at=${clock}${quiet?",payment_link_mode='direct',payment_expires_at=datetime(date,'+'||start_min||' minutes')":''}
@@ -138,7 +159,7 @@ export async function ensureUnpaidBookingSync(env,booking,{initialInsert=null,re
       WHERE ${scope} AND j.id=?7 AND j.state='queued' AND j.action='block'
         AND b.status='awaiting_payment' AND b.payment_status='sync_pending'
         AND s.state='pending' AND s.cancel_requested=0 AND s.marker='SFWEB:'||b.code
-        AND s.room=b.room AND s.date=b.date AND s.start_min=b.start_min AND s.end_min=b.end_min)
+        AND ${bookingHoldMatchesSql('s','b')})
     THEN 'true' ELSE 'sync-bootstrap-incomplete' END)`).bind(...args.slice(0,7)));
   let results;
   try{results=await env.DB.batch(statements);}
@@ -148,7 +169,7 @@ export async function ensureUnpaidBookingSync(env,booking,{initialInsert=null,re
   }
   const current=await getSync(env,booking.code);
   if(!current)throw syncError('sync-start-state','현재 예약은 외부 시간 확보를 재개할 수 없습니다. 결제·취소 상태를 확인해 주세요.');
-  if(!sameScope(current,booking))throw syncError('sync-scope','연동된 예약의 시간은 변경할 수 없습니다. 취소 후 다시 신청해 주세요.');
+  if(!sameBookingHold(current,booking))throw syncError('sync-scope','연동된 예약의 시간은 변경할 수 없습니다. 취소 후 다시 신청해 주세요.');
   if(current.state==='review')throw syncError('sync-review','외부 예약 처리 결과를 담당자가 확인하고 있습니다.');
   const repaired=Number(results[jobIndex]?.meta?.changes)>0;
   if(repairOrphan&&!repaired) {
@@ -157,7 +178,7 @@ export async function ensureUnpaidBookingSync(env,booking,{initialInsert=null,re
         AND b.payment_id IS NULL AND b.payment_url IS NULL AND b.paid_at IS NULL AND b.refund_amount=0 AND b.expiry_requested_at IS NULL
         AND datetime(b.date,'+'||b.start_min||' minutes')>${clock}
         AND (b.payment_expires_at IS NULL OR b.payment_expires_at>${clock})
-        AND s.state IN ('pending','blocking') AND s.cancel_requested=0
+        AND s.state IN ('pending','blocking') AND s.cancel_requested=0 AND ${bookingHoldMatchesSql('s','b')}
         AND EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code AND j.action='block' AND j.state IN ('queued','leased'))
         AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code OR p.replaced_for=b.code)
         ${quiet?"AND b.payment_link_mode='direct'":''}`).bind(...args.slice(0,6)).first();
@@ -170,14 +191,14 @@ export async function enqueueSync(env,booking,action='block') {
   if (!syncEnabled(env)) throw syncError('sync-disabled','예약 자동 연동이 준비되지 않았습니다.',503);
   if (String(env.SPACECLOUD_WORKER_TOKEN || '').length<32) throw syncError('sync-not-configured','예약 연동 작업자 연결을 먼저 설정해 주세요.',503);
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(booking?.code || '') || !['block','verify','release'].includes(action)) throw syncError('sync-invalid','예약 연동 정보를 확인해 주세요.',400);
-  bookingSegments(booking);
+  const scope=checkedWebsiteHold(booking);
   await ensureSyncSchema(env);
   const now=Date.now();
   await env.DB.prepare(`INSERT INTO spacecloud_blocks (code,room,date,start_min,end_min,marker,access_token,created_at,updated_at)
     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?8) ON CONFLICT(code) DO NOTHING`)
-    .bind(booking.code,booking.room,booking.date,booking.start_min,booking.end_min,'SFWEB:'+booking.code,randomToken(),now).run();
+    .bind(booking.code,scope.room,scope.date,scope.start_min,scope.end_min,'SFWEB:'+booking.code,randomToken(),now).run();
   const current=await getSync(env,booking.code);
-  if (!sameScope(current,booking)) throw syncError('sync-scope','연동된 예약의 시간은 변경할 수 없습니다. 취소 후 다시 신청해 주세요.');
+  if (!sameBookingHold(current,booking)) throw syncError('sync-scope','연동된 예약의 시간은 변경할 수 없습니다. 취소 후 다시 신청해 주세요.');
   if (current.state==='review') throw syncError('sync-review','외부 예약 처리 결과를 담당자가 확인하고 있습니다.');
   if (action==='block' && ['blocked','releasing','released','conflict'].includes(current.state)) return current;
   if (action==='verify' && (current.state!=='blocked' || current.cancel_requested)) throw syncError('sync-not-ready','외부 예약 시간 확보를 확인하고 있습니다.');
@@ -210,8 +231,8 @@ export async function retryUnpaidBookingSync(env,code) {
       WHERE s.code=?1 AND s.state='review' AND s.cancel_requested=0 AND s.verified_at IS NULL
         AND b.status='awaiting_payment' AND b.payment_status='sync_pending'
         AND b.paid_at IS NULL AND b.payment_id IS NULL AND b.payment_url IS NULL AND b.refund_amount=0
-        AND b.room=s.room AND b.date=s.date AND b.start_min=s.start_min AND b.end_min=s.end_min
-        AND (unixepoch(s.date)-32400+s.start_min*60)*1000>?3
+        AND ${bookingHoldMatchesSql('s','b')}
+        AND (unixepoch(b.date)-32400+b.start_min*60)*1000>?3
         AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code)
         AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=s.code AND j.state IN ('queued','leased'))
         AND EXISTS (SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=s.code AND j.state='review' AND j.action='block')
@@ -239,7 +260,7 @@ function validateReceipt(receipt,block,action) {
 export async function requireVerifiedBlock(env,booking,{maxAgeMs=30000}={}) {
   if (!syncEnabled(env)) throw syncError('sync-disabled','예약 자동 연동이 준비되지 않았습니다.',503);
   const block=await getSync(env,booking.code),now=Date.now();
-  if (!block || !sameScope(block,booking) || block.state!=='blocked' || block.cancel_requested
+  if (!block || !sameBookingHold(block,booking) || block.state!=='blocked' || block.cancel_requested
     || !validateReceipt(block.receipt,block,'block') || !Number.isFinite(block.verified_at)
     || block.verified_at>now || now-block.verified_at>Math.max(0,Math.min(maxAgeMs,30000)))
     throw syncError('sync-not-ready','스페이스클라우드 최신 일정과 시간 확보를 확인하고 있습니다. 잠시 후 다시 진행해 주세요.');
@@ -255,7 +276,7 @@ export function validCheckoutRead(receipt,block,startedAt,now=Date.now()) {
 export async function requireCurrentCheckoutRead(env,booking,original,receipt,startedAt) {
   const current=await getSync(env,booking.code);
   if(!current || current.state!=='blocked' || current.cancel_requested || current.updated_at!==original.updated_at
-    || !sameScope(current,booking) || !validCheckoutRead(receipt,current,startedAt))
+    || !sameBookingHold(current,booking) || !validCheckoutRead(receipt,current,startedAt))
     throw syncError('sync-not-ready','스페이스클라우드 최신 일정과 시간 확보를 확인하고 있습니다. 잠시 후 다시 진행해 주세요.');
   return current;
 }
@@ -290,9 +311,13 @@ export async function claimSyncJob(env) {
   const job=await env.DB.prepare("SELECT * FROM spacecloud_sync_jobs WHERE lease_token=?1 AND state='leased'").bind(token).first();
   if (!job) return null;
   const block=await getSync(env,job.booking_code);
+  // The worker verifies the customer interval before accepting 25 hours of coverage.
+  const original=block.end_min-block.start_min===1500 && !/^BADM[a-f0-9]{32}$/.test(block.code)
+    ? await env.DB.prepare('SELECT start_min AS booking_start_min,end_min AS booking_end_min FROM booking_requests WHERE code=?1').bind(block.code).first() : null;
   if (job.action==='block') await env.DB.prepare("UPDATE spacecloud_blocks SET state=CASE WHEN cancel_requested=1 THEN 'releasing' ELSE 'blocking' END,updated_at=?2 WHERE code=?1 AND state<>'review'").bind(block.code,now).run();
   return {id:job.id,job_id:job.id,lease_token:token,lease_until:until,action:job.action,code:block.code,
-    room:block.room,date:block.date,start_min:block.start_min,end_min:block.end_min,marker:block.marker,segments:block.segments,replaces:job.action!=='release'?await adminReplacements(env,block):[]};
+    room:block.room,date:block.date,start_min:block.start_min,end_min:block.end_min,marker:block.marker,segments:block.segments,
+    ...(original || {}),replaces:job.action!=='release'?await adminReplacements(env,block):[]};
 }
 async function adminReplacements(env,block) {
   const {results}=await env.DB.prepare(`SELECT b.* FROM spacecloud_admin_links own
@@ -329,8 +354,8 @@ async function requeueTransientBlockRead(env,job,now) {
           (spacecloud_sync_jobs.created_at>?3-300000 AND EXISTS(SELECT 1 FROM booking_requests b WHERE b.code=s.code
             AND b.status='awaiting_payment' AND b.payment_status='sync_pending'
             AND b.payment_id IS NULL AND b.payment_url IS NULL AND b.paid_at IS NULL AND b.refund_amount=0
-            AND b.room=s.room AND b.date=s.date AND b.start_min=s.start_min AND b.end_min=s.end_min
-            AND (unixepoch(s.date)-32400+s.start_min*60)*1000>?3
+            AND ${bookingHoldMatchesSql('s','b')}
+            AND (unixepoch(b.date)-32400+b.start_min*60)*1000>?3
             AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code)))
           OR EXISTS(SELECT 1 FROM spacecloud_admin_links l WHERE l.sync_code=s.code AND l.desired=1
             AND (unixepoch(l.date)-32400+l.original_end*60)*1000>?3)))`)

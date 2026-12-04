@@ -128,7 +128,7 @@ test('admin failure markup escapes injected values and ignores unsupported failu
   await h.A.LOAD.booking();const markup=h.node('#booking-request-list').innerHTML;
   assert.match(markup,/&lt;img src=x onerror=alert\(1\)&gt;/);assert(!markup.includes('<img'));assert(!markup.includes('<script>'));assert(!markup.includes('<svg'));
   assert(!markup.includes('DO_NOT_RENDER'));
-  assert.match(read('admin.html'),/admin-bookings\.js\?v=20261204-link-continuity/);
+  assert.match(read('admin.html'),/admin-bookings\.js\?v=booking-half-hour-20261204/);
 });
 
 test('only the exact released system memo is corrected for display while original rows and customer requests remain unchanged',async()=>{
