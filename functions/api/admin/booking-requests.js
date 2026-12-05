@@ -11,6 +11,9 @@ import { selectedBookingOptions } from '../../_lib/booking-options.js';
 import { bookingHoldMatchesSql } from '../../_lib/booking-hold-scope.js';
 import { bookingSyncOrphanPredicate,bookingSyncRecoveryCandidate } from '../../_lib/booking-sync-recovery.js';
 import { sendBookingRecoveryApology } from '../../_lib/booking-recovery-notice.js';
+import { eligiblePaidBookingShorteningCodes,paidBookingShorteningRows,queuePaidBookingShortening,retryPaidBookingShortening } from '../../_lib/booking-paid-resize.js';
+
+const shorteningActions=['shorten-time','retry-shorten-time'];
 
 function paymentFailure(row) {
   const empty={payment_failure:null,payment_error_code:null,payment_error_message:null};
@@ -38,7 +41,9 @@ export async function onRequestGet({request,env}) {
     const where = BOOKING_STATUSES.includes(status) ? ' WHERE status=?1' : '';
     const statement = env.DB.prepare(`SELECT ${BOOKING_COLUMNS} FROM booking_requests${where} ORDER BY created_at DESC,id DESC LIMIT 500`);
     const {results} = await (where ? statement.bind(status) : statement).all();
-    const codes=JSON.stringify((results || []).map(item=>item.code));
+    const bookingCodes=(results || []).map(item=>item.code),codes=JSON.stringify(bookingCodes);
+    const [eligible,shorteningRows]=await Promise.all([eligiblePaidBookingShorteningCodes(env,bookingCodes),paidBookingShorteningRows(env,bookingCodes)]);
+    const shortenings=new Map(shorteningRows.map(item=>[item.code,item]));
     const {results:payments}=await env.DB.prepare(`SELECT code,status,failure,provider_error_code FROM booking_payapp_requests
       WHERE kind='room' AND code IN (SELECT value FROM json_each(?))`).bind(codes).all();
     const paymentsByCode=new Map((payments || []).map(item=>[item.code,item]));
@@ -68,10 +73,13 @@ export async function onRequestGet({request,env}) {
       ORDER BY updated_at DESC,created_at DESC,code,recipient LIMIT 40`).bind('operator-test').all();
     const enriched=await Promise.all((results || []).map(async item=>{
       const sync=await getSync(env,item.code);
+      const payment=paymentsByCode.get(item.code),shortening=shortenings.get(item.code) || null;
+      const canShorten=eligible.has(item.code) && !['queued','leased','review'].includes(shortening?.state)
+        && item.end_min-item.start_min>=90 && Date.parse(item.date+'T00:00:00+09:00')+item.end_min*60000>Date.now();
       const syncCoverage=sync && (sync.start_min!==item.start_min || sync.end_min!==item.end_min)
         ? {start_min:sync.start_min,end_min:sync.end_min} : null;
-      return {...item,...paymentFailure(paymentsByCode.get(item.code)),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,
-        sync_coverage:syncCoverage,can_repair_sync:syncEnabled(env) && repairableCodes.has(item.code),notifications:byCode.get(item.code) || []};
+      return {...item,...paymentFailure(payment),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,
+        sync_coverage:syncCoverage,shortening,can_shorten_time:canShorten,can_repair_sync:syncEnabled(env) && repairableCodes.has(item.code),notifications:byCode.get(item.code) || []};
     }));
     return json({ok:true,results:enriched,recentNotifications,notificationSettings:await bookingNotificationSettings(env),paymentPolicy:{holdMinutes:bookingPaymentHoldMinutes(env)},payapp:{ready:payappConfig(env).ready},sync:{enabled:syncEnabled(env),ready:syncEnabled(env) && String(env.SPACECLOUD_WORKER_TOKEN || '').length>=32}});
   } catch (error) {
@@ -84,6 +92,8 @@ export async function onRequestPatch({request,env,waitUntil}) {
   const denied = await adminGate(request,env); if (denied) return denied;
   let body; try { body = await request.json(); } catch { return json({ok:false,error:'bad-json'},400); }
   const code = clean(body?.code,30), action = clean(body?.action,20);
+  const shorteningAction=shorteningActions.includes(action);
+  if(shorteningAction && !sameOrigin(request))return json({ok:false,error:'origin'},403);
   try {
     if(action==='test-operator-sms') {
       if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
@@ -92,6 +102,17 @@ export async function onRequestPatch({request,env,waitUntil}) {
     await prepareBookings(env);
     const booking = await getBooking(env,code);
     if (!booking) return json({ok:false,error:'not-found',message:'신청을 찾을 수 없습니다.'},404);
+    if(shorteningAction) {
+      const shortening=action==='shorten-time' ? await queuePaidBookingShortening(env,code,{
+        expected_date:body.expected_date,expected_start_min:body.expected_start_min,expected_end_min:body.expected_end_min,
+        start_min:body.start_min,end_min:body.end_min
+      }) : await retryPaidBookingShortening(env,code);
+      if(shortening.state==='queued')await wakeCloudRunner(env,{waitUntil});
+      const messages={queued:'시간 단축을 접수했습니다. 잠시 후 새로고침해 결과를 확인해 주세요.',
+        leased:'스페이스클라우드 일정을 확인 중입니다.',review:'시간 단축 확인이 필요합니다. 예약에서 다시 확인을 눌러 주세요.',
+        succeeded:'예약 시간을 단축했습니다.'};
+      return json({ok:true,shortening,message:messages[shortening.state]},shortening.state==='succeeded'?200:202);
+    }
     if(action==='notify-recovery') {
       if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
       const expectedPaymentId=clean(body.expected_payment_id,64),expectedAmount=body.expected_amount;
@@ -259,7 +280,7 @@ export async function onRequestPatch({request,env,waitUntil}) {
     console.error('admin-bookings-change',error?.code || error?.message);
     return json({ok:false,error:clean(error?.code,60) || 'db-error',message:clean(error?.message,200) || '신청을 변경하지 못했습니다.'},Number(error?.status) || 500);
   } finally {
-    if(code && !['notify-operators','notify-customer','notify-recovery','retry-sync','repair-sync','reissue-payment','add-laptop','direct-payment-link'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
+    if(code && !shorteningAction && !['notify-operators','notify-customer','notify-recovery','retry-sync','repair-sync','reissue-payment','add-laptop','direct-payment-link'].includes(action))await scheduleBookingNotices(env,waitUntil,{code});
   }
 }
 

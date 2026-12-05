@@ -204,7 +204,7 @@ test('admin shows only server-approved recovery, describes quiet existing-receip
   h.node('#view-booking').listeners.click({target:{closest:selector=>selector==='[data-booking-action]'?button:null}});
   assert.equal(h.calls.length,1);assert.equal(h.calls[0].options.method,'PATCH');
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].options.body)),{code,action:'repair-sync',external_checked:false,resume_payment:false});
-  assert.match(read('admin.html'),/admin-bookings\.js\?v=booking-half-hour-20261204/);
+  assert.match(read('admin.html'),/admin-bookings\.js\?v=paid-booking-shortening-20261205/);
   for(const config of [{ready:false},{syncReady:false}]){const unavailable=uiHarness([base],config);await unavailable.A.LOAD.booking();
     assert.match(unavailable.node('#booking-request-list').innerHTML,/data-booking-action="repair-sync"[^>]+disabled/);}
   const disabled=uiHarness([base],{enabled:false});await disabled.A.LOAD.booking();

@@ -1,6 +1,6 @@
 /** The server collector prepares occupancy once; calendar reads never wait on upstream iCal. */
 import { sha256Hex } from './auth.js';
-import { readFeedConfig, loadSpacecloudForDisplay } from './spacecloud.js';
+import { readFeedConfig, loadSpacecloudForDisplay, withoutSupersededBookingHolds } from './spacecloud.js';
 import { applySourceWrites } from './spacecloud-source-view.js';
 
 const TABLE = `CREATE TABLE IF NOT EXISTS spacecloud_calendar_display (
@@ -56,5 +56,6 @@ export async function loadCalendarDisplay(env, { from, to, waitUntil } = {}) {
   }
   if (!data) data = await refreshCalendarDisplay(env);
   data=await applySourceWrites(env,data);
-  return { ...data, results: data.results.filter(row => (!from || row.date >= from) && (!to || row.date <= to)) };
+  const rows=data.results.filter(row => (!from || row.date >= from) && (!to || row.date <= to));
+  return {...data,results:await withoutSupersededBookingHolds(env,rows,{hostCheckedAt:data.info.host_calendar?.last_success})};
 }

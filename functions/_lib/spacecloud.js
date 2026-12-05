@@ -7,6 +7,7 @@ import { historicalCalendarRows, rememberFeedEvents, reconcileCalendarHistory } 
 import { calendarEventIdentity } from './spacecloud-identity.js';
 import { isCalendarLinked, reconcileCalendarLinks } from './spacecloud-links.js';
 import { bookingSegments } from './booking-spacecloud-sync.js';
+import { bookingHoldScope } from './booking-hold-scope.js';
 import { loadHostCalendar } from './spacecloud-host-calendar.js';
 import { publishCalendarDisplay, invalidateCalendarDisplay } from './spacecloud-display.js';
 import { calendarReservationId } from './spacecloud-sales.js';
@@ -248,7 +249,9 @@ export async function loadSpacecloud(env, { force = false, fetcher = fetch, now 
       await Promise.all(feeds.map(async f => ({ space:f.space, hash:await sha256Hex(f.url) }))), current, now, { from, to });
     const linkedSnapshots = snapshots.map(s=>({...s,events:s.events.concat(verified.events.get(s.room.space)||[])}));
     const removed = await reconcileCalendarLinks(env, linkedSnapshots, now, superseded.concat(verified.removed));
-    const data = { results: current.concat(history).filter(r=>!excluded.has(r.code)), info: { configured: true, rooms: snapshots.map(x => x.room), host_calendar:verified.summary,
+    const results = await withoutSupersededBookingHolds(env,current.concat(history).filter(r=>!excluded.has(r.code)),
+      { hostCheckedAt:verified.summary.last_success, now });
+    const data = { results, info: { configured: true, rooms: snapshots.map(x => x.room), host_calendar:verified.summary,
       removed_linked_codes: removed, refresh_minutes: TTL / 60000 } };
     try {
       if (!from && !to) {
@@ -262,6 +265,55 @@ export async function loadSpacecloud(env, { force = false, fetcher = fetch, now 
     } catch { console.error('calendar-display-publish'); }
     return data;
   } catch { return { results: [], info: { configured: true, error: '외부 일정을 읽지 못했습니다. 다시 불러와 주세요.', rooms: [] } }; }
+}
+
+/** A verified shortening supersedes only the exact website hold interval it changed. */
+export async function withoutSupersededBookingHolds(env, rows, {hostCheckedAt=0, now=Date.now()}={}) {
+  const candidates = new Map();
+  for (const row of rows) {
+    const worker = row.source === 'spacecloud_worker';
+    if (!worker && (!row.external || row.source_url || row.source_manual_id || row.source_reservation_id)) continue;
+    const marker = worker ? row.marker : row.customer_name;
+    const observedAt = worker ? row.checked_at : row.synced_at;
+    if (typeof marker !== 'string' || !/^SFWEB:B[A-Za-z0-9_-]{6,40}$/.test(marker) || !Number.isFinite(observedAt)) continue;
+    const midnight = Date.parse(row.date + 'T00:00:00+09:00');
+    const start = worker ? row.start_min : (row.source_start - midnight) / 60000;
+    const end = worker ? row.end_min : (row.source_end - midnight) / 60000;
+    const key = `${marker}|${row.space}|${row.date}|${start}|${end}`;
+    if (!candidates.has(key)) candidates.set(key, []);
+    candidates.get(key).push({row, worker, observedAt, code:marker.slice(6)});
+  }
+  if (!candidates.size) return rows;
+
+  const codes = [...new Set([...candidates.values()].map(([candidate]) => candidate.code))];
+  let jobs;
+  try {
+    ({results:jobs} = await env.DB.prepare(`SELECT j.*, s.marker FROM booking_paid_resizes j JOIN spacecloud_blocks s
+      ON s.code=j.code AND s.room=j.room AND s.marker='SFWEB:'||j.code
+      WHERE j.state='succeeded' AND j.phase='writing' AND j.code IN (SELECT value FROM json_each(?1))`)
+      .bind(JSON.stringify(codes)).all());
+  } catch (error) {
+    if (/no such table/.test(error.message)) return rows;
+    throw error;
+  }
+  const obsolete = new Set();
+  for (const job of jobs || []) {
+    const scope = prefix => bookingSegments(bookingHoldScope({code:job.code,room:job.room,date:job[prefix+'_date'],
+      start_min:job[prefix+'_start_min'],end_min:job[prefix+'_end_min']}));
+    const retained = scope('target');
+    for (const segment of scope('before')) {
+      const {date,start_min:start,end_min:end} = segment;
+      if (retained.some(part => part.date===date && part.start_min===start && part.end_min===end)) continue;
+      for (const candidate of candidates.get(`${job.marker}|${job.room}|${date}|${start}|${end}`) || []) {
+        // When the authenticated host audit catches up, it also detects a restored hold.
+        // During the handoff, tolerate an iCal refresh that still returns the old slot.
+        const superseded = candidate.worker ? candidate.observedAt <= job.updated_at
+          : hostCheckedAt < job.updated_at && (candidate.observedAt <= job.updated_at || now <= job.updated_at + 60000);
+        if (superseded) obsolete.add(candidate.row);
+      }
+    }
+  }
+  return rows.filter(row => !obsolete.has(row));
 }
 
 /** An external calendar copy must match a hold we registered, including its original interval. */

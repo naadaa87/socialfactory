@@ -1,4 +1,4 @@
-import {collectHostCalendarAPI,hostKeys,parseHostMonth} from './calendar.mjs';
+import {collectHostCalendarAPI,hostKeys} from './calendar.mjs';
 import {hostAPIHeaders} from './host-auth.mjs';
 import {ROOMS} from '../../integrations/spacecloud-worker/spacecloud-ui.mjs';
 const API='https://api.spacecloud.kr',HOST='https://partner.spacecloud.kr';
@@ -20,6 +20,34 @@ export async function sourceRequest(config,body,{fetcher=fetch}={}) {
   const data=await r.json();if(!r.ok||data.ok!==true)throw problem('source-control',true);return data;
  }catch {throw problem('source-control',true);}
 }
+
+export async function writeExternalSchedule(state,{space,id,method,body},{fetcher=fetch,live=()=>{},beforeWrite=async()=>{}}={}) {
+  if(!Object.hasOwn(ROOMS,space)||!['POST','PUT','DELETE'].includes(method)||(method==='POST'?id!=null:!validId(id)))throw problem('source-plan');
+  live();await beforeWrite();live();const path='/partner/products/'+ROOMS[space].product+'/external_schedules'+(id?'/'+id:'');
+  const user=JSON.parse(state.origins.find(o=>o.origin===HOST).localStorage.find(x=>x.name==='spacecloud__userInfo').value);
+  let response;try {response=await fetcher(API+path,{method,redirect:'manual',signal:AbortSignal.timeout(12000),
+   headers:{...hostAPIHeaders(state,path,user.accessToken),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
+  catch {return; /* A read-back below decides whether the write was accepted. */}
+  live();
+  if(response.status===429) {
+   const value=response.headers.get('retry-after'),seconds=Number(value),delay=Number.isFinite(seconds)&&value!==null?seconds*1000:Date.parse(value)-Date.now();
+   throw problem('source-rate-limit',true,Math.max(60000,Number.isFinite(delay)?delay:60000));
+  }
+  if(response.status===401)throw problem('source-login',true);
+  // An upstream timeout/5xx may follow an accepted write. Read back first;
+  // retries retain the checkpoint, so an uncertain POST is never repeated.
+  if(response.status>=500||response.status===408||response.status===425)return;
+  if(!response.ok)throw problem('source-write-rejected');
+  if(method!=='DELETE') {
+   let result;try {result=await response.json();}catch {return;}
+   if(result?.success===false)throw problem('source-write-rejected');
+  }
+}
+
+export const externalScheduleBody=(point,{tel='',memo=''}={})=>({SDATE:point.date.replaceAll('-',''),EDATE:point.date.replaceAll('-',''),
+ SHOUR:String(point.start_min/60),EHOUR:String(point.end_min/60-1),NAME:point.title,
+ TEL:typeof tel==='string'?tel.replaceAll('-',''):String(tel||''),MEMO:memo,
+ REPEAT_TYPE:'-1',REPEAT_END_DATE:point.date.replaceAll('-','')});
 
 // Only host-added external_schedules are writable. Paid reservations never enter
 // this executor. Contact details are read transiently and kept at SpaceCloud.
@@ -57,31 +85,8 @@ export async function executeSourceJob(job,savedState,{fetcher=fetch,checkpoint,
   }
   return rows;
  };
- const native=async(space,id,method,body)=>{
-  live();await beforeWrite();live();const path='/partner/products/'+ROOMS[space].product+'/external_schedules'+(id?'/'+id:'');
-  const user=JSON.parse(state.origins.find(o=>o.origin===HOST).localStorage.find(x=>x.name==='spacecloud__userInfo').value);
-  let response;try {response=await fetcher(API+path,{method,redirect:'manual',signal:AbortSignal.timeout(12000),
-   headers:{...hostAPIHeaders(state,path,user.accessToken),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});}
-  catch {return; /* A read-back below decides whether the write was accepted. */}
-  live();
-  if(response.status===429) {
-   const value=response.headers.get('retry-after'),seconds=Number(value),delay=Number.isFinite(seconds)&&value!==null?seconds*1000:Date.parse(value)-Date.now();
-   throw problem('source-rate-limit',true,Math.max(60000,Number.isFinite(delay)?delay:60000));
-  }
-  if(response.status===401)throw problem('source-login',true);
-  // An upstream timeout/5xx may follow an accepted write. Read back first;
-  // retries retain the checkpoint, so an uncertain POST is never repeated.
-  if(response.status>=500||response.status===408||response.status===425)return;
-  if(!response.ok)throw problem('source-write-rejected');
-  if(method!=='DELETE') {
-   let result;try {result=await response.json();}catch {return;}
-   if(result?.success===false)throw problem('source-write-rejected');
-  }
- };
- const bodyFor=(current,point,memo=current.raw.memo||'')=>({SDATE:point.date.replaceAll('-',''),EDATE:point.date.replaceAll('-',''),
-  SHOUR:String(point.start_min/60),EHOUR:String(point.end_min/60-1),NAME:point.title,
-  TEL:typeof current.raw.tel==='string'?current.raw.tel.replaceAll('-',''):String(current.raw.tel||''),MEMO:memo,
-  REPEAT_TYPE:'-1',REPEAT_END_DATE:point.date.replaceAll('-','')});
+ const native=(space,id,method,body)=>writeExternalSchedule(state,{space,id,method,body},{fetcher,live,beforeWrite});
+ const bodyFor=(current,point,memo=current.raw.memo||'')=>externalScheduleBody(point,{tel:current.raw.tel,memo});
  let rows=await read([before,...(target?[target]:[])]);
  const original=()=>rows.filter(r=>r.space===before.space&&r.id===before.id&&r.kind!=='reservation');
  const found=original();if(found.length>1)throw problem('source-ambiguous');

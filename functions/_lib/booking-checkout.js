@@ -3,6 +3,7 @@ import { getBooking, kstTimestamp,applyBookingPayment,prepareBookings } from './
 import { createBookingPayment, cancelBookingPayment, payappConfig, ensurePayappSchema } from './booking-payapp.js';
 import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock,requireCurrentCheckoutRead,syncError,bookingSegments,ensureUnpaidBookingSync } from './booking-spacecloud-sync.js';
 import { assertCloudAdmission } from './booking-cloud-admission.js';
+import {abandonUnwrittenPaidResize,paidBookingShorteningActive,paidResizeReleaseCandidates} from './booking-paid-resize.js';
 import { bookingHoldScope,bookingHoldMatchesSql,holdStartSql,holdEndSql } from './booking-hold-scope.js';
 
 export const bookingPaymentHoldMinutes = env => Math.max(5,Math.min(60,Number(env.BOOKING_PAYMENT_HOLD_MINUTES) || 60));
@@ -366,7 +367,20 @@ export async function releaseAfterPayment(env, code) {
   const booking=await getBooking(env,code),block=await getSync(env,code);
   if (!booking || !block || !['cancelled','expired'].includes(booking.status)) return;
   if (['paid','review','refund_pending'].includes(booking.payment_status)) return;
-  await queueRelease(env,booking);
+  if (booking.payment_status==='refunded') await abandonUnwrittenPaidResize(env,code);
+  if (await paidBookingShorteningActive(env,code)) return;
+  // A completed shortening may have changed the hold since the first read.
+  const latest=await getBooking(env,code);
+  if (!latest || !['cancelled','expired'].includes(latest.status) || latest.payment_status!==booking.payment_status) return;
+  await queueRelease(env,latest);
+  return true;
+}
+
+export async function sweepPaidResizeReleases(env) {
+  for(const {code} of await paidResizeReleaseCandidates(env)) {
+    try {await releaseAfterPayment(env,code);}
+    catch {console.error('booking-resize-refund-release','retry-on-maintenance');}
+  }
 }
 
 /** Release timed-out holds only after cancelling the unpaid provider request. */

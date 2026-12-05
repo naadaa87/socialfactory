@@ -234,22 +234,45 @@ export function parseProviderTime(value) {
   const n = Date.parse(v);
   return Number.isFinite(n) && new Date(n + 9 * 3600e3).toISOString().slice(0,19).replace(/\D/g,'') === value ? n : null;
 }
+const providerNumber = /^\d{1,30}$/;
+export const isBookingPartialFeedback = fields => ['70','71'].includes(fields.pay_state);
+
+export async function findBookingPartialInvoice(env, fields) {
+  if (!isBookingPartialFeedback(fields) || !providerNumber.test(fields.orig_mul_no || '')) return null;
+  return env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE mul_no=?1').bind(fields.orig_mul_no).first();
+}
+const missingIdentity = value => value === undefined || value === '';
+
 export async function validateFeedback(env, fields) {
   const cfg = await payappFeedbackConfig(env, fields);
   if (!cfg) throw paymentError('INVALID_FEEDBACK','결제통보 인증 실패',403);
   await ensurePayappSchema(env);
-  const row = await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE (code=?1 OR replaced_for=?1) AND token=?2')
-    .bind(clean(fields.var1,64),String(fields.var2 || '')).first();
-  if (!row || !safeEqual(fields.var2 || '', row.token)) throw paymentError('INVALID_FEEDBACK','결제요청 연결 실패',403);
+  const partial = isBookingPartialFeedback(fields);
+  const matchOriginal = partial && (missingIdentity(fields.var1) || missingIdentity(fields.var2));
+  const row = matchOriginal ? await findBookingPartialInvoice(env, fields)
+    : await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE (code=?1 OR replaced_for=?1) AND token=?2')
+      .bind(partial ? (fields.var1 || '') : clean(fields.var1,64),String(fields.var2 || '')).first();
+  if (!row) throw paymentError('INVALID_FEEDBACK','결제요청 연결 실패',403);
+  // A partial notice without the original custom fields can only resolve an
+  // already paid, current invoice pinned to the authenticated issuer.
+  if (matchOriginal) {
+    if (row.replaced_for || !row.merchant_userid || !row.paid_at || !['paid','partial_refund','refunded'].includes(row.status)
+        || (!missingIdentity(fields.var1) && fields.var1 !== row.code)
+        || (!missingIdentity(fields.var2) && !safeEqual(fields.var2,row.token)))
+      throw paymentError('INVALID_FEEDBACK','원거래 확인이 필요합니다.',403);
+  } else if (!safeEqual(fields.var2 || '',row.token)) {
+    throw paymentError('INVALID_FEEDBACK','결제요청 연결 실패',403);
+  }
   const owner = payappPaymentConfig(env, row);
   if (!owner.configured || cfg.account !== owner.account || !safeEqual(cfg.userid, owner.userid))
     throw paymentError('INVALID_FEEDBACK','결제 판매자 불일치',403);
-  const partial = ['70','71'].includes(fields.pay_state);
   const id = partial ? fields.orig_mul_no : fields.mul_no;
   const expected = partial ? fields.orig_price : fields.price;
-  if (!/^\d+$/.test(id || '') || (row.mul_no && row.mul_no !== id) || !/^\d+$/.test(expected || '') || Number(expected) !== row.amount)
+  if (!providerNumber.test(id || '') || (row.mul_no && row.mul_no !== id) || !/^\d+$/.test(expected || '') || Number(expected) !== row.amount)
     throw paymentError('INVALID_FEEDBACK','결제번호 또는 금액 불일치',403);
-  if (partial && (!/^\d+$/.test(fields.price || '') || Number(fields.price) > row.amount)) throw paymentError('INVALID_FEEDBACK','취소 금액 오류',403);
+  if (partial && (!row.mul_no || !/^[1-9]\d{0,29}$/.test(fields.mul_no || '') || fields.mul_no === id
+      || !/^\d+$/.test(fields.price || '') || Number(fields.price) <= 0 || Number(fields.price) > row.amount))
+    throw paymentError('INVALID_FEEDBACK','부분취소 번호 또는 금액 오류',403);
   const state = { '1':'pending','4':'paid','8':'cancelled','32':'cancelled','9':'refunded','64':'refunded','10':'pending','70':'refund_pending','71':'refund_pending' }[fields.pay_state];
   if (!state) throw paymentError('UNSUPPORTED_FEEDBACK','확인되지 않은 결제상태',400);
   return { row, event: { code: row.code, id, state, paid_at: fields.pay_date || null, refund_amount: partial ? Number(fields.price) : state === 'refunded' ? row.amount : 0 },

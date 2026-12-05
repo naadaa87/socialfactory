@@ -87,6 +87,81 @@ test('request-specific and common callbacks share idempotent approval, partial r
   assert.equal(f.payment().status,'refunded');assert.equal(f.booking().status,'cancelled');assert.equal(f.network,0);
 });
 
+test('signed partial refunds match the original paid invoice when custom fields are absent',async t=>{
+  const f=await fixture(t);f.seedRoom();
+  assert.equal((await f.send(direct,await f.signed())).status,200);
+  f.sqlite.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,state,created_at,updated_at)
+    VALUES(?,'r3','2026-12-04',600,780,?,?,'blocked',?,?)`).run(code,'SFWEB:'+code,'test-block-token',now,now);
+  const partial=await f.signed({pay_state:'71',mul_no:'119940005',orig_mul_no:'119940001',price:'20000',orig_price:'130000'});
+  delete partial.var1;
+  delete partial.var2;
+  const results=await Promise.all([
+    f.send(direct,{...partial,feedbacktype:'0'}),
+    f.send(common,{...partial,feedbacktype:'1'}),
+    f.send(common,{...partial,feedbacktype:'1',var1:code})
+  ]);
+  for(const response of results)assert.equal(await response.text(),'SUCCESS');
+  assert.equal(f.payment().status,'partial_refund');
+  assert.equal(f.payment().refund_amount,20000);
+  assert.equal(f.booking().status,'confirmed');
+  assert.equal(f.booking().refund_amount,20000);
+  assert.equal(f.sqlite.prepare('SELECT amount-refund_amount net FROM reservations WHERE code=?').get(code).net,110000);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM booking_payapp_refunds').get().n,1);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM payapp_sales_refunds').get().n,1);
+  assert.equal(f.sqlite.prepare('SELECT state FROM spacecloud_blocks WHERE code=?').get(code).state,'blocked');
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM spacecloud_sync_jobs WHERE action='release'").get().n,0);
+  assert.equal(f.network,0);
+});
+
+test('a later notice safely acknowledges a refund already entered from the provider statement',async t=>{
+  const f=await fixture(t);f.seedRoom();await f.send(direct,await f.signed());
+  f.sqlite.prepare('INSERT INTO booking_payapp_refunds(mul_no,code,amount) VALUES(?,?,?)').run('119940005',code,45000);
+  f.sqlite.prepare("UPDATE booking_payapp_requests SET status='partial_refund',refund_amount=45000 WHERE code=?").run(code);
+  f.sqlite.prepare("UPDATE booking_requests SET payment_status='refund_pending',refund_amount=45000 WHERE code=?").run(code);
+  f.sqlite.prepare("UPDATE reservations SET pay_status='refunded',refund_amount=45000 WHERE code=?").run(code);
+  const partial=await f.signed({pay_state:'70',var1:'',var2:'',mul_no:'119940005',orig_mul_no:'119940001',price:'45000',orig_price:'130000'});
+  assert.equal(await (await f.send(common,partial)).text(),'SUCCESS');
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM booking_payapp_refunds').get().n,1);
+  assert.equal(f.sqlite.prepare('SELECT amount-refund_amount net FROM reservations WHERE code=?').get(code).net,85000);
+});
+
+test('inconsistent partial refunds do not enter the booking or common sales ledgers',async t=>{
+  const f=await fixture(t);f.seedRoom();await f.send(direct,await f.signed());
+  const partial={pay_state:'71',var1:'',var2:'',mul_no:'119940005',orig_mul_no:'119940001',price:'20000',orig_price:'130000'};
+  for(const override of [
+    {var1:code,var2:'wrong-token'}, {var2:'wrong-token'}, {var1:'WRONG-BOOKING'},
+    {orig_price:'129999'}, {mul_no:'119940001'}, {mul_no:'0119940001'}, {mul_no:'wrong-id'}, {price:'0'}, {price:'130001'}
+  ]) {
+    const fields=await f.signed({...partial,...override});
+    assert.equal((await f.send(direct,fields)).status,403);
+    assert(!((await f.send(common,fields)).ok));
+  }
+  const wrongMerchant=await f.signed(partial,'gu');
+  assert.equal((await f.send(direct,wrongMerchant)).status,403);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM booking_payapp_refunds').get().n,0);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM payapp_sales_refunds').get().n,0);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM payapp_sales').get().n,0);
+  assert.equal(f.payment().refund_amount,0);
+  assert.equal(await (await f.send(common,await f.signed(partial))).text(),'SUCCESS');
+  assert.equal(f.payment().refund_amount,20000);
+});
+
+test('missing custom fields cannot acknowledge approvals, full refunds, unpaid or archived invoices',async t=>{
+  const f=await fixture(t);f.seedRoom();
+  assert.equal((await f.send(direct,await f.signed({var1:'',var2:''}))).status,403);
+  const partial=await f.signed({pay_state:'70',var1:'',var2:'',mul_no:'119940005',orig_mul_no:'119940001',price:'20000',orig_price:'130000'});
+  assert.equal((await f.send(direct,partial)).status,403);
+  assert.equal((await f.send(common,partial)).status,403);
+  await f.send(direct,await f.signed());
+  assert.equal((await f.send(direct,await f.signed({pay_state:'64',var1:'',var2:''}))).status,403);
+  f.sqlite.prepare('UPDATE booking_payapp_requests SET replaced_for=? WHERE code=?').run('ORIGINAL-BOOKING',code);
+  assert.equal((await f.send(direct,partial)).status,403);
+  assert.equal((await f.send(common,partial)).status,403);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM booking_payapp_refunds').get().n,0);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM payapp_sales').get().n,0);
+  assert.equal(f.booking().status,'confirmed');
+});
+
 test('a common approval still requires fresh external verification before confirming a synchronized room',async t=>{
   const f=await fixture(t);f.seedRoom();
   f.env.SPACECLOUD_SYNC_ENABLED='true';f.env.SPACECLOUD_WORKER_TOKEN='test-worker-token-more-than-thirty-two-characters';
