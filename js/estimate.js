@@ -7,6 +7,7 @@
   var CFG = window.SF_CONFIG || {};
   var PR = CFG.pricing || {};
   var ROOMS = PR.rooms || {};
+  var MIN_HOURS = ((window.SF_BOOKING_RATES || {}).min_minutes || 60) / 60;
   var HOL = {};
   (PR.holidays || []).forEach(function (d) { HOL[d] = true; });
   var $ = function (s, r) { return (r || root).querySelector(s); };
@@ -16,7 +17,7 @@
   var pad = function (n) { return (n < 10 ? "0" : "") + n; };
   var time = function (hours) { var minutes = Math.round(hours * 60) % 1440; return pad(Math.floor(minutes / 60)) + ":" + pad(minutes % 60); };
   var duration = function (hours) { var minutes = Math.round(hours * 60), whole = Math.floor(minutes / 60); return (whole ? whole + "시간" : "") + (minutes % 60 ? (whole ? " " : "") + minutes % 60 + "분" : ""); };
-  var validRoomTime = function (s) { return Number.isFinite(s.start) && Number.isFinite(s.hours) && s.start >= 0 && s.start < 24 && s.hours >= 2 && s.hours <= 24 && Number.isInteger(s.start * 2) && Number.isInteger(s.hours * 2); };
+  var validRoomTime = function (s) { return Number.isFinite(s.start) && Number.isFinite(s.hours) && s.start >= 0 && s.start < 24 && s.hours >= MIN_HOURS && s.hours <= 24 && Number.isInteger(s.start * 2) && Number.isInteger(s.hours * 2); };
   var DOW = ["일", "월", "화", "수", "목", "금", "토"];
   var ROOM_NAME = { r1: "1번룸", r2: "2번룸", r3: "3번룸", r4: "4번룸", r5: "5번룸" };
   var LABEL = { wdEarly: "평일 오전·심야", wdStd: "평일 오후·저녁", hdEarly: "주말·공휴일 오전·심야", hdStd: "주말·공휴일 오후·저녁" };
@@ -254,12 +255,12 @@
       actionUrl = "/booking?" + booking.toString();
       disabled = !r || !validRoomTime(s) || !form.elements.date.validity.valid;
       actionText = shortText = "예약 가능 시간 확인";
-      if (s.hours < 2) { actionText = "온라인 예약은 2시간부터 가능합니다"; shortText = "최소 2시간"; }
+      if (s.hours < MIN_HOURS) { actionText = "온라인 예약은 " + duration(MIN_HOURS) + "부터 가능합니다"; shortText = "최소 " + duration(MIN_HOURS); }
       else if (s.hours > 24) { actionText = "온라인 예약은 24시간까지 가능합니다"; shortText = "최대 24시간"; }
       else if (!validRoomTime(s)) { actionText = "시작·이용 시간을 30분 단위로 골라 주세요"; shortText = "시간 선택 확인"; }
       paymentNote = "선택한 방과 일정은 예약 화면으로 이어집니다. 가능한 시간과 대관료를 다시 확인해 주세요. 추가 장비·다과는 별도로 안내합니다.";
       if (!form.elements.date.validity.valid) paymentNote = "오늘부터 365일 이내의 날짜를 골라 주세요.";
-      else if (s.hours < 2) paymentNote = "대관은 최소 2시간입니다. 이용 시간을 다시 골라 주세요.";
+      else if (s.hours < MIN_HOURS) paymentNote = "대관은 최소 " + duration(MIN_HOURS) + "입니다. 이용 시간을 다시 골라 주세요.";
       else if (s.hours > 24) paymentNote = "대관은 1회 최대 24시간입니다. 이용 시간을 다시 골라 주세요.";
       else if (!validRoomTime(s)) paymentNote = "시작 시간과 이용 시간은 30분 단위로 선택해 주세요.";
     }

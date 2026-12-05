@@ -48,7 +48,7 @@ test('automatic half-hour submission retains the exact customer interval and hal
   assert.deepEqual([booking.start_min,booking.end_min,booking.amount],[630,780,30000]);assert.deepEqual([hold.start_min,hold.end_min],[600,780]);
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM booking_payapp_requests').get().n,0);
   assert(calls.every(call=>call.url.startsWith('https://runner.example.workers.dev/')));
-  for(const extra of [{end_min:720},{start_min:615},{end_min:2100}]) {
+  for(const extra of [{end_min:660},{start_min:615},{end_min:2100}]) {
     const invalid=await send(f.env,input(extra));assert.equal(invalid.response.status,400);assert.equal(invalid.body.error,'invalid');
   }
 });
@@ -56,7 +56,7 @@ test('automatic half-hour submission retains the exact customer interval and hal
 test('all public availability uses thirty-minute choices, with hourly occupied envelopes only when automatic synchronization is enabled',async t=>{
   for(const automatic of [true,false]) {
     const f=await fixture(t,{automatic});f.reservation(date,630,750);f.remote(date,870,990);
-    const status=await bookingAvailability(f.env,'r3',date);assert.equal(status.step_minutes,30);assert.equal(status.min_minutes,120);
+    const status=await bookingAvailability(f.env,'r3',date);assert.equal(status.step_minutes,30);assert.equal(status.min_minutes,60);
     assert.deepEqual(status.blocked,automatic?[{start_min:600,end_min:780},{start_min:840,end_min:1020}]:[{start_min:630,end_min:750},{start_min:870,end_min:990}]);
   }
 });

@@ -42,7 +42,7 @@ export function planJob(job) {
     || !/^B[A-Za-z0-9_-]{6,40}$/.test(job.code) || job.marker !== `SFWEB:${job.code}`
     || !dateOK(job.date) || !Number.isInteger(job.start_min) || !Number.isInteger(job.end_min)
     || job.start_min < 0 || job.start_min >= 1440 || job.start_min % 60 || job.end_min % 60
-    || job.end_min - job.start_min < (admin?60:120) || job.end_min - job.start_min > (admin||paddedDay?1500:1440)
+    || job.end_min - job.start_min < 60 || job.end_min - job.start_min > (admin||paddedDay?1500:1440)
     || !job.lease_token || !/^[A-Za-z0-9_-]{1,128}$/.test(jobId)) {
     throw new ReviewRequired('잘못된 작업 또는 시간 단위입니다. 실제 예약은 변경하지 않았습니다.');
   }

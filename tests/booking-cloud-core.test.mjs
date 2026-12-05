@@ -53,7 +53,8 @@ test('Labor Day and its 2027 substitute use the existing holiday rate without ch
 
 test('validation rejects impossible dates, fractional/negative times, bad capacity and missing consent',()=>{
   const base=value();
-  for (const [extra,field] of [[{date:'2027-02-30'},'date'],[{date:addDaysIso(kstToday(),-1)},'date'],[{start_min:610},'start_min'],[{start_min:600.5},'start_min'],[{end_min:660},'end_min'],[{end_min:2070},'end_min'],[{people:37},'people'],[{people:0},'people'],[{phone:'123'},'phone'],[{consent:false},'consent'],[{purpose:'other',purpose_detail:''},'purpose_detail']]) assert.equal(validateBooking({...base,...extra}).field,field);
+  for (const [extra,field] of [[{date:'2027-02-30'},'date'],[{date:addDaysIso(kstToday(),-1)},'date'],[{start_min:610},'start_min'],[{start_min:600.5},'start_min'],[{end_min:630},'end_min'],[{end_min:2070},'end_min'],[{people:37},'people'],[{people:0},'people'],[{phone:'123'},'phone'],[{consent:false},'consent'],[{purpose:'other',purpose_detail:''},'purpose_detail']]) assert.equal(validateBooking({...base,...extra}).field,field);
+  assert(validateBooking({...base,start_min:600,end_min:660}).value);
   assert(validateBooking({...base,start_min:1380,end_min:1500}).value);
 });
 

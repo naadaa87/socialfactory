@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { sha256Hex } from '../functions/_lib/auth.js';
 import { kstToday,addDaysIso } from '../functions/_lib/admin.js';
-import { getBooking,prepareBookings,applyBookingPayment } from '../functions/_lib/booking.js';
+import { getBooking,prepareBookings,applyBookingPayment,calculateBookingAmount } from '../functions/_lib/booking.js';
 import { getSync,finishSyncJob } from '../functions/_lib/booking-spacecloud-sync.js';
 import { cancelBookingRequest,onSyncCompleted,sweepUnpaidBookings } from '../functions/_lib/booking-checkout.js';
 import { onRequestPost as submit } from '../functions/api/booking/requests.js';
@@ -122,6 +122,30 @@ test('a half-hour booking keeps its use time and amount through hold, checkout, 
   assert.deepEqual({...reservation},{start_min:630,end_min:780,amount:booking.amount,pay_status:'paid'});
   assert.equal(calls.length,1);
 }));
+
+test('one-hour reservations at :00 and :30 reach PayApp at their actual price and complete verification',async t=>{
+  for(const start of [660,690])await t.test(String(start),async()=>withProvider(async calls=>{
+    const env=fixture(),input=body({room:'r3',start_min:start,end_min:start+60});
+    const half=await create(env,body({room:'r3',start_min:start,end_min:start+30}));
+    assert.equal(half.response.status,400);assert.equal(await nextJob(env),null);
+    const {response,data}=await create(env,input);assert.equal(response.status,200);
+    const code=data.code,expected=calculateBookingAmount({room:input.room,date:input.date,start_min:start,end_min:start+60});
+    const job=await nextJob(env);
+    const coverage=start===660?[660,720]:[660,780];
+    assert.deepEqual([job.start_min,job.end_min],coverage);
+    assert.equal((await done(env,job)).status,200);
+    assert.equal(Number(calls[0].get('price')),expected);
+    const opened=await requestCheckout(env,code,tokenFrom(data));assert.equal(opened.status,200);
+    assert.equal((await opened.json()).url,'https://payapp.kr/test-sync-payment');
+    assert.equal((await notify(env,code,'4')).status,200);
+    const verification=await nextJob(env);assert.equal(verification.action,'verify');
+    assert.deepEqual([verification.start_min,verification.end_min],coverage);
+    assert.equal((await done(env,verification)).status,200);
+    const confirmed=env.sqlite.prepare('SELECT start_min,end_min,amount,pay_status FROM reservations WHERE code=?').get(code);
+    assert.deepEqual({...confirmed},{start_min:start,end_min:start+60,amount:expected,pay_status:'paid'});
+    assert.equal(calls.length,1);
+  }));
+});
 
 test('two adjacent half-hour website bookings cannot claim the same external hour concurrently',async()=>withProvider(async calls=>{
   const env=fixture(),first=body({start_min:480,end_min:630}),second=body({start_min:630,end_min:750});

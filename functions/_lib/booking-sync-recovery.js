@@ -24,7 +24,7 @@ export function bookingSyncOrphanPredicate(b='b',s='s',{now='?1',missingOnly=fal
     AND (${b}.payment_expires_at IS NULL OR ${b}.payment_expires_at>${now})
     AND ${b}.room IN ('r1','r2','r3','r4','r5') AND date(${b}.date)=${b}.date
     AND ${b}.start_min>=0 AND ${b}.start_min<1440 AND ${b}.start_min%30=0
-    AND ${b}.end_min-${b}.start_min BETWEEN 120 AND 1440 AND ${b}.end_min%30=0
+    AND ${b}.end_min-${b}.start_min BETWEEN 60 AND 1440 AND ${b}.end_min%30=0
     AND datetime(${b}.date,'+'||${holdStartSql(b+'.start_min')}||' minutes')>${now}
     AND (${missingOnly?missing:`${missing} OR (${pending})`})
     AND NOT EXISTS(SELECT 1 FROM booking_payapp_requests p WHERE p.code=${b}.code OR p.replaced_for=${b}.code)
