@@ -1,6 +1,6 @@
 import {clean} from './auth.js';
 import {payappPaymentMatches} from './payapp.js';
-import {validateFeedback,recordFeedback,accumulateRefund} from './booking-payapp.js';
+import {validateFeedback,recordFeedback,accumulateRefund,findBookingPartialInvoice} from './booking-payapp.js';
 import {applyBookingPayment} from './booking.js';
 import {releaseAfterPayment} from './booking-checkout.js';
 import {wakeCloudRunner} from './spacecloud-runner.js';
@@ -8,12 +8,14 @@ import {scheduleBookingNotices} from './booking-notify.js';
 import {scheduleBookingBundleConfirmations} from './booking-bundle-notify.js';
 
 // A common notification also includes unrelated direct and other-site payments.
-// Only an existing invoice with its exact private token and pinned merchant may
-// enter the booking processor; no matching by amount, phone or sales summaries.
+// Route notices only for an existing invoice owned by the authenticated
+// merchant. The booking processor validates the supplied identity again.
 export async function isKnownBookingFeedback(env,fields,account) {
   // Common receipts include sales states the booking lifecycle does not handle.
   // Preserve those receipts without routing them into booking retries or notices.
   if(!['1','4','8','32','9','64','10','70','71'].includes(fields.pay_state))return false;
+  const original=await findBookingPartialInvoice(env,fields);
+  if(payappPaymentMatches(account,original))return true;
   if(typeof fields.var1!=='string' || !fields.var1 || typeof fields.var2!=='string' || !fields.var2)return false;
   const row=await env.DB.prepare(`SELECT merchant_account,merchant_userid FROM booking_payapp_requests
     WHERE (code=?1 OR replaced_for=?1) AND token=?2`).bind(clean(fields.var1,64),fields.var2).first();

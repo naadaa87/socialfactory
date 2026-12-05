@@ -1,7 +1,7 @@
 import '../../js/booking-rates.js';
 import { clean, formatPhone, phoneDigits, validEmail } from './auth.js';
 import { ensureSchema, isIsoDate, addDaysIso, dayIndex, kstToday } from './admin.js';
-import { loadSpacecloud } from './spacecloud.js';
+import { loadSpacecloud, withoutSupersededBookingHolds } from './spacecloud.js';
 import { ensureBookingSchema, expireBookingRequests } from './booking-schema.js';
 import { ensurePayappSchema } from './booking-payapp.js';
 import { normalizeBookingOptions,selectedBookingOptions,bookingOptionRequests,bookingReservationMemo } from './booking-options.js';
@@ -97,7 +97,8 @@ export async function bookingCalendarRows(env, room, from, to, externalOptions =
       AND date BETWEEN ?2 AND ?3`).bind(room,from,to).all()
   ]);
   const local = [...(reservations.results || []), ...(requests.results || []), ...(holds.results || [])];
-  const remote = [...external.results.filter(row => row.space === room), ...worker.results];
+  const workerRows = await withoutSupersededBookingHolds(env,worker.results);
+  const remote = [...external.results.filter(row => row.space === room), ...workerRows];
   return { local, remote, external };
 }
 
@@ -126,11 +127,11 @@ export async function bookingAvailability(env, room, date, { force = false } = {
 }
 
 export async function externalBookingConflict(env, booking, { force = true,padded = false } = {}) {
-  const snapshot = await loadSpacecloud(env,{force});
-  const worker=await loadWorkerCalendar(env,{room:booking.room});
+  const [snapshot,worker] = await Promise.all([loadSpacecloud(env,{force}),loadWorkerCalendar(env,{room:booking.room})]);
+  const workerRows = await withoutSupersededBookingHolds(env,worker.results);
   const scope=padded?bookingHoldScope(booking):booking,occupied=row=>padded?bookingHoldScope(row):row;
   return snapshot.results.some(row => row.space === booking.room && bookingIntervalsOverlap(scope,occupied(row)))
-    || worker.results.some(row => row.marker!=='SFWEB:'+booking.code && bookingIntervalsOverlap(scope,occupied(row)));
+    || workerRows.some(row => row.marker!=='SFWEB:'+booking.code && bookingIntervalsOverlap(scope,occupied(row)));
 }
 
 export async function getBooking(env, code) {

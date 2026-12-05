@@ -4,7 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {prepareBookings} from '../functions/_lib/booking.js';
-import {onRequestGet} from '../functions/api/admin/booking-requests.js';
+import {onRequestGet,onRequestPatch} from '../functions/api/admin/booking-requests.js';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const origin='https://example.test';
@@ -14,14 +14,14 @@ async function fixture(t) {
     async all(){return {results:sqlite.prepare(sql).all(...args)};},async run(){return {meta:sqlite.prepare(sql).run(...args)};}};return q;},
     async batch(statements){sqlite.exec('BEGIN');try{const results=[];for(const q of statements)results.push(await q.run());sqlite.exec('COMMIT');return results;}catch(error){sqlite.exec('ROLLBACK');throw error;}}};
   const env={DB,ADMIN_KEY:'test-payment-failure-admin'};await prepareBookings(env);let index=0;
-  const add=(code,{kind='room',status='failed',failure='PAYAPP_REJECTED',providerCode=null,message='PRIVATE_RAW_PROVIDER_MESSAGE',paymentUrl=null}={})=>{
+  const add=(code,{kind='room',status='failed',failure='PAYAPP_REJECTED',providerCode=null,message='PRIVATE_RAW_PROVIDER_MESSAGE',paymentUrl=null,account='blank',seller=null}={})=>{
     const date='2099-12-'+String(++index).padStart(2,'0');
     sqlite.prepare(`INSERT INTO booking_requests(code,submission_id,fingerprint,status,room,date,start_min,end_min,people,
       customer_name,phone,purpose,amount,consent,notice_version,payment_status,payment_url,memo)
       VALUES(?,?,?,'cancelled','r2',?,600,1080,40,'예약자','010-1234-5678','meeting',220000,1,'test','cancelled',?,'결제요청 미발행: 외부 시간 해제 중')`)
       .run(code,code,'test-'+code,date,paymentUrl);
-    sqlite.prepare(`INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status,failure,provider_error_code,provider_error_message)
-      VALUES(?,?,'테스트 청구',220000,'PRIVATE_CHECKOUT_TOKEN',?,?,?,?)`).run(code,kind,status,failure,providerCode,message);
+    sqlite.prepare(`INSERT INTO booking_payapp_requests(code,kind,label,amount,token,status,failure,provider_error_code,provider_error_message,merchant_account,merchant_userid)
+      VALUES(?,?,'테스트 청구',220000,'PRIVATE_CHECKOUT_TOKEN',?,?,?,?,?,?)`).run(code,kind,status,failure,providerCode,message,account,seller);
     sqlite.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,state,created_at,updated_at)
       VALUES(?,'r2',?,600,1080,?,'PRIVATE_BLOCK_TOKEN','released',1,2)`).run(code,date,'marker-'+code);
   };
@@ -76,6 +76,51 @@ test('successful or active invoices do not display stale failures and retain exi
   }
 });
 
+test('shortening requires same-origin admin access and queues one job for the exact partially refunded paid room',async t=>{
+  const f=await fixture(t),code='B261205-TESTRESIZE',paidAt='2026-12-05 10:00:00';
+  f.env.SPACECLOUD_SYNC_ENABLED='true';
+  f.add(code,{status:'partial_refund',failure:null,message:null,account:'gu',seller:'guspacedev'});
+  f.sqlite.prepare(`UPDATE booking_requests SET status='confirmed',payment_status='refund_pending',payment_id='123456',
+    paid_at=?,start_min=720,end_min=840,amount=90000,refund_amount=45000 WHERE code=?`).run(paidAt,code);
+  f.sqlite.prepare(`UPDATE booking_payapp_requests SET mul_no='123456',paid_at=?,amount=90000,refund_amount=45000 WHERE code=?`).run(paidAt,code);
+  f.sqlite.prepare(`UPDATE spacecloud_blocks SET state='blocked',start_min=720,end_min=840,marker=? WHERE code=?`).run('SFWEB:'+code,code);
+  const {date}=f.sqlite.prepare('SELECT date FROM booking_requests WHERE code=?').get(code);
+  f.sqlite.prepare(`INSERT INTO reservations(code,space,date,start_min,end_min,customer_name,channel,amount,pay_method,pay_status,paid_at,refund_amount)
+     VALUES(?,'r2',?,720,840,'예약자','web',90000,'card_online','refunded',?,45000)`).run(code,date,paidAt.slice(0,10));
+  const financial=f.sqlite.prepare('SELECT * FROM booking_payapp_requests').all();
+  const original=f.sqlite.prepare('SELECT * FROM reservations WHERE code=?').get(code);
+  const request={code,action:'shorten-time',expected_date:date,expected_start_min:720,expected_end_min:840,start_min:720,end_min:780};
+  const patch=(body=request,requestOrigin=origin,authorized=true)=>onRequestPatch({env:f.env,
+    request:new Request(origin+'/api/admin/booking-requests',{method:'PATCH',body:JSON.stringify(body),
+      headers:{origin:requestOrigin,'content-type':'application/json',...(authorized?{authorization:'Bearer '+f.env.ADMIN_KEY}:{})}})});
+  const item=async()=>(await f.list()).body.results.find(row=>row.code===code);
+  assert.equal((await item()).can_shorten_time,true);
+  f.sqlite.prepare('UPDATE reservations SET refund_amount=1 WHERE code=?').run(code);
+  assert.equal((await item()).can_shorten_time,false);
+  assert.equal((await patch()).status,409);
+  f.sqlite.prepare('UPDATE reservations SET refund_amount=45000 WHERE code=?').run(code);
+  assert.equal((await patch(request,origin,false)).status,401);
+  assert.equal((await patch(request,'https://another.example')).status,403);
+  assert.equal((await patch({...request,expected_end_min:870})).status,409);
+  assert.equal((await patch({...request,end_min:750})).status,400);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM booking_paid_resizes').get().n,0);
+
+  const accepted=await patch();assert.equal(accepted.status,202);
+  const {shortening}=await accepted.json();assert.equal(shortening.state,'queued');
+  const duplicate=await patch();assert.equal(duplicate.status,202);assert.equal((await duplicate.json()).shortening.id,shortening.id);
+  const queued=await item();assert.equal(queued.can_shorten_time,false);assert.equal(queued.shortening.target_end_min,780);
+  assert.equal(queued.start_min,720);assert.equal(queued.end_min,840);
+
+  f.sqlite.prepare("UPDATE booking_paid_resizes SET state='review' WHERE id=?").run(shortening.id);
+  assert.equal((await item()).shortening.state,'review');
+  const retry=await patch({code,action:'retry-shorten-time'});assert.equal(retry.status,202);
+  assert.equal((await retry.json()).shortening.state,'queued');
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM booking_paid_resizes').get().n,1);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM booking_notifications').get().n,0);
+  assert.deepEqual(f.sqlite.prepare('SELECT * FROM booking_payapp_requests').all(),financial);
+  assert.deepEqual(f.sqlite.prepare('SELECT * FROM reservations WHERE code=?').get(code),original);
+});
+
 function uiHarness(rows,{holdMinutes,onChange,automaticSync=true}={}) {
   const nodes=new Map();let created=0;
   const node=key=>{
@@ -128,7 +173,7 @@ test('admin failure markup escapes injected values and ignores unsupported failu
   await h.A.LOAD.booking();const markup=h.node('#booking-request-list').innerHTML;
   assert.match(markup,/&lt;img src=x onerror=alert\(1\)&gt;/);assert(!markup.includes('<img'));assert(!markup.includes('<script>'));assert(!markup.includes('<svg'));
   assert(!markup.includes('DO_NOT_RENDER'));
-  assert.match(read('admin.html'),/admin-bookings\.js\?v=booking-half-hour-20261204/);
+  assert.match(read('admin.html'),/admin-bookings\.js\?v=paid-booking-shortening-20261205/);
 });
 
 test('only the exact released system memo is corrected for display while original rows and customer requests remain unchanged',async()=>{
@@ -171,4 +216,39 @@ test('admin direct-link controls describe the unchanged charge, quiet delivery a
   const overridden=uiHarness([],{holdMinutes:15});await overridden.A.LOAD.booking();assert.match(overridden.node('#payapp-ready').textContent,/발급 후 15분간 유효/);
   const manual=uiHarness([],{holdMinutes:60,automaticSync:false});await manual.A.LOAD.booking();assert(!manual.node('#payapp-ready').textContent.includes('60분'));
   assert.match(manual.node('#payapp-ready').textContent,/직접 전달용·만료 후 재발급 링크는 이용 시작 전까지/);
+});
+
+test('paid and partially refunded rooms can select a shorter time, keeping the original schedule visible until verification',async()=>{
+  const paid={...uiRow,code:'B-ROOM-SHORTEN',status:'confirmed',payment_status:'refund_pending',sync_state:'blocked',
+    payment_failure:null,payment_error_message:null,refund_amount:45000,amount:90000,start_min:1380,end_min:1560,
+    can_shorten_time:true,paid_at:'2026-12-05 05:05:39'};
+  const state=(code,state)=>({...paid,code,shortening:{state,target_date:'2099-12-23',target_start_min:0,target_end_min:60}});
+  const rows=[paid,state('B-QUEUED','queued'),state('B-LEASED','leased'),state('B-REVIEW','review'),
+    {...state('B-DONE','succeeded'),can_shorten_time:false},
+    {...paid,code:'B-UNPAID',status:'awaiting_payment',can_shorten_time:false}];
+  const changes=[],h=uiHarness(rows,{onChange:(path,options)=>{changes.push({path,options});return {message:'시간 단축 접수'};}});
+  await h.A.LOAD.booking();
+  const cards=h.node('#booking-request-list').innerHTML.split('<details class="card mt">').slice(1);
+  assert.match(cards[0],/예약 시간 단축/);
+  assert.match(cards[0],/data-shortening-start>.*1380.*익일 00:00/);
+  assert.match(cards[0],/data-shortening-end>.*1470.*익일 02:00/);
+  assert.match(cards[1],/23:00–익일 02:00.*시간 단축 대기.*2099-12-23 00:00–01:00/);
+  assert.match(cards[2],/스페이스클라우드 일정 확인 중/);
+  assert.match(cards[3],/시간 단축 확인 필요.*시간 단축 다시 확인/);
+  assert.match(cards[4],/시간 단축 완료/);
+  for(const card of cards.slice(1))assert(!card.includes('data-booking-action="shorten-time"'));
+  const selections=h.node('shortening-fields');
+  const button={dataset:{bookingAction:'shorten-time',code:paid.code},disabled:false,
+    closest:selector=>selector==='[data-shortening-fields]'?selections:null};
+  const click=()=>h.node('#view-booking').listeners.click({target:{closest:selector=>selector==='[data-booking-action]'?button:null}});
+  click();assert.equal(changes.length,0);
+  h.node('[data-shortening-start]').value='1440';h.node('[data-shortening-end]').value='1470';
+  click();assert.equal(changes.length,0);
+  h.node('[data-shortening-end]').value='1500';click();
+  assert.equal(changes.length,1);
+  assert.equal(changes[0].path,'/api/admin/booking-requests');assert.equal(changes[0].options.method,'PATCH');
+  assert.deepEqual(JSON.parse(JSON.stringify(changes[0].options.body)),{
+    code:paid.code,action:'shorten-time',expected_date:paid.date,expected_start_min:1380,expected_end_min:1560,
+    start_min:1440,end_min:1500
+  });
 });

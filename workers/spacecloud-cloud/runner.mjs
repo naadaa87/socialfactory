@@ -6,6 +6,7 @@ import { collectHostPayments, paymentRequest } from './payments.mjs';
 import { collectHostCalendar, collectHostCalendarAPI, calendarRequest } from './calendar.mjs';
 import { readCheckoutHold } from './checkout-read.mjs';
 import { executeSourceJob,sourceRequest,retryableSourceError } from './source-sync.mjs';
+import { executeBookingResizeJob } from './booking-resize.mjs';
 import { executeJob } from '../../integrations/spacecloud-worker/safety.mjs';
 import { ensureStore,problem,lockCalendar,unlockCalendar,loadVersionedHostState,saveRefreshedHostState,loadState,saveState,loadPublicState,savePublicState,onlySpacecloudState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,lockRunner,lockSourceRunner,assertLock,unlockRunner,reserveBudget,settleBudget,budgetStatus,paidIncluded } from './store.mjs';
 
@@ -48,7 +49,7 @@ function queueConfig(env){const origin=new URL(env.API_ORIGIN);if(origin.protoco
 function reservationRow(row){return {id:row.budget_id,day:new Date(row.started_at).toISOString().slice(0,10),month:new Date(row.started_at).toISOString().slice(0,7),started_at:row.started_at,reserved_ms:row.reserved_ms};}
 async function budgetFor(env,row){const budget=await env.STATE_DB.prepare('SELECT * FROM cloud_budget_reservations WHERE id=?1').bind(row.budget_id).first();if(!budget)throw problem('missing-budget','브라우저 사용량 기록을 확인해야 합니다.',503);return {...reservationRow(row),...budget};}
 
-export function createRunner({launch,connect,Queue=QueueClient,Driver=SpacecloudUI,execute=executeJob,collectPayments=collectHostPayments,requestPayments=paymentRequest,collectCalendar=collectHostCalendar,collectCalendarAPI=collectHostCalendarAPI,requestCalendar=calendarRequest,requestSource=sourceRequest,executeSource=executeSourceJob,now=()=>Date.now(),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),setDeadline=setTimeout,clearDeadline=clearTimeout}={}) {
+export function createRunner({launch,connect,Queue=QueueClient,Driver=SpacecloudUI,execute=executeJob,collectPayments=collectHostPayments,requestPayments=paymentRequest,collectCalendar=collectHostCalendar,collectCalendarAPI=collectHostCalendarAPI,requestCalendar=calendarRequest,requestSource=sourceRequest,executeSource=executeSourceJob,executeResize=executeBookingResizeJob,now=()=>Date.now(),pause=ms=>new Promise(resolve=>setTimeout(resolve,ms)),setDeadline=setTimeout,clearDeadline=clearTimeout}={}) {
   const bounded=(promise,ms=5000)=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(problem('remote-timeout','클라우드 브라우저 응답을 확인하지 못했습니다.',503)),ms);Promise.resolve(promise).then(resolve,reject).finally(()=>clearTimeout(timer));});
   async function closeRemote(env,sessionId,browser) {
     let closed=false;
@@ -219,18 +220,21 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
     try {
       ({job}=await requestSource(config,{action:'claim'}));if(!job)return {ok:true,idle:true};
       const deadline=now()+90000,live=()=>{if(now()>=deadline)throw problem('source-deadline','원본 변경 확인 시간이 초과됐습니다.');};
-      const checkpoint=body=>requestSource(config,{...body,id:job.id,lease_token:job.lease_token});
+      const resizing=job.kind==='booking-resize';
+      const reference={id:job.id,lease_token:job.lease_token,...(resizing?{kind:job.kind}:{})};
+      const completion=resizing?'complete':'finish';
+      const checkpoint=body=>requestSource(config,{...body,...reference});
       try {
         const saved=await loadVersionedHostState(env);if(!saved?.state)throw Object.assign(problem('source-login','클라우드 호스트 로그인이 필요합니다.'),{retry:true});
-        const result=await executeSource(job,saved.state,{live,checkpoint,beforeWrite:()=>assertLock(env,token,now()),
+        const executor=resizing?executeResize:executeSource;
+        const result=await executor(job,saved.state,{live,checkpoint,now,beforeWrite:()=>assertLock(env,token,now()),
           onState:state=>saveRefreshedHostState(env,state,saved.version,{guard:live})});
-        await requestSource(config,{action:'finish',id:job.id,lease_token:job.lease_token,state:result.state});
+        await requestSource(config,{action:completion,...reference,state:result.state,...(resizing?{receipt:result.receipt}:{})});
         return {ok:true,completed:true};
       }catch(error) {
-        // Checkpoints survive a response loss. Never reset a possibly accepted
-        // creation or delete another record to make an uncertain write fit.
+        // Checkpoints survive a response loss and remain in effect for the next lease.
         const retry=retryableSourceError(error);
-        try {await requestSource(config,{action:'finish',id:job.id,lease_token:job.lease_token,
+        try {await requestSource(config,{action:completion,...reference,
           state:retry?'retry':'review',retry_after_ms:error.retry_after_ms,error:error.code});}catch{}
         console.error('spacecloud-source',error.code||'source-review');
         return {ok:false,...(retry?{retrying:true}:{review:true})};

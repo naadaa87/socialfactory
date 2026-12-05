@@ -2,7 +2,7 @@ import { reconcileAdminReservations } from '../../_lib/admin-spacecloud-sync.js'
 import { json,clean } from '../../_lib/auth.js';
 import { prepareBookings } from '../../_lib/booking.js';
 import { workerAuthorized,syncEnabled,claimSyncJob,finishSyncJob,heartbeatSyncJob,saveWorkerCalendar } from '../../_lib/booking-spacecloud-sync.js';
-import { sweepUnpaidBookings,recoverCompletedBookingSync } from '../../_lib/booking-checkout.js';
+import { sweepUnpaidBookings,recoverCompletedBookingSync,sweepPaidResizeReleases } from '../../_lib/booking-checkout.js';
 import { recoverBookingSyncOrphans } from '../../_lib/booking-sync-recovery.js';
 import { loadSpacecloud } from '../../_lib/spacecloud.js';
 import { refreshCalendarDisplay } from '../../_lib/spacecloud-display.js';
@@ -46,7 +46,7 @@ export async function onRequestPost({request,env,waitUntil}) {
     if(body?.action==='maintenance') {
       noticeOptions={};
       const orphanSync=await recoverBookingSyncOrphans(env);
-      await sweepUnpaidBookings(env);await refreshCalendarDisplay(env);
+      await sweepUnpaidBookings(env);await sweepPaidResizeReleases(env);await refreshCalendarDisplay(env);
       const adminSync=await reconcileAdminReservations(env);
       const recovery=recoverCompletedBookingSync(env).catch(()=>{
         console.error('booking-completed-sync-recovery','recovery-unavailable');

@@ -2,14 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { parseCalendar, calendarRows, validateFeedConfig, loadSpacecloud, readFeedConfig, saveFeedConfig,
+import { parseCalendar, calendarRows, validateFeedConfig, loadSpacecloud, readFeedConfig, saveFeedConfig, withoutSupersededBookingHolds,
   mergeCalendarRows, filterExternal } from '../functions/_lib/spacecloud.js';
 import { onRequestGet as getReservations, onRequestPost as createReservation, onRequestPatch as updateReservation } from '../functions/api/admin/reservations.js';
 import { onRequestGet as getDashboard } from '../functions/api/admin/dashboard.js';
 import { onRequestGet as getSettings, onRequestPost as configure } from '../functions/api/admin/spacecloud.js';
 import { calendarReservationId, attachCalendarPayments } from '../functions/_lib/spacecloud-sales.js';
 import { onRequestPost as importHistory } from '../functions/api/admin/spacecloud-history.js';
-import { prepareBookings, applyBookingPayment } from '../functions/_lib/booking.js';
+import { prepareBookings, applyBookingPayment, bookingAvailability, externalBookingConflict } from '../functions/_lib/booking.js';
+import { paidBookingShorteningRows } from '../functions/_lib/booking-paid-resize.js';
 import { onRequestGet as getBoard } from '../functions/api/admin/reservation-board.js';
 import { onRequestGet as getPublicBoard } from '../functions/api/board/schedule.js';
 import { onRequestGet as getSales } from '../functions/api/admin/sales.js';
@@ -38,6 +39,49 @@ function env(config = { r1: url(1) }) {
 }
 const response = text => new Response(text, { status: 200 });
 const headers = { authorization: 'Bearer test-only-admin-key-not-live', 'content-type': 'application/json' };
+
+test('verified shortening reconciles stale website copies across availability and the saved display', async t => {
+  const now=Date.parse('2026-12-05T10:00:00+09:00'),date='2026-12-22',next='2026-12-23';
+  t.mock.timers.enable({apis:['Date'],now});
+  const e=env({r1:url(1),r2:url(2)});t.after(()=>e.sqlite.close());
+  e.SPACECLOUD_SYNC_ENABLED='true';
+  const code='B261222-CALENDAR',marker='SFWEB:'+code;
+  await prepareBookings(e);
+  await paidBookingShorteningRows(e,[code]);
+  e.sqlite.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,state,created_at,updated_at)
+    VALUES(?,'r1',?,1380,1560,?,'hold','blocked',?,?)`).run(code,date,marker,now-90000,now);
+  e.sqlite.prepare(`INSERT INTO booking_paid_resizes(id,code,room,before_date,before_start_min,before_end_min,target_date,target_start_min,
+    target_end_min,state,phase,created_at,updated_at) VALUES('completed-test',?,'r1',?,1290,1560,?,1380,1560,'succeeded','writing',?,?)`)
+    .run(code,date,date,now-1000,now);
+  const icalHold=(id,start,end,title=marker)=>event(id,start,end).replace('SUMMARY:예약 일정','SUMMARY:'+title).replace(/URL:[^\r]+\r\n/,'');
+  const old=icalHold('old-hold','20261222T210000','20261223T000000');
+  const unchanged=icalHold('same-next-day','20261223T000000','20261223T020000');
+  const nearby=icalHold('similar-but-distinct','20261222T200000','20261222T210000');
+  const other=event('other-customer','20261222T210000','20261222T220000').replace('SUMMARY:예약 일정','SUMMARY:'+marker);
+  t.mock.method(globalThis,'fetch',async address => response(String(address)===url(1)
+    ? calendar(old,unchanged,nearby,other) : calendar(old)));
+  const worker={date,start_min:1260,end_min:1440,marker};
+  e.sqlite.prepare('INSERT INTO spacecloud_worker_calendar(room,date,events_json,checked_at) VALUES(?,?,?,?)')
+    .run('r1',date,JSON.stringify([worker]),now-10);
+
+  const live=await loadSpacecloud(e,{force:true,now:now+10});
+  assert.deepEqual(live.results.map(r=>[r.space,r.date,r.start_min,r.end_min,!!r.source_url]),[
+    ['r1',next,0,120,false],['r1',date,1200,1260,false],['r1',date,1260,1320,true],['r2',date,1260,1440,false]
+  ]);
+  assert.deepEqual((await bookingAvailability(e,'r1',date)).blocked,[{start_min:1200,end_min:1320},{start_min:1380,end_min:1560}]);
+  assert.equal(await externalBookingConflict(e,{room:'r1',date,start_min:1320,end_min:1380},{force:false,padded:true}),false);
+  assert.equal(await externalBookingConflict(e,{room:'r2',date,start_min:1320,end_min:1380},{force:false,padded:true}),true);
+
+  const pending=(await calendarRows(parseCalendar(calendar(old,nearby,other)),'r1',now-20));
+  await publishCalendarDisplay(e,{...live,results:pending},await readFeedConfig(e),now+20);
+  const display=await loadCalendarDisplay(e,{from:date,to:date});
+  assert.deepEqual(display.results.map(r=>[r.start_min,r.end_min,!!r.source_url]),[[1200,1260,false],[1260,1320,true]]);
+
+  const [fresh]=await calendarRows(parseCalendar(calendar(old)),'r1',now+2000);
+  const freshWorker={...worker,space:'r1',source:'spacecloud_worker',checked_at:now+2000};
+  assert.deepEqual(await withoutSupersededBookingHolds(e,[fresh,freshWorker],{hostCheckedAt:now+1000,now:now+2000}),[fresh,freshWorker]);
+  assert.deepEqual(await withoutSupersededBookingHolds(e,[fresh],{now:now+61000}),[fresh]);
+});
 
 // Primary feed format, time handling and safety boundaries.
 test('Korea wall time and UTC convert consistently, with overnight events split into daily slots', async () => {

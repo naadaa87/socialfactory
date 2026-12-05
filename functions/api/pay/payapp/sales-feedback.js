@@ -15,12 +15,19 @@ export async function onRequestPost({request,env,waitUntil}){
   let knownBooking=false;
   try{
     await ensurePayappSales(env);
-    await savePayappSales(env,[{sellerId:config.userid,mulNo:partial?f.orig_mul_no:f.mul_no,productName:f.goodname||'',state:cancel?'refunded':f.pay_state==='4'||partial?'paid':['8','16','31','32'].includes(f.pay_state)?'cancelled':'pending',amount:Number(amount),refundAmount:cancel?Number(amount):0,paidAt:payappTime(f.pay_date),requestedAt:payappTime(f.reqdate),approvalNo:partial?'':f.payauthcode||'',method:f.pay_type?'payapp:'+f.pay_type:''}],'webhook',partial?{id:f.mul_no,amount:Number(f.price)}:null);
     knownBooking=await isKnownBookingFeedback(env,f,config);
-    if(knownBooking) {
+    if(partial && knownBooking) {
+      const result=await processBookingFeedback(env,f,{waitUntil});
+      if(!result.ok)return reply('FAIL',result.status || 503);
+    }
+    await savePayappSales(env,[{sellerId:config.userid,mulNo:partial?f.orig_mul_no:f.mul_no,productName:f.goodname||'',state:cancel?'refunded':f.pay_state==='4'||partial?'paid':['8','16','31','32'].includes(f.pay_state)?'cancelled':'pending',amount:Number(amount),refundAmount:cancel?Number(amount):0,paidAt:payappTime(f.pay_date),requestedAt:payappTime(f.reqdate),approvalNo:partial?'':f.payauthcode||'',method:f.pay_type?'payapp:'+f.pay_type:''}],'webhook',partial?{id:f.mul_no,amount:Number(f.price)}:null);
+    if(!partial && knownBooking) {
       const result=await processBookingFeedback(env,f,{waitUntil});
       if(!result.ok)return reply('FAIL',result.status || 503);
     }
     return reply('SUCCESS');
-  }catch(error){return reply('FAIL',knownBooking?(Number(error?.status)||503):400);}
+  }catch(error){
+    if(partial && knownBooking)console.error('payapp-common-partial',error?.code==='INVALID_FEEDBACK'?'validation-failed':'processing-failed');
+    return reply('FAIL',knownBooking?(Number(error?.status)||503):400);
+  }
 }
