@@ -31,8 +31,9 @@
   function options(select, first, last, selected) {
     for (var m = first; m <= last; m += 30) select.add(new Option(time(m), String(m), false, m === selected));
   }
-  options(form.elements.start_min, 0, 1320, 600);
-  options(form.elements.end_min, 120, 1440, 780);
+  var minimum = (window.SF_BOOKING_RATES || {}).min_minutes || 60;
+  options(form.elements.start_min, 0, 1440 - minimum, 600);
+  options(form.elements.end_min, minimum, 1440, 780);
 
   function controls() {
     check.disabled = busy;

@@ -46,7 +46,7 @@ test('free options add zero to the estimate while microphone uses its canonical 
 test('half-hour estimates match the server rate calculation across noon, midnight, weekends and holidays',()=>{
   const h=estimate(),calculator=h.window.SF_ESTIMATE;
   for(const [room,date,start,hours] of [
-    ['r3','2026-11-06',11.5,2.5],['r3','2026-11-06',23.5,2.5],['r3','2026-11-07',23.5,2.5],
+    ['r3','2026-11-06',11.5,1],['r3','2026-11-06',11.5,2.5],['r3','2026-11-06',23.5,2.5],['r3','2026-11-07',23.5,2.5],
     ['r3','2026-12-25',11.5,2.5],['r1','2026-11-06',23.5,24],['r5','2026-11-07',6.5,2]
   ]){
     const amount=calculator.calcRoom({room,date:calculator.parse(date),start,hours,holiday:false});
@@ -72,9 +72,9 @@ test('half-hour estimates display exact times and duration, preserve selected op
   assert(!h.nodes.get('[data-when]').textContent.includes('23.5'));
 });
 
-test('estimate rejects fractional non-half-hour values and durations outside two to twenty-four hours',()=>{
+test('estimate rejects fractional non-half-hour values and durations outside one to twenty-four hours',()=>{
   const h=estimate(),calculator=h.window.SF_ESTIMATE,date=calculator.parse('2027-06-07');
-  for(const [start,hours] of [[10.25,2],[10,2.25],[10,1.5],[10,24.5],[24,2],[NaN,2],[10,Infinity]]){
+  for(const [start,hours] of [[10.25,2],[10,2.25],[10,0.5],[10,24.5],[24,2],[NaN,2],[10,Infinity]]){
     assert.equal(calculator.calcRoom({room:'r3',date,start,hours,holiday:false}),null);
     h.fields.start.value=String(start);h.fields.hours.value=String(hours);h.render();
     assert.equal(h.nodes.get('[data-es-action]').href,undefined);
@@ -88,7 +88,7 @@ test('pricing controls offer every half-hour start and every half-hour duration 
     .matchAll(/<option value="([\d.]+)"[^>]*>([^<]+)<\/option>/g)].map(match=>({value:Number(match[1]),label:match[2]}));
   const starts=values('start'),hours=values('hours');
   assert.equal(starts.length,48);assert.equal(starts[1].label,'00:30');assert.equal(starts.at(-1).label,'23:30');
-  assert.equal(hours.length,45);assert.equal(hours[0].value,2);assert.equal(hours[1].label,'2시간 30분');assert.equal(hours.at(-1).value,24);
-  assert(starts.every((option,index)=>option.value===index/2));assert(hours.every((option,index)=>option.value===2+index/2));
-  assert.match(html,/estimate\.js\?v=half-hour-estimate-20261204/);
+  assert.equal(hours.length,47);assert.equal(hours[0].value,1);assert.equal(hours[1].label,'1시간 30분');assert.equal(hours.at(-1).value,24);
+  assert(starts.every((option,index)=>option.value===index/2));assert(hours.every((option,index)=>option.value===1+index/2));
+  assert.match(html,/estimate\.js\?v=one-hour-estimate-20261205/);
 });

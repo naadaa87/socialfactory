@@ -1,6 +1,6 @@
 /* 룸 예약 요금의 공통 원본. 브라우저 안내와 서버의 최종 금액 계산에서 함께 사용합니다. */
 globalThis.SF_BOOKING_RATES = {
-  min_minutes: 120,
+  min_minutes: 60,
   step_minutes: 30,
   rooms: {
     r1: { max: 36, wdEarly: 15000, wdStd: 20000, hdEarly: 20000, hdStd: 30000 },

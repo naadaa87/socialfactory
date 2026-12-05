@@ -49,14 +49,40 @@ test('missing, malformed or mismatched original times cannot authorize a longer 
   ])assert.throws(()=>planJob(makeJob(override)),ReviewRequired,JSON.stringify(override));
 });
 
-test('ordinary and administrator duration limits remain unchanged outside the exact padded-day case',()=>{
+test('website and administrator jobs use at least one whole hour and keep their distinct maximum holds',()=>{
   assert.equal(planJob(makeJob({start_min:600,end_min:2040})).end_min,2040);
   assert.throws(()=>planJob(makeJob({start_min:600,end_min:2100})),ReviewRequired);
-  assert.throws(()=>planJob(makeJob({start_min:600,end_min:660})),ReviewRequired);
+  assert.equal(planJob(makeJob({start_min:600,end_min:660})).end_min,660);
+  assert.throws(()=>planJob(makeJob({start_min:600,end_min:630})),ReviewRequired);
+  assert.throws(()=>planJob(makeJob({start_min:600,end_min:600})),ReviewRequired);
   const code='BADM'+'a'.repeat(32);
   assert.equal(planJob(makeJob({code,marker:'SFWEB:'+code,start_min:600,end_min:2100})).end_min,2100);
   assert.equal(planJob(makeJob({code,marker:'SFWEB:'+code,start_min:600,end_min:660})).end_min,660);
   assert.throws(()=>planJob(makeJob({code,marker:'SFWEB:'+code,start_min:600,end_min:2160})),ReviewRequired);
+});
+
+test('one-hour website block, verification and release operate only on the matching hourly slot',async()=>{
+  const slot={start_min:600,end_min:660};
+  const initial=makeJob(slot);
+  const adjacent={date:initial.date,start_min:660,end_min:720,name:'adjacent booking',manual:false};
+  const driver=fakeDriver([adjacent]);
+  const segment={date:initial.date,...slot,marker:initial.marker};
+
+  const blocked=await executeJob(initial,driver,async()=>{});
+  assert.equal(blocked.status,'succeeded');
+  assert.deepEqual(blocked.receipt.segments,[segment]);
+  assert.deepEqual(driver.created,[segment]);
+
+  const verified=await executeJob(makeJob({...slot,action:'verify'}),driver,async()=>{});
+  assert.equal(verified.status,'succeeded');
+  assert.equal(verified.receipt.verified_blocked,true);
+  assert.deepEqual(driver.created,[segment]);
+
+  const released=await executeJob(makeJob({...slot,action:'release'}),driver,async()=>{});
+  assert.equal(released.status,'succeeded');
+  assert.equal(released.receipt.verified_released,true);
+  assert.deepEqual(driver.removed,[own(segment)]);
+  assert.deepEqual(driver.records,[adjacent]);
 });
 
 test('the physical twenty-five-hour hold is created, verified and released as exact owned hourly segments',async()=>{

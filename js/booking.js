@@ -29,7 +29,7 @@
   var form = $("[data-booking-form]"), fields = form.elements, cfg = window.SF_CONFIG || {};
   var pricing = window.SF_BOOKING_RATES || cfg.pricing || {};
   var roomNames = { r1: "1번룸", r2: "2번룸", r3: "3번룸", r4: "4번룸", r5: "5번룸" };
-  var availability = { ready: false, loading: false, blocked: [], step: 30, serial: 0, controller: null };
+  var availability = { ready: false, loading: false, blocked: [], step: 30, minimum: pricing.min_minutes || 60, serial: 0, controller: null };
   var busy = false, finished = false, submission = null;
   var initialTimePreference = null;
   var startGrid = $("[data-start-time-grid]"), timeButtons = [];
@@ -78,7 +78,7 @@
     if (availability.open === false) return "예약 준비 중";
     if (val("date") < now.date || (val("date") === now.date && start < now.minute)) return "지난 시간";
     if (overlaps(start, start + availability.step, availability.blocked)) return "예약 마감";
-    if (overlaps(start, start + 120, availability.blocked)) return "2시간 확보 불가";
+    if (overlaps(start, start + availability.minimum, availability.blocked)) return duration(availability.minimum) + " 확보 불가";
     return "선택 가능";
   };
   var refreshStartOptions = function (now) {
@@ -110,7 +110,7 @@
       var reason, disabled;
       if (endChoice) {
         disabled = !endOption || endOption.disabled;
-        reason = !endOption ? "최소 2시간" : disabled ? "예약 마감" : "종료 가능";
+        reason = !endOption ? "최소 " + duration(availability.minimum) : disabled ? "예약 마감" : "종료 가능";
         if (!nextDay && !disabled) hasSameDayEnd = true;
       } else {
         disabled = nextDay || item.startOption.disabled;
@@ -177,7 +177,7 @@
     if (!dateIsReal(date) || date < now.date) return "이용 날짜를 확인해 주세요.";
     if (!Number.isFinite(s.start) || !Number.isFinite(s.end)) return "시작 시간과 종료 시간을 골라 주세요.";
     if (date === now.date && s.start < now.minute) return "이미 지난 시간은 신청할 수 없습니다. 시작 시간을 다시 골라 주세요.";
-    if (s.start < 0 || s.start >= 1440 || s.start % availability.step || s.end % availability.step || s.end - s.start < 120 || s.end - s.start > 1440) return "최소 2시간부터 최대 24시간까지, " + availability.step + "분 단위로 선택해 주세요.";
+    if (s.start < 0 || s.start >= 1440 || s.start % availability.step || s.end % availability.step || s.end - s.start < availability.minimum || s.end - s.start > 1440) return "최소 " + duration(availability.minimum) + "부터 최대 24시간까지, " + availability.step + "분 단위로 선택해 주세요.";
     if (overlaps(s.start, s.end, availability.blocked)) return "선택하신 시간에 다른 신청 또는 예약이 있습니다. 다른 시간을 골라 주세요.";
     if (!Number.isInteger(+val("people")) || +val("people") < 1 || +val("people") > capacity()) return roomNames[room()] + "은 1~" + capacity() + "명까지 신청할 수 있습니다.";
     return "";
@@ -206,7 +206,7 @@
     option(list, "", canChooseEnd ? "종료 시간을 골라 주세요" : "시작 시간을 먼저 골라 주세요");
     list.disabled = !canChooseEnd;
     if (!canChooseEnd) { renderSummary(); return; }
-    for (var end = start + 120; end <= start + 1440; end += availability.step) {
+    for (var end = start + availability.minimum; end <= start + 1440; end += availability.step) {
       var blocked = overlaps(start, end, availability.blocked);
       option(list, end, hm(end) + (blocked ? " · 예약 마감" : ""), blocked);
     }
@@ -250,7 +250,8 @@
       if (!response.ok || !data.ok || !Array.isArray(data.blocked)) { var failure = new Error("availability"); failure.bookingMessage = data.message || "일정을 불러오지 못했습니다. 잠시 후 다시 확인해 주세요."; throw failure; }
       availability.blocked = data.blocked.filter(function (b) { return Number.isFinite(+b.start_min) && Number.isFinite(+b.end_min) && +b.end_min > +b.start_min; }).map(function (b) { return { start_min: +b.start_min, end_min: +b.end_min }; });
       availability.step = data.step_minutes === 60 ? 60 : 30;
-      $("[data-time-step]").textContent = "최소 2시간 · " + (availability.step === 60 ? "1시간" : "30분") + " 단위 · 1회 최대 24시간. 준비와 정리 시간까지 포함해 선택해 주세요. 모든 시간은 한국 시간 기준입니다.";
+      if (Number.isInteger(data.min_minutes) && data.min_minutes >= 60 && data.min_minutes <= 1440 && data.min_minutes % availability.step === 0) availability.minimum = data.min_minutes;
+      $("[data-time-step]").textContent = "최소 " + duration(availability.minimum) + " · " + (availability.step === 60 ? "1시간" : "30분") + " 단위 · 1회 최대 24시간. 준비와 정리 시간까지 포함해 선택해 주세요. 모든 시간은 한국 시간 기준입니다.";
       availability.ready = true; availability.loading = false; availability.open = data.booking_open !== false;
       $("[data-availability-message]").textContent = (data.external && data.external.message) || data.message || "신청 가능한 시간입니다. 외부 예약을 포함한 최종 일정은 운영자가 확인합니다.";
       var blockedNode = $("[data-blocked-times]");
@@ -259,7 +260,7 @@
         var preference = initialTimePreference; initialTimePreference = null;
         var validPreference = Number.isInteger(preference.start) && Number.isInteger(preference.end)
           && preference.start >= 0 && preference.start < 1440 && preference.start % availability.step === 0 && preference.end % availability.step === 0
-          && preference.end - preference.start >= 120 && preference.end - preference.start <= 1440;
+          && preference.end - preference.start >= availability.minimum && preference.end - preference.start <= 1440;
         if (validPreference) buildTimes(preference.start, preference.end);
         if (!validPreference || val("start_min") !== String(preference.start) || val("end_min") !== String(preference.end)) {
           buildTimes();

@@ -21,8 +21,8 @@ export function quoteBookingBundle(body, now = Date.now()) {
   const today = new Date(now + 9 * 3600000).toISOString().slice(0, 10);
   if (!dates.every(date => isIsoDate(date) && date >= today && date <= addDaysIso(today, 365))) throw invalid(DATE_MESSAGE);
   if (![start_min, end_min].every(value => Number.isInteger(value) && value % 30 === 0)
-      || start_min < 0 || end_min > 1440 || end_min - start_min < 120) {
-    throw invalid('같은 날 안에서 30분 단위로 최소 2시간을 선택해 주세요.');
+      || start_min < 0 || end_min > 1440 || end_min - start_min < BOOKING_RATES.min_minutes) {
+    throw invalid('같은 날 안에서 30분 단위로 최소 1시간을 선택해 주세요.');
   }
   if (!Number.isInteger(people) || people < 1 || people > BOOKING_RATES.rooms[room].max) {
     throw invalid(`이 방은 최대 ${BOOKING_RATES.rooms[room].max}명까지 이용할 수 있습니다.`);

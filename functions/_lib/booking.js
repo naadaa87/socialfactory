@@ -50,7 +50,7 @@ export function validateBooking(body, now = Date.now()) {
   const today = new Date(now + 9 * 3600000).toISOString().slice(0,10);
   if (!isIsoDate(v.date) || v.date < today || v.date > addDaysIso(today,365)) return error('date','오늘부터 1년 이내의 이용일을 골라 주세요.');
   if (!Number.isInteger(v.start_min) || v.start_min < 0 || v.start_min >= 1440 || v.start_min % 30) return error('start_min','시작 시각은 30분 단위로 골라 주세요.');
-  if (!Number.isInteger(v.end_min) || v.end_min % 30 || v.end_min - v.start_min < 120 || v.end_min - v.start_min > 1440) return error('end_min','최소 2시간부터 최대 24시간까지 선택할 수 있습니다.');
+  if (!Number.isInteger(v.end_min) || v.end_min % 30 || v.end_min - v.start_min < BOOKING_RATES.min_minutes || v.end_min - v.start_min > 1440) return error('end_min','최소 1시간부터 최대 24시간까지 선택할 수 있습니다.');
   if (Date.parse(v.date + 'T00:00:00+09:00') + v.start_min * 60000 <= now) return error('start_min','현재 시각 이후의 이용시간을 골라 주세요.');
   if (!Number.isInteger(v.people) || v.people < 1 || v.people > BOOKING_RATES.rooms[v.room].max) return error('people',`이 방은 1명부터 최대 ${BOOKING_RATES.rooms[v.room].max}명까지 이용할 수 있습니다.`);
   if (!v.customer_name) return error('name','예약자 이름을 적어 주세요.');
@@ -119,7 +119,7 @@ export async function bookingAvailability(env, room, date, { force = false } = {
   for (const row of blocked) { const last = merged[merged.length-1]; if (last && row.start_min <= last.end_min) last.end_min = Math.max(last.end_min,row.end_min); else merged.push({...row}); }
   const roomInfo = external.info.rooms?.find(r => r.space === room);
   const configured = !!roomInfo, stale = !configured || !!roomInfo.stale || !!external.info.error;
-  return { ok:true, room,date,booking_open:env.SPACECLOUD_BOOKING_OPEN!=='false',today:kstToday(),capacity:BOOKING_RATES.rooms[room].max,min_minutes:120,step_minutes:30,
+  return { ok:true, room,date,booking_open:env.SPACECLOUD_BOOKING_OPEN!=='false',today:kstToday(),capacity:BOOKING_RATES.rooms[room].max,min_minutes:BOOKING_RATES.min_minutes,step_minutes:BOOKING_RATES.step_minutes,
     blocked:merged, external:{configured,stale,checked_at:roomInfo?.checked_at || null,
       message:automatic ? '30분 단위로 선택할 수 있습니다. 다른 예약 채널에서는 앞뒤 정시까지 시간을 확보하므로 표시된 예약 불가 시간과 겹치지 않게 선택해 주세요.' : stale ? '외부 예약 일정은 운영자가 다시 확인합니다. 신청만으로 예약이 확정되지 않습니다.' : '외부 일정에는 반영 지연이 있을 수 있어 운영자 확인 후 결제를 안내합니다.'},
     message:automatic ? '예약 신청 → 외부 시간 확보 → 페이앱 결제 → 예약 확정' : '예약 신청 → 운영자 일정 확인 → 페이앱 결제 → 예약 확정' };

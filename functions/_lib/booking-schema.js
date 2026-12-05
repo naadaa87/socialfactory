@@ -18,7 +18,7 @@ export const BOOKING_SCHEMA = [
     payment_link_mode TEXT NOT NULL DEFAULT 'automatic' CHECK(payment_link_mode IN ('automatic','direct')),
     paid_at TEXT, payment_expires_at TEXT, expiry_requested_at TEXT, reissued_from TEXT, laptop_fee INTEGER NOT NULL DEFAULT 0, refund_amount INTEGER NOT NULL DEFAULT 0, memo TEXT,
     CHECK(start_min >= 0 AND start_min < 1440 AND start_min % 30 = 0),
-    CHECK(end_min > start_min AND end_min - start_min BETWEEN 120 AND 1440 AND end_min % 30 = 0),
+    CHECK(end_min > start_min AND end_min - start_min BETWEEN 60 AND 1440 AND end_min % 30 = 0),
     CHECK(people > 0 AND amount >= 0)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_booking_date ON booking_requests (date, room, status)`,

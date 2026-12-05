@@ -107,8 +107,8 @@ const sameBookingHold = (block,booking) => sameScope(block,bookingHoldScope(book
 function checkedWebsiteHold(booking) {
   const {start_min:start,end_min:end}=booking;
   if(!Number.isInteger(start) || !Number.isInteger(end) || start<0 || start>=1440
-    || start%30 || end%30 || end-start<120 || end-start>1440)
-    throw syncError('sync-time-step','예약은 30분 단위로 2시간부터 24시간까지 선택해 주세요.',400);
+    || start%30 || end%30 || end-start<60 || end-start>1440)
+    throw syncError('sync-time-step','예약은 30분 단위로 1시간부터 24시간까지 선택해 주세요.',400);
   const scope=bookingHoldScope(booking);
   bookingSegments(scope);
   return scope;
