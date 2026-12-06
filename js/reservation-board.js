@@ -6,7 +6,7 @@ const demo = new URLSearchParams(location.search).get('demo') === '1';
 // Previously issued enrollment links now open the same display without consuming a code.
 if(new URLSearchParams(location.hash.slice(1)).has('pair')) history.replaceState(null,'',location.pathname+location.search);
 const capacities = { r1:36, r2:40, r3:16, r4:48, r5:30 };
-const images = { r1:'room-1-20261030-01', r2:'room-2-20261030-01', r3:'room-3-01-lecture', r4:'room-4-20261030-01', r5:'room-5-01-theater' };
+const images = { r1:'room-1-20261030-01', r2:'room-2-20261030-01', r3:'room-3-01-main-20261118', r4:'room-4-20261030-01', r5:'room-5-01-theater' };
 Object.values(images).forEach(name=>{const image=new Image();image.src='/images/space/'+name+'-sm.webp';});
 let data = null, receivedAt = 0, failed = false, loading = false, selected = 'r1', page = 0;
 let requestTimedOut=false,refreshTimer=null,failures=0,initialized=false;
