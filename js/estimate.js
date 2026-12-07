@@ -247,10 +247,7 @@
         var purposes = {"강연 · 세미나":"seminar","수업 · 교육":"education","회의 · 면접":"meeting","스터디":"study","워크숍 · 팀빌딩":"workshop","상영 · 촬영":"shooting"};
         booking.set("purpose", purposes[s.type] || "other"); booking.set("purpose_detail", s.type);
       }
-      var requestedOptions = options().list.filter(function (item) {
-        if (["microphone", "mirror"].indexOf(item.key) !== -1) { booking.append("options", item.key); return false; }
-        return true;
-      }).map(function (item) { return item.name; });
+      var requestedOptions = options().list.map(function (item) { return item.name; });
       if (requestedOptions.length) booking.set("requests", "추가 요청: " + requestedOptions.join(", ") + ". 가능 여부와 별도 금액 안내를 요청합니다.");
       actionUrl = "/booking?" + booking.toString();
       disabled = !r || !validRoomTime(s) || !form.elements.date.validity.valid;

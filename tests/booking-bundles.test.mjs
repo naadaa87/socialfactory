@@ -524,25 +524,26 @@ test('a real reservation conflict still requires manual review when other dates 
   assert.equal(f.db.prepare('SELECT COUNT(*) AS n FROM booking_bundle_sessions').get().n,0);assert.equal(sends.length,0);
 });
 
-test('new bundle quotes accept the legacy speaker input as a free microphone and put selected options first in session memos',async t=>{
-  const f=fixture(t);confirmationMode(t,f);
-  const legacy=await(await f.adminCall({action:'preview',...schedule,speaker:true,mirror:true})).json();
-  const current=await(await f.adminCall({action:'preview',...schedule,microphone:true,mirror:true})).json();
-  assert.deepEqual(legacy.preview.options,current.preview.options);
-  assert.deepEqual(current.preview.options,[{label:'마이크 대여',fee:0},{label:'전신거울 대여',fee:0}]);assert.equal(current.preview.total,315000);
-  const invoice=await f.issue({microphone:true,mirror:true}),stored=f.db.prepare('SELECT details FROM booking_bundles WHERE code=?').get(invoice.code).details;
-  await f.pay(invoice);assert.equal(await(await notifyBundle(f,invoice)).text(),'SUCCESS');
-  const sessions=f.db.prepare('SELECT memo,amount FROM reservations WHERE inquiry_ref=?').all(invoice.code);
-  assert.equal(sessions.length,9);assert(sessions.every(row=>row.memo.startsWith('[선택 옵션] 마이크 대여 · 전신거울 대여\n') && row.amount===35000));
-  assert.equal(f.db.prepare('SELECT details FROM booking_bundles WHERE code=?').get(invoice.code).details,stored);
+test('new bundle previews and invoices reject retired rental options',async t=>{
+  const f=fixture(t);
+  for(const option of ['speaker','microphone','mirror']){
+    for(const action of ['preview','issue']){
+      const response=await f.adminCall({action,...schedule,[option]:true});
+      assert.equal(response.status,400);
+      assert.match((await response.json()).message,/판매를 종료했습니다/);
+    }
+  }
+  const current=await(await f.adminCall({action:'preview',...schedule})).json();
+  assert.deepEqual(current.preview.options,[]);
+  assert.equal(current.preview.total,315000);
 });
 
 test('an already issued bundle keeps its original option snapshot and label during registration',async t=>{
-  const f=fixture(t);confirmationMode(t,f);const invoice=await f.issue({speaker:true});
+  const f=fixture(t);confirmationMode(t,f);const invoice=await f.issue();
   const original=JSON.parse(f.db.prepare('SELECT details FROM booking_bundles WHERE code=?').get(invoice.code).details);
-  original.options[0].label='스피커 대여';const stored=JSON.stringify(original);
+  original.options=[{label:'스피커 대여',fee:0},{label:'전신거울 대여',fee:0}];const stored=JSON.stringify(original);
   f.db.prepare('UPDATE booking_bundles SET details=? WHERE code=?').run(stored,invoice.code);
   await f.pay(invoice);await notifyBundle(f,invoice);
   assert.equal(f.db.prepare('SELECT details FROM booking_bundles WHERE code=?').get(invoice.code).details,stored);
-  assert(f.db.prepare('SELECT memo FROM reservations WHERE inquiry_ref=?').all(invoice.code).every(row=>row.memo.startsWith('[선택 옵션] 스피커 대여\n')));
+  assert(f.db.prepare('SELECT memo FROM reservations WHERE inquiry_ref=?').all(invoice.code).every(row=>row.memo.startsWith('[선택 옵션] 스피커 대여 · 전신거울 대여\n')));
 });

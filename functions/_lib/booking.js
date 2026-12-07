@@ -42,7 +42,7 @@ export function validateBooking(body, now = Date.now()) {
     submission_id: clean(body.submissionId,64) };
   const error = (field,message) => ({ field,message });
   const options=normalizeBookingOptions(body.options);
-  if(!options)return error('options','무료 대여 옵션을 다시 선택해 주세요.');
+  if(!options)return error('options','대여 옵션 정보를 확인할 수 없습니다. 화면을 새로고침한 뒤 다시 신청해 주세요.');
   if(body.options!==undefined)v.requests=bookingOptionRequests(body.requests,options);
   // Preserve fingerprints for older clients that did not select free options.
   if(options.length)v.options_json=JSON.stringify(options);

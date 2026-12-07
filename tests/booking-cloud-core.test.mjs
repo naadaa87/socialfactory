@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { BOOKING_RATES,prepareBookings,calculateBookingAmount,validateBooking,bookingAvailability,applyBookingPayment,getBooking } from '../functions/_lib/booking.js';
@@ -100,10 +101,18 @@ test('submission is idempotent, computes amount on server and does not confirm o
   const reused=await send(env,{...body,people:3});assert.equal(reused.status,409);assert.equal(reused.data.error,'submission-reused');
 });
 
-test('free options are canonical, price-neutral and visible in the paid reservation without losing customer or staff notes',async()=>{
+test('retired options are rejected for new reservations and retained on previously submitted requests',async()=>{
   const env=setup(),notes='마이크 2대 요청 · 의자 배치는 유지해 주세요.\n'+'가'.repeat(1000);
   const body=value({options:['mirror','microphone'],requests:'[선택 옵션] 전신거울 대여\n[선택 옵션] 마이크 대여\n'+notes});
-  const created=await send(env,body),code=created.data.code;assert.equal(created.status,200);assert.equal(created.data.amount,calculateBookingAmount(body));
+  const retired=await send(env,body);
+  assert.equal(retired.status,400);assert.equal(retired.data.error,'options-retired');
+  assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM booking_requests').get().n,0);
+  const created=await send(env,{...body,options:[]}),code=created.data.code;
+  assert.equal(created.status,200);assert.equal(created.data.amount,calculateBookingAmount(body));
+  const legacy=validateBooking(body).value;
+  const fingerprint=createHash('sha256').update(JSON.stringify(legacy)).digest('hex');
+  env.sqlite.prepare('UPDATE booking_requests SET options_json=?,requests=?,fingerprint=? WHERE code=?')
+    .run(legacy.options_json,legacy.requests,fingerprint,code);
   let booking=await getBooking(env,code);
   assert.equal(booking.options_json,'["microphone","mirror"]');
   assert.equal(booking.requests,'[선택 옵션] 마이크 대여 · 전신거울 대여\n'+notes);

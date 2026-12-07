@@ -61,15 +61,6 @@
 .booking-field input[aria-invalid="true"], .booking-field select[aria-invalid="true"] { border-color: #b42318; }
 .booking-field small { color: var(--muted); font-weight: 400; font-size: 12px; }
 .booking-field > textarea + small, .booking-field .booking-number + small { position: static; }
-.booking-options { padding: 18px; border: 1px solid #cbd8fb; border-radius: 12px; background: var(--blue-25); margin: 4px 0 22px; }
-.booking-options h3 { font-size: 16px; margin-bottom: 8px; }
-.booking-option-reminder { color: var(--navy-80); font-size: 13px; line-height: 1.65; }
-.booking-option-reminder strong { display: block; }
-.booking-option-choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
-.booking-option { display: flex; align-items: center; gap: 9px; padding: 11px 13px; border: 1px solid #cbd2dd; border-radius: 8px; background: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
-.booking-option input { width: 18px; height: 18px; accent-color: var(--blue); }
-.booking-option:has(input:checked) { border-color: var(--blue); color: var(--blue); }
-.booking-option:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
 .booking-number { position: relative; width: 100%; }
 .booking-number input { padding-right: 38px; }
 .booking-number > span { position: absolute; top: 12px; right: 14px; color: var(--muted); font-weight: 400; }

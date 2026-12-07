@@ -29,10 +29,9 @@ export function quoteBookingBundle(body, now = Date.now()) {
   }
   if (![laptop,speaker,microphone,mirror].every(value => typeof value === 'boolean')
       || !Number.isInteger(cafe_amount) || cafe_amount < 0 || cafe_amount > 10000000) throw invalid('옵션과 음료·다과 금액을 확인해 주세요.');
+  if (speaker || microphone || mirror) throw invalid('선택한 대여 옵션은 판매를 종료했습니다. 화면을 새로고침해 주세요.');
   const options = [
     ...(laptop ? [{ label:'노트북 1대', fee:LAPTOP_FEE }] : []),
-    ...(microphone ? [{ label:'마이크 대여', fee:0 }] : []),
-    ...(mirror ? [{ label:'전신거울 대여', fee:0 }] : []),
     ...(cafe_amount ? [{ label:'음료·다과', fee:cafe_amount }] : [])
   ];
   const optionFee = options.reduce((sum,option)=>sum+option.fee,0);

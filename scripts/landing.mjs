@@ -181,7 +181,7 @@ export function landingPages(data, posts, h) {
     <div>
       <h2 class="h3">갖춘 장비</h2>
       <ul class="gear-chips mt-24">${r.gear.map(([ic, n]) => `<li class="g-main"><span class="g-ic g-${ic}" aria-hidden="true"></span>${esc(n)}</li>`).join('')}<li>와이파이</li><li>테이블 · 의자</li><li>냉난방</li></ul>
-      <p class="mt-16" style="color:var(--navy-80);font-size:15.5px;">위 장비는 모두 기본 요금에 들어 있습니다. 노트북은 대당 {{cfg.pricing.options.0.price}}원에 빌려 드리고, 마이크 대여(무료)와 전신거울 대여(무료)를 신청할 수 있습니다. 같은 건물 밍글카페와 제휴한 음료 · 다과도 신청할 수 있습니다.</p>
+      <p class="mt-16" style="color:var(--navy-80);font-size:15.5px;">위 장비는 모두 기본 요금에 들어 있습니다. 노트북은 대당 {{cfg.pricing.options.0.price}}원에 빌릴 수 있습니다. 같은 건물 밍글카페와 제휴한 음료 · 다과도 신청할 수 있습니다.</p>
       <p class="lp-links"><a href="/pricing#options">옵션 자세히 보기 →</a></p>
     </div>
   </div>

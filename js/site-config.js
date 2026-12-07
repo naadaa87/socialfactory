@@ -142,8 +142,6 @@ window.SF_CONFIG = {
     /* 별도 옵션 — price: 0 은 무료, null 은 금액 별도 안내 */
     options: [
       { key: "laptop",  name: "노트북 대여",   price: 10000, unit: "대",  note: "예약 1건 기준" },
-      { key: "microphone", name: "마이크 대여(무료)",   price: 0,     unit: "",    note: "무료" },
-      { key: "mirror",  name: "전신거울 대여", price: 0,     unit: "",    note: "무료" },
       { key: "cafe",    name: "음료 · 다과",   price: null,  unit: "",    note: "밍글카페 제휴 · 메뉴와 금액은 따로 안내" }
     ],
     coworking: "2시간권 4,000원 · 데이패스 6,000원 · 월간 정기권 99,000원",

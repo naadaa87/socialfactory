@@ -58,6 +58,8 @@ export async function onRequestPost({request,env,waitUntil}) {
       await scheduleBookingNotices(env,waitUntil,{code:booking.code});
       return success(booking,true,sync);
     }
+    if (value.options_json) return json({ok:false,error:'options-retired',field:'options',
+      message:'선택한 대여 옵션은 판매를 종료했습니다. 화면을 새로고침한 뒤 다시 신청해 주세요.'},400);
     const automatic=syncEnabled(env);
     if(automatic && Date.parse(value.date+'T00:00:00+09:00')+bookingHoldScope(value).start_min*60000<=Date.now())
       return json({ok:false,error:'sync-start-past',field:'start_min',message:'외부 일정 확보에 필요한 시간이 지났습니다. 다음 정시 이후의 시작 시간을 골라 주세요.'},400);
