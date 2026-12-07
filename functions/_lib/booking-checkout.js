@@ -1,6 +1,7 @@
 import { randomToken } from './auth.js';
 import { getBooking, kstTimestamp,applyBookingPayment,prepareBookings } from './booking.js';
-import { createBookingPayment, cancelBookingPayment, payappConfig, ensurePayappSchema } from './booking-payapp.js';
+import { createBookingPayment, cancelBookingPayment, checkoutUrl, payappConfig, ensurePayappSchema, validPayappUrl } from './booking-payapp.js';
+import { payappPaymentConfig } from './payapp.js';
 import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock,requireCurrentCheckoutRead,syncError,bookingSegments,ensureUnpaidBookingSync } from './booking-spacecloud-sync.js';
 import { assertCloudAdmission } from './booking-cloud-admission.js';
 import {abandonUnwrittenPaidResize,paidBookingShorteningActive,paidResizeReleaseCandidates} from './booking-paid-resize.js';
@@ -8,6 +9,7 @@ import { bookingHoldScope,bookingHoldMatchesSql,holdStartSql,holdEndSql } from '
 
 export const bookingPaymentHoldMinutes = env => Math.max(5,Math.min(60,Number(env.BOOKING_PAYMENT_HOLD_MINUTES) || 60));
 const pendingHoldMinutes=env=>Math.min(15,bookingPaymentHoldMinutes(env));
+const invoiceReviewMemo='결제요청 결과 확인 필요. 외부 시간 확보 유지.';
 
 export function bookingPaymentDeadline(env, booking, synchronized) {
   const start = Date.parse(booking.date+'T00:00:00+09:00') + booking.start_min*60000;
@@ -194,23 +196,75 @@ async function issueSynchronizedBookingPayment(env,booking,block,{recoverComplet
       current.updated_at,current.receipt_json,now,directReceipt?.observed_at ?? current.verified_at,current.verified_at).run()
     .catch(()=>{throw syncError('booking-payment-claim','결제 링크 준비 상태를 저장하지 못했습니다.',503);});
   if (!Number(transition.meta?.changes)) return {issued:false};
-  try {
-    const payment=await createBookingPayment(env,{booking});
-    await env.DB.prepare(`UPDATE booking_requests SET payment_id=?2,payment_url=?3,
-      payment_status=CASE WHEN payment_status='creating' THEN 'pending' ELSE payment_status END,updated_at=?4 WHERE code=?1`)
-      .bind(code,String(payment.id),payment.url,kstTimestamp()).run();
-    return {issued:true};
-  } catch(error) {
+  try {await createBookingPayment(env,{booking});}
+  catch(error) {
     if (error.code==='PAYAPP_REJECTED' || error.code==='PAYAPP_NOT_CONFIGURED') {
-      await env.DB.prepare(`UPDATE booking_requests SET payment_status='releasing',memo='결제요청 미발행: 외부 시간 해제 중',updated_at=?2
-        WHERE code=?1 AND payment_status='creating'`).bind(code,kstTimestamp()).run();
+      const release=await env.DB.prepare(`UPDATE booking_requests SET payment_status='releasing',memo='결제요청 미발행: 외부 시간 해제 중',updated_at=?2
+        WHERE code=?1 AND payment_status='creating' AND NOT EXISTS (
+          SELECT 1 FROM booking_payapp_requests p WHERE p.code=?1 AND (p.status<>'failed' OR p.mul_no IS NOT NULL))`)
+        .bind(code,kstTimestamp()).run();
+      if(!Number(release.meta?.changes))throw error;
       await queueRelease(env,await getBooking(env,code));
       return;
     }
-    await env.DB.prepare(`UPDATE booking_requests SET payment_status='review',memo='결제요청 결과 확인 필요. 외부 시간 확보 유지.',updated_at=?2
-      WHERE code=?1 AND payment_status='creating'`).bind(code,kstTimestamp()).run();
+    await env.DB.prepare(`UPDATE booking_requests SET payment_status='review',memo=?3,updated_at=?2
+      WHERE code=?1 AND payment_status='creating'`).bind(code,kstTimestamp(),invoiceReviewMemo).run();
     throw error;
   }
+  // PayApp has durably returned an invoice. Any failure below is a local write
+  // failure; recovery links the same invoice without contacting PayApp again.
+  const row=await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE code=?1').bind(code).first();
+  return {issued:await reconcileIssuedBookingPayment(env,row)};
+}
+
+function issuedBookingPaymentSql({now='?1',holdMinutes='?2'}={}) {
+  const starts="datetime(b.date,'+'||b.start_min||' minutes')";
+  return `b.status='awaiting_payment' AND b.approved_at IS NOT NULL AND b.external_checked_at IS NOT NULL
+    AND (b.payment_status IN ('creating','pending') OR (b.payment_status='review' AND b.memo='${invoiceReviewMemo}'))
+    AND (b.payment_id IS NULL OR b.payment_id=p.mul_no) AND b.payment_url IS NULL
+    AND b.paid_at IS NULL AND b.refund_amount=0 AND b.expiry_requested_at IS NULL AND ${starts}>${now}
+    AND COALESCE(b.payment_expires_at,
+      CASE WHEN b.payment_link_mode<>'direct' AND b.reissued_from IS NULL
+        THEN datetime(b.approved_at,'+'||${holdMinutes}||' minutes') END,${starts})>${now}
+    AND p.code=b.code AND p.kind='room' AND p.amount=b.amount AND p.replaced_for IS NULL
+    AND p.status IN ('requested','pending') AND p.paid_at IS NULL AND p.refund_amount=0
+    AND length(p.mul_no) BETWEEN 1 AND 30 AND p.mul_no NOT GLOB '*[^0-9]*'
+    AND p.pay_url IS NOT NULL AND length(p.token) BETWEEN 1 AND 128
+    AND EXISTS (SELECT 1 FROM spacecloud_blocks s WHERE s.code=b.code AND s.state='blocked' AND s.cancel_requested=0
+      AND s.marker='SFWEB:'||b.code AND ${bookingHoldMatchesSql('s','b')})
+    AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code AND j.action='release'
+      AND j.state IN ('queued','leased','review'))
+    AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests a WHERE a.replaced_for=b.code
+      AND (a.status<>'cancelled' OR a.paid_at IS NOT NULL OR a.refund_amount<>0))
+    AND NOT EXISTS (SELECT 1 FROM booking_payapp_refunds r WHERE r.code=b.code)
+    AND NOT EXISTS (SELECT 1 FROM spacecloud_payment_checks c WHERE c.code=b.code)
+    AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.code=b.code)`;
+}
+
+export async function reconcileIssuedBookingPayment(env,row) {
+  if(row?.kind!=='room' || row.replaced_for || !['requested','pending'].includes(row.status)
+    || !/^\d{1,30}$/.test(row.mul_no || '') || !validPayappUrl(row.pay_url)
+    || !payappPaymentConfig(env,row).configured || !payappConfig(env).validOrigin)return false;
+  const linked=await env.DB.prepare(`UPDATE booking_requests AS b SET payment_id=?3,payment_url=?4,
+    payment_status='pending',memo=CASE WHEN b.payment_status='review' AND b.memo=?9 THEN NULL ELSE b.memo END,updated_at=?2
+    WHERE b.code=?1 AND EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE
+      ${issuedBookingPaymentSql({now:'?2',holdMinutes:'?5'})}
+      AND p.mul_no=?3 AND p.token=?6 AND p.merchant_account IS ?7 AND p.merchant_userid IS ?8 AND p.pay_url=?10)`)
+    .bind(row.code,kstTimestamp(),row.mul_no,checkoutUrl(env,row),bookingPaymentHoldMinutes(env),
+      row.token,row.merchant_account,row.merchant_userid,invoiceReviewMemo,row.pay_url).run();
+  return !!Number(linked.meta?.changes);
+}
+
+async function recoverIssuedBookingPayments(env) {
+  const {results}=await env.DB.prepare(`SELECT p.* FROM booking_requests b JOIN booking_payapp_requests p ON p.code=b.code
+    WHERE ${issuedBookingPaymentSql()} ORDER BY b.updated_at,b.code LIMIT 10`)
+    .bind(kstTimestamp(),bookingPaymentHoldMinutes(env)).all();
+  let relinked=0,relinkFailed=0;
+  for(const row of results || []) {
+    try {if(await reconcileIssuedBookingPayment(env,row))relinked++;}
+    catch {relinkFailed++;console.error('booking-issued-payment-recovery','relink-pending');}
+  }
+  return {relinked,relinkFailed};
 }
 
 // A successful worker acknowledgement is durable before its payment follow-up.
@@ -278,11 +332,14 @@ export async function queueUnpaidCheckoutVerification(env,block) {
 
 /** Retry a lost first-invoice follow-up; stale proof only queues an existing-hold verification. */
 export async function recoverCompletedBookingSync(env) {
-  const outcome={checked:0,resumed:0,verifying:0,skipped:0,failed:0};
+  const outcome={checked:0,resumed:0,verifying:0,skipped:0,failed:0,relinked:0,relinkFailed:0};
   let issuanceAttempted=false;
   let admission;
-  if(!syncEnabled(env) || !payappConfig(env).ready)return outcome;
+  if(!syncEnabled(env))return outcome;
   await prepareBookings(env);
+  try {Object.assign(outcome,await recoverIssuedBookingPayments(env));}
+  catch {outcome.relinkFailed++;console.error('booking-issued-payment-recovery','recovery-unavailable');}
+  if(!payappConfig(env).ready)return outcome;
   const {results}=await env.DB.prepare(`SELECT b.code FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
     WHERE ${completedUnpaidSyncSql()} ORDER BY b.created_at,b.code LIMIT 5`)
     .bind(Date.now(),kstTimestamp(Date.now()-pendingHoldMinutes(env)*60000)).all();
@@ -383,8 +440,51 @@ export async function sweepPaidResizeReleases(env) {
   }
 }
 
+// Recover only the gap after a committed cancellation and before the first
+// release job. The worker verifies and releases the stored marker as usual.
+const interruptedReleaseSql=`b.status IN ('requested','awaiting_payment') AND b.payment_status='releasing'
+  AND b.paid_at IS NULL AND b.refund_amount=0 AND s.state IN ('pending','blocking','blocked') AND s.cancel_requested=0
+  AND s.marker='SFWEB:'||b.code AND ${bookingHoldMatchesSql('s','b')}
+  AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code AND j.action='release')
+  AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code AND j.state='review')
+  AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests a WHERE a.replaced_for=b.code
+    AND (a.status<>'cancelled' OR a.paid_at IS NOT NULL OR a.refund_amount<>0))
+  AND NOT EXISTS (SELECT 1 FROM booking_payapp_refunds r WHERE r.code=b.code)
+  AND NOT EXISTS (SELECT 1 FROM spacecloud_payment_checks c WHERE c.code=b.code)
+  AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.code=b.code)
+  AND (
+    (b.payment_id IS NULL AND b.payment_url IS NULL AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code))
+    OR EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code AND p.kind='room' AND p.replaced_for IS NULL
+      AND p.amount=b.amount AND p.paid_at IS NULL AND p.refund_amount=0 AND (
+        (p.status='cancelled' AND p.mul_no=b.payment_id AND length(p.mul_no) BETWEEN 1 AND 30 AND p.mul_no NOT GLOB '*[^0-9]*')
+        OR (p.status IN ('failed','cancelled') AND p.failure='PAYAPP_REJECTED' AND p.mul_no IS NULL AND p.pay_url IS NULL
+          AND b.payment_id IS NULL AND b.payment_url IS NULL))))`;
+
+async function recoverInterruptedBookingReleases(env) {
+  if(!syncEnabled(env) || String(env.SPACECLOUD_WORKER_TOKEN || '').length<32)return;
+  const {results}=await env.DB.prepare(`SELECT b.code FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
+    WHERE ${interruptedReleaseSql} ORDER BY b.updated_at,b.code LIMIT 5`).all();
+  for(const {code} of results || []) {
+    const id=randomToken(18),now=Date.now();
+    const inserted="EXISTS (SELECT 1 FROM spacecloud_sync_jobs WHERE id=?2 AND booking_code=?1 AND state='queued')";
+    try {
+      await env.DB.batch([
+        env.DB.prepare(`INSERT INTO spacecloud_sync_jobs (id,booking_code,room,action,created_at,updated_at)
+          SELECT ?2,b.code,s.room,'release',?3,?3 FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
+          WHERE b.code=?1 AND ${interruptedReleaseSql}`).bind(code,id,now),
+        env.DB.prepare(`UPDATE spacecloud_blocks SET cancel_requested=1,state='releasing',verified_at=NULL,updated_at=?3
+          WHERE code=?1 AND ${inserted}`).bind(code,id,now),
+        env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='cancelled',updated_at=?3
+          WHERE booking_code=?1 AND state='queued' AND action<>'release' AND ${inserted}`).bind(code,id,now)
+      ]);
+    }catch {console.error('booking-release-recovery','requeue-pending');}
+  }
+}
+
 /** Release timed-out holds only after cancelling the unpaid provider request. */
 export async function sweepUnpaidBookings(env) {
+  try {await recoverInterruptedBookingReleases(env);}
+  catch {console.error('booking-release-recovery','recovery-unavailable');}
   const minutes=bookingPaymentHoldMinutes(env);
   const now=kstTimestamp(), cutoff=kstTimestamp(Date.now()-minutes*60000),pendingCutoff=kstTimestamp(Date.now()-pendingHoldMinutes(env)*60000);
   const {results}=await env.DB.prepare(`SELECT b.code FROM booking_requests b LEFT JOIN spacecloud_blocks s ON s.code=b.code

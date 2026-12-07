@@ -56,7 +56,7 @@
 </div></section>
 <section class="section booking-section"><div class="container" data-booking-app>
 <noscript><p class="booking-notice">예약 신청은 자바스크립트를 켜야 사용할 수 있습니다. <a href="/contact?purpose=rental#inquiry">문의 폼</a>으로 이용 일정을 알려 주세요.</p></noscript>
-<div class="booking-success" data-booking-success hidden tabindex="-1" role="status"><span class="eyebrow">Request received</span><h2 class="h2 mt-16">예약 신청을 접수했습니다.</h2><p class="booking-receipt" data-receipt></p><dl data-success-summary></dl><p data-success-message>아직 예약이 확정된 상태는 아닙니다. 신청하신 일정과 요청사항을 확인한 뒤 연락드리며, 페이앱 결제 확인 후 최종 확정됩니다.</p><div class="actions mt-24"><a class="btn btn-primary" data-booking-status-link hidden>예약·결제 진행 상태 확인 →</a><a class="btn btn-outline" href="/booking">다른 일정 신청하기</a><a class="btn btn-outline" href="/shop">예약·구매로 돌아가기</a></div></div>
+<div class="booking-success" data-booking-success hidden tabindex="-1" role="status"><span class="eyebrow">Request received</span><h2 class="h2 mt-16">예약 신청을 접수했습니다.</h2><p class="booking-receipt" data-receipt></p><dl data-success-summary></dl><p data-success-message>아직 예약이 확정된 상태는 아닙니다. 신청하신 일정과 요청사항을 확인한 뒤 연락드리며, 페이앱 결제 확인 후 최종 확정됩니다.</p><div class="actions mt-24"><a class="btn btn-primary" data-booking-status-link hidden>예약·결제 진행 상태 확인 →</a><a class="btn btn-outline" href="/booking" data-new-booking>다른 일정 신청하기</a><a class="btn btn-outline" href="/shop">예약·구매로 돌아가기</a></div></div>
 <form class="booking-form" data-booking-form method="post" action="/api/booking/requests">
 <details class="booking-room-picker" data-room-picker open>
 <summary><span><span class="booking-step" aria-hidden="true">01</span><strong data-selected-room>3번룸</strong><small data-selected-capacity>최대 16명</small></span><span class="booking-room-picker-toggle"><span class="booking-picker-open">방 바꾸기</span><span class="booking-picker-close">방 목록 접기</span></span></summary>
@@ -92,6 +92,7 @@
 <label class="booking-checkbox"><input type="checkbox" name="consent" required><span>예약 접수·상담·이용 안내를 위한 이름, 휴대전화, 예약정보의 수집·이용에 동의합니다. 예약 및 결제 안내는 입력한 번호로 알림톡 또는 문자로 받을 수 있습니다. <a href="/privacy" target="_blank" rel="noopener">개인정보 처리방침</a> <b>(필수)</b></span></label>
 <label class="booking-checkbox"><input type="checkbox" name="conditions" required><span>준비·정리시간을 포함한 예약시간, 신청 후 확인 절차와 <a href="/pricing#refund" target="_blank" rel="noopener">취소·환불 기준</a>을 확인했습니다. <b>(필수)</b></span></label>
 <p class="booking-inline-error" data-submit-error role="alert" hidden></p>
+<button class="btn-link" type="button" data-check-booking-receipt hidden>접수 내역 확인</button>
 <div class="booking-notice" data-booking-help hidden><strong>신청 결과가 확인되지 않나요?</strong><p>입력 내용을 바꿔 다시 신청하지 마시고, 현재 화면을 유지한 채 카카오톡으로 문의해 주세요. 이미 받은 접수번호가 있으면 그 번호를 직접 알려 주세요.</p><a class="btn btn-kakao btn-sm" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener noreferrer">카카오톡으로 예약·결제 문의</a></div>
 <button class="btn btn-primary booking-submit" type="submit" disabled data-submit>예약 신청하기 <span aria-hidden="true">→</span></button><p class="booking-hint">신청 단계에서는 결제되지 않습니다.</p>
 </fieldset></div>
@@ -183,7 +184,7 @@
 <script src="js/booking-rates.js?v=one-hour-20261205"></script>
 <script src="js/site-config.js?v=microphone-options-20261202"></script>
 <script src="js/main.js?v=acct-20261123"></script>
-<script src="js/booking.js?v=one-hour-booking-20261205"></script>
+<script src="js/booking.js?v=booking-receipt-recovery-20261207"></script>
 <script defer src="https://choisijun.com/k1.js" integrity="sha384-E7Xl7wiU1vNu5AUY41kJB1uV52L+UEvqwYRzRj4zdaBGAeyRfCll926ETRo39Jm6" crossorigin="anonymous"></script>
 </body>
 </html>

@@ -46,6 +46,27 @@ async function done(env,job,{status='succeeded',proof=receipt(job),retryableRead
 }
 const paymentRow=(env,code)=>env.sqlite.prepare('SELECT * FROM booking_payapp_requests WHERE code=?').get(code);
 const tokenFrom=data=>new URL(data.status_url,ORIGIN).searchParams.get('t');
+test('receipt recovery is read-only, private, and available while new requests are paused',async()=>withProvider(async calls=>{
+  const env=fixture(),receiptId='receipt-'+crypto.randomUUID();
+  const original=await create(env,body({submissionId:receiptId,options:['microphone']}));
+  assert.equal(original.response.status,200);
+  env.SPACECLOUD_BOOKING_OPEN='false';
+  env.PAYAPP_ENABLED='0';
+  const recovered=await create(env,{receiptId});
+  assert.equal(recovered.response.status,200);
+  assert.equal(recovered.response.headers.get('cache-control'),'no-store');
+  assert.equal(recovered.data.code,original.data.code);
+  assert.equal(recovered.data.status_url,original.data.status_url);
+  assert.deepEqual(recovered.data.schedule.options,['microphone']);
+  for(const key of ['phone','name','customer_name','company','email','requests','receiptId'])
+    assert.equal(recovered.data[key] ?? recovered.data.schedule[key],undefined,key);
+  assert.equal((await create(env,{receiptId:'receipt-'+crypto.randomUUID()})).response.status,404);
+  assert.equal((await create(env,{receiptId:original.data.code})).response.status,404);
+  assert.equal((await create(env,body())).response.status,503);
+  assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM booking_requests').get().n,1);
+  assert.equal(env.sqlite.prepare('SELECT COUNT(*) AS n FROM spacecloud_sync_jobs').get().n,1);
+  assert.deepEqual(calls,[]);
+}));
 const stamp=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,19).replace(/\D/g,'');
 async function notify(env,code,state,extra={}) {
   const row=paymentRow(env,code),fields={userid:env.PAYAPP_USERID,linkkey:env.PAYAPP_LINK_KEY,linkval:env.PAYAPP_LINK_VALUE,

@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 
 const code=readFileSync(new URL('../js/booking-status.js',import.meta.url),'utf8');
-const response=j=>({ok:true,status:200,json:async()=>j});
+const response=(j,status=200)=>({ok:status>=200 && status<300,status,json:async()=>j});
 const pending={ok:true,code:'BTEST',kind:'room',label:'소셜팩토리 3번룸',amount:20000,status:'pending',booking:{room:'r3',date:'2099-11-06',start_min:600,end_min:720,people:3,status:'awaiting_payment'},sync:{state:'blocked',fresh:false},can_start_payment:true,can_pay:false,can_cancel:true};
 function harness(fetcher,{blockedNavigation=false,clipboard,search='?code=BTEST&t=private-token'}={}){
   const nodes=new Map(),timers=new Map(),navigations=[],windowEvents={};let serial=0;
@@ -14,7 +14,7 @@ function harness(fetcher,{blockedNavigation=false,clipboard,search='?code=BTEST&
   }
   const context={document:{getElementById:node,createElement:()=>node(Symbol())},window:{confirm:()=>true,addEventListener(type,fn){windowEvents[type]=fn;}},navigator:{clipboard},location:{search,assign(value){if(blockedNavigation)throw new Error('Navigation blocked');navigations.push(value);}},URLSearchParams,URL,AbortController,fetch:fetcher,setTimeout:(fn,ms)=>{const id=++serial;timers.set(id,{fn,ms});return id;},clearTimeout:id=>timers.delete(id),console};
   vm.runInNewContext(code,context);
-  return {nodes,navigations,timers,context,node,windowEvents,async flush(){await new Promise(resolve=>setImmediate(resolve));},async poll(){const task=[...timers].find(([,t])=>t.ms===2000);assert(task,'poll scheduled');timers.delete(task[0]);task[1].fn();await this.flush();}};
+  return {nodes,navigations,timers,context,node,windowEvents,async flush(){await new Promise(resolve=>setImmediate(resolve));},async poll(ms=2000){const task=[...timers].find(([,t])=>t.ms===ms);assert(task,`poll scheduled after ${ms}ms`);timers.delete(task[0]);task[1].fn();await this.flush();}};
 }
 
 test('opening a ready status page never starts checkout without explicit consent and submit',async()=>{
@@ -163,17 +163,131 @@ test('checkout keeps polling through a full Cron delay without repeating POSTs b
   ready=true;await h.poll();assert.equal(posts,2);assert.deepEqual(h.navigations,['https://payapp.kr/after-cron-check']);
 });
 
-test('a cancelled, reviewed or failed status check stops an explicitly pending checkout',async()=>{
-  for(const ending of ['cancelled','sync_review','network-error']){
+test('a cancelled, reviewed or invalid link status stops an explicitly pending checkout',async()=>{
+  for(const ending of ['cancelled','sync_review','invalid-link']){
     let end=false,posts=0;
     const h=harness(async(_url,options)=>{
       if(options.method==='POST'){posts++;return response({ok:true,pending:true});}
-      if(end && ending==='network-error')throw new Error('offline');
+      if(end && ending==='invalid-link')return response({ok:false},404);
       return response(end?{...pending,status:ending,can_pay:false,can_start_payment:false,can_cancel:false,sync:{state:ending==='sync_review'?'review':'released'}}:pending);
     });
     await h.flush();h.node('payment-agree').checked=true;h.node('payment-consent').events.submit({preventDefault(){}});await h.flush();
     end=true;await h.poll();assert.equal(posts,1);assert.deepEqual(h.navigations,[]);assert.equal(h.node('payment-consent').hidden,true);
     assert.equal([...h.timers.values()].some(timer=>timer.ms===2000),false);
+  }
+});
+
+test('transient status errors retry with backoff and recover without starting checkout',async()=>{
+  let gets=0,posts=0;
+  const h=harness(async(_url,options)=>{
+    if(options.method==='POST')posts++;
+    switch(++gets){
+      case 1: throw new Error('offline');
+      case 2: return response({ok:false},429);
+      case 3: return {ok:false,status:502,json:async()=>{throw new SyntaxError('private intermediary response');}};
+      case 4: return response({ok:false},408);
+      default: return response({...pending,can_pay:true});
+    }
+  });
+  await h.flush();
+  for(const delay of [2000,4000,8000,16000]){
+    assert.equal(h.node('payment-consent').hidden,true);
+    assert.equal(h.node('payment-help').hidden,false);
+    assert.match(h.node('payment-message').textContent,/다시 확인하고 있습니다/);
+    await h.poll(delay);
+  }
+  assert.equal(gets,5);assert.equal(posts,0);assert.equal(h.node('payment-consent').hidden,false);
+  assert.equal(h.timers.size,0);
+});
+
+test('a sustained status failure stops retrying and leaves manual refresh and help available',async()=>{
+  let gets=0;const h=harness(async()=>{gets++;return response({ok:false},503);});
+  await h.flush();
+  for(const delay of [2000,4000,8000,16000])await h.poll(delay);
+  assert.equal(gets,5);assert.equal(h.timers.size,0);
+  assert.equal(h.node('payment-consent').hidden,true);assert.equal(h.node('payment-help').hidden,false);
+  assert.equal(h.node('payment-reload').disabled,false);
+  assert.match(h.node('payment-title').textContent,/확인하지 못했습니다/);
+});
+
+test('a transient read during an accepted checkout keeps its consent until verification recovers',async()=>{
+  let gets=0,posts=0;
+  const h=harness(async(_url,options)=>{
+    if(options.method==='POST')return ++posts===1
+      ? response({ok:true,pending:true},202)
+      : response({ok:true,url:'https://payapp.kr/recovered-checkout'});
+    if(++gets===2)throw new Error('offline');
+    return response({...pending,can_pay:gets>=3});
+  });
+  await h.flush();h.node('payment-agree').checked=true;h.node('payment-consent').events.submit({preventDefault(){}});await h.flush();
+  await h.poll();assert.equal(posts,1);assert.equal(h.node('payment-consent').hidden,true);assert.deepEqual(h.navigations,[]);
+  await h.poll();assert.equal(posts,2);assert.deepEqual(h.navigations,['https://payapp.kr/recovered-checkout']);
+});
+
+test('accepted pending checkout responses cannot cause unlimited automatic POSTs',async()=>{
+  let posts=0;const h=harness(async(_url,options)=>options.method==='POST'
+    ? (posts++,response({ok:true,pending:true},202))
+    : response({...pending,can_pay:true}));
+  await h.flush();h.node('payment-agree').checked=true;h.node('payment-consent').events.submit({preventDefault(){}});await h.flush();
+  for(let i=0;i<3;i++)await h.poll();
+  assert.equal(posts,3);assert.equal(h.node('payment-open').disabled,false);assert.equal(h.timers.size,0);
+  assert.match(h.node('payment-feedback').textContent,/결제 연결을 마치지 못했습니다/);
+});
+
+test('a checkout cannot race an in-flight status read or submit while it is already pending',async()=>{
+  let gets=0,posts=0,settle;
+  const h=harness(async(_url,options)=>{
+    if(options.method==='POST'){posts++;return response({ok:true,pending:true},202);}
+    if(++gets===2)return new Promise(resolve=>{settle=resolve;});
+    return response({...pending,can_pay:true});
+  });
+  await h.flush();h.node('payment-agree').checked=true;
+  const submit=()=>h.node('payment-consent').events.submit({preventDefault(){}});
+  h.node('payment-reload').events.click();
+  assert.equal(h.node('payment-open').disabled,true);
+  submit();assert.equal(posts,0);
+  settle(response({...pending,can_pay:true}));await h.flush();
+  assert.equal(h.node('payment-open').disabled,false);
+  submit();await h.flush();
+  submit();await h.flush();assert.equal(posts,1);
+});
+
+test('an uncertain checkout POST recovers by reading status and requires a fresh click even when payment is ready',async()=>{
+  let posts=0,gets=0;
+  const h=harness(async(_url,options)=>{
+    if(options.method==='POST'){
+      if(++posts===1)return response({ok:true,pending:true},202);
+      if(posts===2)throw new Error('the server response was lost');
+      return response({ok:true,url:'https://payapp.kr/manual-retry'});
+    }
+    if(++gets===3)return response({ok:false},503);
+    return response({...pending,can_pay:gets>1});
+  });
+  await h.flush();h.node('payment-agree').checked=true;
+  const submit=()=>h.node('payment-consent').events.submit({preventDefault(){}});
+  submit();await h.flush();await h.poll();
+  assert.equal(posts,2);assert.equal(gets,3);assert.equal(h.node('payment-consent').hidden,true);
+  submit();assert.equal(posts,2);
+  await h.poll();assert.equal(posts,2);assert.equal(gets,4);assert.deepEqual(h.navigations,[]);
+  assert.equal(h.node('payment-open').disabled,false);assert.match(h.node('payment-feedback').textContent,/이미 결제했다면/);
+  submit();await h.flush();
+  assert.equal(posts,3);assert.deepEqual(h.navigations,['https://payapp.kr/manual-retry']);
+});
+
+test('a checkout conflict or temporary error rechecks and displays an already verified payment',async()=>{
+  for(const status of [409,503]){
+    let posts=0,gets=0;
+    const h=harness(async(_url,options)=>{
+      if(options.method==='POST'){posts++;return response({ok:false},status);}
+      return response(++gets===1
+        ? {...pending,can_pay:true}
+        : {...pending,status:'paid',booking:{...pending.booking,status:'confirmed'},can_pay:false,can_start_payment:false,can_cancel:false});
+    });
+    await h.flush();h.node('payment-agree').checked=true;h.node('payment-consent').events.submit({preventDefault(){}});await h.flush();
+    assert.equal(posts,1);assert.equal(gets,2);assert.deepEqual(h.navigations,[]);
+    assert.equal(h.node('payment-title').textContent,'예약이 확정되었습니다');
+    assert.equal(h.node('payment-consent').hidden,true);assert.equal(h.node('booking-cancel').hidden,true);
+    assert.equal(h.node('payment-feedback').textContent,'');
   }
 });
 
@@ -208,17 +322,21 @@ test('uncertain sync results hide payment, and errors never expose parser detail
 test('checkout refuses an unexpected payment origin even after the user submits',async()=>{
   const h=harness(async(url,options)=>options.method==='POST'?response({ok:true,url:'https://payapp.kr.evil.test/checkout'}):response({...pending,can_pay:true}));
   await h.flush();h.node('payment-agree').checked=true;h.node('payment-consent').events.submit({preventDefault(){}});await h.flush();
-  assert.deepEqual(h.navigations,[]);assert.equal(h.node('payment-open').disabled,false);assert(h.node('payment-message').textContent.includes('결제 연결'));
+  assert.deepEqual(h.navigations,[]);assert.equal(h.node('payment-open').disabled,false);
+  assert.equal(h.node('payment-fallback').hidden,true);assert.match(h.node('payment-feedback').textContent,/결제 연결/);
 });
 
 test('verified payment waits for the final calendar check without offering another payment or cancellation',async()=>{
   let checks=0,posts=0;
   const h=harness(async(url,options)=>{
     if(options.method==='POST')posts++;
-    return response(++checks===1?{...pending,status:'paid_verifying',booking:{...pending.booking,payment_status:'paid_verifying'},can_pay:false,can_start_payment:false,can_cancel:false,sync:{state:'blocked'}}:{...pending,status:'paid',booking:{...pending.booking,status:'confirmed'},can_pay:false,can_start_payment:false,can_cancel:false});
+    if(++checks===2)return response({ok:false},503);
+    return response(checks===1?{...pending,status:'paid_verifying',booking:{...pending.booking,payment_status:'paid_verifying'},can_pay:false,can_start_payment:false,can_cancel:false,sync:{state:'blocked'}}:{...pending,status:'paid',booking:{...pending.booking,status:'confirmed'},can_pay:false,can_start_payment:false,can_cancel:false});
   });
   await h.flush();assert.equal(h.node('payment-consent').hidden,true);assert.equal(h.node('booking-cancel').hidden,true);
   assert(h.node('payment-title').textContent.includes('최종 일정을 확인'));assert(!h.node('payment-title').textContent.includes('예약이 확정되었습니다'));
+  await h.poll();assert.match(h.node('payment-message').textContent,/결제는 확인되었습니다/);
+  assert.equal(h.node('payment-consent').hidden,true);assert.equal(h.node('booking-cancel').hidden,true);
   await h.poll();assert.equal(h.node('payment-title').textContent,'예약이 확정되었습니다');assert.equal(posts,0);assert.deepEqual(h.navigations,[]);
 });
 
@@ -298,7 +416,7 @@ test('customer support links open only the official chat without embedding payme
   assert.equal(chatLinks.length,2);assert(chatLinks.every(link=>link[1]==='https://pf.kakao.com/_uTiFX/chat'));
   assert(html.indexOf('id="payment-help"')>html.indexOf('id="payment-message"'));
   assert(html.indexOf('id="payment-help"')<html.indexOf('id="payment-detail"'));
-  assert.match(html,/결제창 직접 열기/);assert.match(html,/checkout-first-invoice-resume-20261204/);
+  assert.match(html,/결제창 직접 열기/);assert.match(html,/checkout-status-recovery-20261207/);
 });
 
 test('an owned blocked hold awaiting issuance explains link preparation rather than waiting for a nonexistent payment',async()=>{
