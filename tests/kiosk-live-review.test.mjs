@@ -9,7 +9,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function fixture(opt={}) {
   const storage=new Map([['sf_kiosk_token','fixture-token'],...Object.entries(opt.initial||{})]);
   const pages=[],requests=[],toasts=[];
-  let payments=0,cancels=0;
+  let payments=0,cancels=0,paymentReads=0;
   const template={openToast(p){toasts.push(p)}};
   for(const m of ['renderIdlePage','renderInputPage','renderSelectPage','renderSelectGridPage','renderAgreementPage','renderOrderPage','renderResultPage','renderOnboardingPage']) template[m]=params=>pages.push({method:m,params});
   const sdk={template,storage:{
@@ -18,15 +18,17 @@ async function fixture(opt={}) {
     async remove({key}){storage.delete(key)}
   },payment:{
     requestPayment(){payments++;if(opt.paymentThrows)throw Error('bridge lost');return Promise.resolve(opt.paymentResult||{type:'CANCELED'})},
-    async getPayment(){return null},
+    async getPayment(){paymentReads++;if(opt.recoveryError)throw opt.recoveryError;return opt.paymentRecovery||null},
     requestPaymentCancel(){cancels++;if(opt.cancelThrows)throw Error('bridge lost');return Promise.resolve(opt.cancelResult||{type:'TIMEOUT'})},
-    async getPaymentCancel(){return opt.cancelRecovery||{type:'TIMEOUT'}}
+    async getPaymentCancel(){if(opt.cancelRecoveryError)throw opt.cancelRecoveryError;return opt.cancelRecovery||{type:'TIMEOUT'}}
   }};
   const window={TossFrontSDK:sdk,SF_PLUGIN:{apiBase:'https://fixture.invalid'}};
   vm.runInNewContext(ui+'\n'+source,{window,URL,AbortController,setTimeout,clearTimeout,console:{log(){},error(){}},location:{hostname:'fixture.invalid',href:'https://fixture.invalid/index.html'},fetch:async(url,opts)=>{
     const path=new URL(url).pathname,body=JSON.parse(opts?.body||'{}');requests.push({path,body});
     let data={ok:true},status=200;
+    if(path.endsWith('/recovery')){if(opt.recoveryWait)await opt.recoveryWait;data=opt.serverRecovery||{ok:true,settled:false}}
     if(path.endsWith('/products'))data={ok:true,products:[{id:'seat-2h',name:'2시간권',price:4000,category:'day'}],layout:{categoryLayout:'list',productLayout:'list'}};
+    if(path.endsWith('/result')&&opt.failReport){data={ok:false,error:'bad-response'};status=400}
     if(path.endsWith('/intents'))data={ok:true,paymentKey:'NEW-KEY',amount:4000,productName:'2시간권',payment:{tax:363,supplyValue:3637},preview:{endsText:'10월 28일 20:54'}};
     if(path.endsWith('/staff'))data={ok:true,staffToken:'staff-fixture',payments:[{paymentKey:'CANCEL-KEY',productName:'2시간권',amount:4000,phoneMasked:'010-****-0000'}]};
     if(path.endsWith('/refund')){
@@ -36,7 +38,7 @@ async function fixture(opt={}) {
     return new Response(JSON.stringify(data),{status});
   }});
   await tick();
-  return {storage,pages,requests,toasts,get current(){return pages.at(-1)},get payments(){return payments},get cancels(){return cancels},
+  return {storage,pages,requests,toasts,get current(){return pages.at(-1)},get payments(){return payments},get cancels(){return cancels},get paymentReads(){return paymentReads},
     async toOrder(){this.current.params.primaryButton.onClick();await tick();this.current.params.options[0].onClick();this.current.params.options[0].onClick();this.current.params.onSubmit('01000000000');await this.current.params.onSubmit(['privacy'])},
     async toRefund(){this.current.params.primaryButton.onClick();await tick();this.current.params.navbarButton.onClick();await this.current.params.onSubmit('1234');this.current.params.options[0].onClick()},
     async submit(){this.current.params.onClick();await tick();await tick()},
@@ -81,4 +83,64 @@ test('직원 토큰 만료는 PIN 재입력으로 처리하고 단말기 연결 
   const h=await fixture({staffExpired:true});await h.toRefund();await h.cancel();
   assert.equal(h.current.method,'renderInputPage');assert.equal(h.current.params.top.subtitle,'매장 직원 전용');
   assert.equal(h.storage.get('sf_kiosk_token'),'fixture-token');assert(!h.pages.some(p=>p.method==='renderOnboardingPage'));
+});
+
+for(const type of ['CANCELED','FAILED']) test('복구 조회의 명시적 '+type+'는 서버 기록 후 정리',async()=>{
+  const h=await fixture({initial:{sf_kiosk_pending:JSON.stringify({paymentKey:'OLD-KEY',at:Date.now()})},paymentRecovery:{type}});
+  await tick();assert(!h.storage.has('sf_kiosk_pending'));
+  assert.equal(h.requests.filter(r=>r.path.endsWith('/result')&&r.body.type===type).length,1);
+  await h.toOrder();await h.submit();assert.equal(h.payments,1);
+});
+for(const recovery of [{type:'TIMEOUT'},null,{type:'UNRECOGNIZED'}]) test('미확인 복구 응답 '+JSON.stringify(recovery)+'는 차단 유지',async()=>{
+  const pending=JSON.stringify({paymentKey:'OLD-KEY',at:1});
+  const h=await fixture({initial:{sf_kiosk_pending:pending},paymentRecovery:recovery});
+  await h.toOrder();await h.submit();assert.equal(h.payments,0);assert.equal(h.storage.get('sf_kiosk_pending'),pending);
+  assert(h.requests.some(r=>r.path.endsWith('/logs')&&r.body.events.some(e=>e.paymentKey==='OLD-KEY')));
+});
+test('2분·14일 넘은 PAYMENT_NOT_FOUND도 미승인으로 간주해 삭제하지 않음',async()=>{
+  const pending=JSON.stringify({paymentKey:'OLD-KEY',at:Date.now()-15*864e5});
+  const h=await fixture({initial:{sf_kiosk_pending:pending},recoveryError:{code:'PAYMENT_NOT_FOUND'}});
+  await h.toOrder();await h.submit();assert.equal(h.payments,0);assert.equal(h.storage.get('sf_kiosk_pending'),pending);
+  assert(!h.requests.some(r=>r.path.endsWith('/result')));
+});
+test('서버 승인·발급 확정된 이전 거래는 SDK 캐시 없이 정리',async()=>{
+  const h=await fixture({initial:{sf_kiosk_pending:JSON.stringify({paymentKey:'OLD-KEY',at:1})},serverRecovery:{ok:true,settled:true,status:'paid'}});
+  await tick();assert(!h.storage.has('sf_kiosk_pending'));assert.equal(h.paymentReads,0);
+  await h.toOrder();await h.submit();assert.equal(h.payments,1);
+});
+test('진행 중인 동일 복구를 기다려 새 결제 시작 — 복구 중복 실행 없음',async()=>{
+  let release;const recoveryWait=new Promise(resolve=>{release=resolve});
+  const h=await fixture({initial:{sf_kiosk_pending:JSON.stringify({paymentKey:'OLD-KEY',at:1})},recoveryWait,serverRecovery:{ok:true,settled:true,status:'paid'}});
+  await h.toOrder();await h.submit();assert.equal(h.payments,0);
+  assert.equal(h.requests.filter(r=>r.path.endsWith('/recovery')).length,1);
+  release();await tick();await tick();assert.equal(h.payments,1);
+});
+for(const type of ['SUCCESS','CANCELED','FAILED']) test('직접 받은 '+type+' 결과는 보고 실패 뒤 재시작에도 보존·재전송',async()=>{
+  const response={paymentMethod:'CARD',card:{approvalNumber:'FIXTURE',timestamp:123,maskedCardNumber:'1234',issuerName:'FIXTURE'}};
+  const h=await fixture({paymentResult:{type,response},failReport:true});await h.toOrder();await h.submit();
+  const pending=h.storage.get('sf_kiosk_pending');assert(pending);const saved=JSON.parse(pending);
+  assert.equal(saved.result.type,type);assert(!pending.includes('maskedCardNumber'));
+  const reboot=await fixture({initial:{sf_kiosk_pending:pending}});await tick();
+  assert.equal(reboot.paymentReads,0);assert(!reboot.storage.has('sf_kiosk_pending'));assert.equal(reboot.payments,0);
+  assert.equal(reboot.requests.find(r=>r.path.endsWith('/result')).body.type,type);
+});
+test('복구 보고 거절 시 원래 기록을 보존하고 새 카드 요청 차단',async()=>{
+  const pending=JSON.stringify({paymentKey:'OLD-KEY',at:1});
+  const h=await fixture({initial:{sf_kiosk_pending:pending},paymentRecovery:{type:'SUCCESS',response:{card:{approvalNumber:'FIXTURE'}}},failReport:true});
+  await h.toOrder();await h.submit();assert.equal(h.payments,0);assert.equal(h.storage.get('sf_kiosk_pending'),pending);
+});
+test('손상된 복구 기록도 자동 폐기하지 않음',async()=>{
+  const h=await fixture({initial:{sf_kiosk_pending:'broken-json'}});await h.toOrder();await h.submit();
+  assert.equal(h.payments,0);assert.equal(h.storage.get('sf_kiosk_pending'),'broken-json');
+});
+
+test('취소 캐시 PAYMENT_NOT_FOUND도 미확인 취소 기록 보존',async()=>{
+  const h=await fixture({initial:{sf_kiosk_pending_cancel:'CANCEL-KEY'},cancelRecoveryError:{code:'PAYMENT_NOT_FOUND'}});
+  await h.toRefund();assert.equal(h.storage.get('sf_kiosk_pending_cancel'),'CANCEL-KEY');
+  await h.cancel();assert.equal(h.cancels,0);
+});
+test('서버 전액 환불·이용권 취소 확정이면 남은 취소 기록 정리',async()=>{
+  const h=await fixture({initial:{sf_kiosk_pending_cancel:'CANCEL-KEY'},serverRecovery:{ok:true,settled:true,status:'refunded'}});
+  h.current.params.primaryButton.onClick();await tick();h.current.params.navbarButton.onClick();await h.current.params.onSubmit('1234');
+  assert(!h.storage.has('sf_kiosk_pending_cancel'));assert.equal(h.current.params.options.length,0);assert.equal(h.cancels,0);
 });
