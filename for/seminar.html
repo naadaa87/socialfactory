@@ -30,15 +30,15 @@
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="/css/style.css?v=acct-20261123">
+  <link rel="stylesheet" href="/css/style.css?v=desktop-nav-20261207">
   <link rel="stylesheet" href="/css/magazine.css?v=848154cc8d">
   <link rel="stylesheet" href="/css/landing.css?v=6b48310084">
   <script type="application/ld+json" id="sf-ldjson">{"@context":"https://schema.org","@graph":[{"@type":"WebPage","@id":"https://socialfactory.co.kr/for/seminar#webpage","url":"https://socialfactory.co.kr/for/seminar","name":"건대 세미나 · 강연 장소 | 인원별 세미나실과 대관 비용 · 소셜팩토리 건대","description":"건대입구에서 세미나 · 강연 · 설명회를 열 때 볼 방과 비용을 정리했습니다. 빔프로젝터가 있는 2번룸(최대 40명) · 4번룸(최대 48명) · 5번룸(최대 30명), 시간대별 금액 예시, 당일 점검 목록까지 한 번에 확인하세요.","inLanguage":"ko-KR","isPartOf":{"@id":"https://socialfactory.co.kr/#website"},"about":{"@id":"https://socialfactory.co.kr/#place"},"breadcrumb":{"@id":"https://socialfactory.co.kr/for/seminar#breadcrumb"},"primaryImageOfPage":{"@type":"ImageObject","url":"https://socialfactory.co.kr/images/space/room-2-01-lecture-angle.webp"}},{"@type":"ItemList","@id":"https://socialfactory.co.kr/for/seminar#rooms","name":"세미나 · 강연에 맞는 방","itemListElement":[{"@type":"ListItem","position":1,"name":"소셜팩토리 건대 2번룸","url":"https://socialfactory.co.kr/rooms/2"},{"@type":"ListItem","position":2,"name":"소셜팩토리 건대 4번룸","url":"https://socialfactory.co.kr/rooms/4"},{"@type":"ListItem","position":3,"name":"소셜팩토리 건대 5번룸","url":"https://socialfactory.co.kr/rooms/5"}]},{"@type":"BreadcrumbList","@id":"https://socialfactory.co.kr/for/seminar#breadcrumb","itemListElement":[{"@type":"ListItem","position":1,"name":"홈","item":"https://socialfactory.co.kr/"},{"@type":"ListItem","position":2,"name":"공간 안내","item":"https://socialfactory.co.kr/space"},{"@type":"ListItem","position":3,"name":"세미나 · 강연","item":"https://socialfactory.co.kr/for/seminar"}]},{"@type":"FAQPage","@id":"https://socialfactory.co.kr/for/seminar#faq","mainEntity":[{"@type":"Question","name":"건대 세미나실은 몇 명까지 들어가나요?","acceptedAnswer":{"@type":"Answer","text":"소셜팩토리 건대는 방 하나에 최대 16~48명입니다. 세미나에 많이 쓰는 2번룸은 40명, 가장 넓은 4번룸은 48명까지입니다. 그보다 큰 행사는 여러 룸을 나눠 쓰거나 같은 건물 2층의 메가스팟(최대 200명)을 살펴보세요."}},{"@type":"Question","name":"빔프로젝터와 스크린은 따로 돈을 내나요?","acceptedAnswer":{"@type":"Answer","text":"아니요. 빔프로젝터, 스크린, 칠판, 와이파이, 테이블 · 의자는 기본 요금에 들어 있습니다. 노트북이 필요하면 대당 10,000원에 빌릴 수 있습니다."}},{"@type":"Question","name":"세미나를 취소하면 환불은 어떻게 되나요?","acceptedAnswer":{"@type":"Answer","text":"이용일까지 남은 날짜에 따라 달라집니다. 예약 후 2시간 이내 100% · 이용 8일 전까지 100% · 6~7일 전 80% · 4~5일 전 60% · 2~3일 전 40% · 1일 전·당일 환불 불가입니다."}},{"@type":"Question","name":"참가자에게 장소를 쉽게 안내할 방법이 있나요?","acceptedAnswer":{"@type":"Answer","text":"홈페이지에서 예약해 확정되면 모임 초대장을 만들 수 있습니다. 링크 하나에 일시와 장소, 찾아오는 길, 주차 안내가 담기고 참가자는 참석 여부를 남길 수 있습니다."}}]}]}</script>
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 바로가기</a>
-<nav class="top-util" aria-label="회원 메뉴">
-  <div class="container tu-in"><a href="/login" data-acc="in">로그인</a><a class="tu-up" href="/signup" data-acc="up">회원가입</a></div>
+<nav class="top-util" aria-label="회원 · 주문 메뉴">
+  <div class="container tu-in"><a class="tu-guest" href="/guest-orders">비회원 주문 조회</a><a href="/login" data-acc="in">로그인</a><a class="tu-up" href="/signup" data-acc="up">회원가입</a></div>
 </nav>
 <header class="site-header">
   <div class="container nav">
@@ -46,6 +46,31 @@
       <img class="mark" src="/images/logo-mark.svg" alt="" width="36" height="36">
       <span class="wordmark"><span class="en">SOCIAL FACTORY</span><span class="kr">소셜팩토리</span></span>
     </a>
+    <nav class="nav-desktop" aria-label="주요 메뉴">
+      <a class="nav-desktop-link" href="/space#rooms">공간 대관</a>
+      <details class="nav-disclosure" name="sf-desktop-nav">
+        <summary class="nav-desktop-link">코워킹·사무실<svg class="nav-chevron" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m5 8 5 5 5-5"/></svg></summary>
+        <ul class="nav-panel nav-work-panel">
+          <li><a href="/coworking">코워킹</a></li>
+          <li><a href="/office">독립사무실</a></li>
+        </ul>
+      </details>
+      <a class="nav-desktop-link" href="/pricing">이용 요금</a>
+      <a class="btn btn-primary btn-sm nav-reserve" href="/shop">예약·구매</a>
+      <details class="nav-disclosure" name="sf-desktop-nav">
+        <summary class="btn btn-outline btn-sm nav-all"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 5h14M3 10h14M3 15h14"/></svg>전체 메뉴</summary>
+        <div class="nav-panel nav-all-panel">
+          <div>
+            <p class="nav-panel-title">방문·이용</p>
+            <ul><li><a href="/guide">이용 안내</a></li><li><a href="/parking">주차 안내</a></li><li><a href="/contact">대관 문의</a></li></ul>
+          </div>
+          <div>
+            <p class="nav-panel-title">소식·소개</p>
+            <ul><li><a href="/community">커뮤니티</a></li><li><a href="/about">소개</a></li></ul>
+          </div>
+        </div>
+      </details>
+    </nav>
     <nav class="nav-links" id="nav-links" aria-label="주요 메뉴">
       <div class="nav-account"><a href="/login" data-acc="in">로그인</a><a class="na-up" href="/signup" data-acc="up">회원가입</a></div>
       <a href="/space#rooms">공간 대관</a><a href="/coworking">코워킹</a><a href="/office">독립사무실</a><a href="/pricing">이용 요금</a><a href="/shop">예약·구매</a><a class="nav-guest" href="/guest-orders">비회원 주문 조회</a><a href="/guide">이용 안내</a><a href="/parking">주차 안내</a><a href="/community">커뮤니티</a><a href="/about">소개</a>
@@ -206,7 +231,7 @@
 <a class="kakao-fab" data-channel="kakao" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener" aria-label="카카오톡으로 문의하기"><svg class="kk" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.6c-5.3 0-9.6 3.4-9.6 7.6 0 2.7 1.8 5.1 4.5 6.4l-.95 3.5c-.08.3.25.55.52.38l4.15-2.75c.45.05.91.07 1.38.07 5.3 0 9.6-3.4 9.6-7.6S17.3 3.6 12 3.6z"/></svg><span class="kf-t">카카오톡 문의</span></a>
 <script src="/js/booking-rates.js?v=customer-audit-20261106"></script>
 <script src="/js/site-config.js?v=footer-emails-20261116"></script>
-<script src="/js/main.js?v=acct-20261123"></script>
+<script src="/js/main.js?v=desktop-nav-20261207"></script>
 <script defer src="https://choisijun.com/k1.js" integrity="sha384-E7Xl7wiU1vNu5AUY41kJB1uV52L+UEvqwYRzRj4zdaBGAeyRfCll926ETRo39Jm6" crossorigin="anonymous"></script>
 </body>
 </html>

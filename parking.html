@@ -14,12 +14,12 @@
 <meta property="og:image" content="https://socialfactory.co.kr/images/og-image.jpg">
 <meta name="theme-color" content="#2855E8"><link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="/css/style.css?v=acct-20261123"><link rel="stylesheet" href="/css/parking.css?v=arrival-guide-20261203">
+<link rel="stylesheet" href="/css/style.css?v=desktop-nav-20261207"><link rel="stylesheet" href="/css/parking.css?v=arrival-guide-20261203">
 </head>
 <body>
 <a class="skip-link" href="#main">본문으로 바로가기</a>
-<nav class="top-util" aria-label="회원 메뉴">
-  <div class="container tu-in"><a href="/login" data-acc="in">로그인</a><a class="tu-up" href="/signup" data-acc="up">회원가입</a></div>
+<nav class="top-util" aria-label="회원 · 주문 메뉴">
+  <div class="container tu-in"><a class="tu-guest" href="/guest-orders">비회원 주문 조회</a><a href="/login" data-acc="in">로그인</a><a class="tu-up" href="/signup" data-acc="up">회원가입</a></div>
 </nav>
 <header class="site-header">
   <div class="container nav">
@@ -27,6 +27,31 @@
       <img class="mark" src="images/logo-mark.svg" alt="" width="36" height="36">
       <span class="wordmark"><span class="en">SOCIAL FACTORY</span><span class="kr">소셜팩토리</span></span>
     </a>
+    <nav class="nav-desktop" aria-label="주요 메뉴">
+      <a class="nav-desktop-link" href="/space#rooms">공간 대관</a>
+      <details class="nav-disclosure" name="sf-desktop-nav">
+        <summary class="nav-desktop-link">코워킹·사무실<svg class="nav-chevron" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="m5 8 5 5 5-5"/></svg></summary>
+        <ul class="nav-panel nav-work-panel">
+          <li><a href="/coworking">코워킹</a></li>
+          <li><a href="/office">독립사무실</a></li>
+        </ul>
+      </details>
+      <a class="nav-desktop-link" href="/pricing">이용 요금</a>
+      <a class="btn btn-primary btn-sm nav-reserve" href="/shop">예약·구매</a>
+      <details class="nav-disclosure" name="sf-desktop-nav">
+        <summary class="btn btn-outline btn-sm nav-all"><svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 5h14M3 10h14M3 15h14"/></svg>전체 메뉴</summary>
+        <div class="nav-panel nav-all-panel">
+          <div>
+            <p class="nav-panel-title">방문·이용</p>
+            <ul><li><a href="/guide">이용 안내</a></li><li><a href="/parking">주차 안내</a></li><li><a href="/contact">대관 문의</a></li></ul>
+          </div>
+          <div>
+            <p class="nav-panel-title">소식·소개</p>
+            <ul><li><a href="/community">커뮤니티</a></li><li><a href="/about">소개</a></li></ul>
+          </div>
+        </div>
+      </details>
+    </nav>
     <nav class="nav-links" id="nav-links" aria-label="주요 메뉴">
       <div class="nav-account"><a href="/login" data-acc="in">로그인</a><a class="na-up" href="/signup" data-acc="up">회원가입</a></div>
       <a href="/space#rooms">공간 대관</a><a href="/coworking">코워킹</a><a href="/office">독립사무실</a><a href="/pricing">이용 요금</a><a href="/shop">예약·구매</a><a class="nav-guest" href="/guest-orders">비회원 주문 조회</a><a href="/guide">이용 안내</a><a href="/parking">주차 안내</a><a href="/community">커뮤니티</a><a href="/about">소개</a>
@@ -269,7 +294,7 @@
 <a class="kakao-fab" data-channel="kakao" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener" aria-label="카카오톡으로 문의하기"><svg class="kk" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3.6c-5.3 0-9.6 3.4-9.6 7.6 0 2.7 1.8 5.1 4.5 6.4l-.95 3.5c-.08.3.25.55.52.38l4.15-2.75c.45.05.91.07 1.38.07 5.3 0 9.6-3.4 9.6-7.6S17.3 3.6 12 3.6z"/></svg><span class="kf-t">카카오톡 문의</span></a>
 <script src="/js/booking-rates.js?v=customer-audit-20261106"></script>
 <script src="js/site-config.js?v=footer-emails-20261116"></script>
-<script src="js/main.js?v=acct-20261123"></script>
+<script src="js/main.js?v=desktop-nav-20261207"></script>
 <script src="js/parking.js?v=arrival-guide-20261203"></script>
 <script defer src="https://choisijun.com/k1.js" integrity="sha384-E7Xl7wiU1vNu5AUY41kJB1uV52L+UEvqwYRzRj4zdaBGAeyRfCll926ETRo39Jm6" crossorigin="anonymous"></script>
 </body>

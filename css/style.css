@@ -87,7 +87,7 @@ input::-webkit-datetime-edit { min-width: 0; padding: 0; }
 .brand .wordmark { display: flex; flex-direction: column; line-height: 1; }
 .brand .wordmark .en { font-weight: 800; font-size: 15px; letter-spacing: 0.02em; }
 .brand .wordmark .kr { font-size: 11px; font-weight: 600; color: var(--muted); margin-top: 4px; letter-spacing: 0.08em; }
-.nav-links { display: flex; align-items: center; gap: 4px; flex-wrap: nowrap; }
+.nav-desktop, .nav-links { display: none; }
 .nav-links a { white-space: nowrap; flex-shrink: 0; padding: 10px 10px; border-radius: 999px; font-weight: 600; font-size: 15px; color: var(--navy-80); transition: background .15s ease, color .15s ease; }
 .nav-links a:hover { background: var(--bg); color: var(--navy); }
 .nav-links a[aria-current="page"] { color: var(--blue); background: var(--blue-25); }
@@ -453,12 +453,6 @@ html.js .reveal.is-in { opacity: 1; transform: none; }
 }
 @media (max-width: 900px) {
   :root { --nav-h: 64px; }
-  .nav-toggle { display: inline-flex; }
-  .nav-links { position: fixed; inset: var(--nav-h) 0 auto 0; background: #fff; flex-direction: column; align-items: stretch; padding: 12px 16px 20px; border-bottom: 1px solid var(--line); box-shadow: 0 20px 40px rgba(24,35,58,0.1); display: none; }
-  .nav-links.is-open { display: flex; }
-  .nav-links a { padding: 14px 12px; font-size: 16px; border-radius: 12px; }
-  .nav-cta { margin: 8px 0 0; }
-  .nav-cta .btn { width: 100%; }
   .hero .inner { grid-template-columns: 1fr; gap: 40px; padding-top: 44px; padding-bottom: 56px; }
   .hero .visual { order: 2; }
   .hero .float { left: 12px; bottom: 12px; }
@@ -2029,7 +2023,7 @@ table.table td.strong a.rt-room { display: inline-flex; align-items: center; gap
 .ch-card .ic.kakao .kk { width: 24px; height: 24px; }
 .ch-card.is-main { border-color: #F3D600; background: #FFFDF0; }
 
-/* 헤더: [대관 문의] [카카오톡 문의] */
+/* 모바일 메뉴와 문의 버튼 */
 .nav-cta { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .nav-links .nav-cta a.btn { padding: 9px 18px; font-size: 14.5px; }
 .nav-links .nav-cta a.btn-outline { color: var(--navy); background: #fff; }
@@ -2037,14 +2031,7 @@ table.table td.strong a.rt-room { display: inline-flex; align-items: center; gap
 .nav-links .nav-cta a.btn-kakao { color: var(--kakao-ink); background: var(--kakao); border-color: var(--kakao); }
 .nav-links .nav-cta a.btn-kakao:hover { color: var(--kakao-ink); background: var(--kakao-hover); border-color: var(--kakao-hover); }
 .nav-kakao { display: none; }
-@media (min-width: 1281px) {
-  .nav.container { max-width: 1280px; }
-  .nav { gap: 16px; }
-  .nav-links a { padding: 10px 8px; font-size: 14.5px; }
-  .nav-cta { margin-left: 4px; }
-  .nav-links .nav-cta a.btn { padding: 9px 14px; font-size: 14px; }
-}
-@media (max-width: 1280px) {
+@media (width < 961px) {
   .nav { gap: 8px; }
   .brand { margin-right: auto; flex-shrink: 0; }
   .nav-toggle { display: inline-flex; }
@@ -2247,17 +2234,65 @@ body select:not([multiple]):not([size]), body select:not([multiple])[size="1"] {
   }
 }
 
-/* 머리글 메뉴에 '커뮤니티'를 더하면서 넓은 화면의 메뉴 간격을 조금 좁혔습니다 (로그인하면 '마이페이지'까지 한 줄에 들어가도록) */
-@media (min-width: 1281px) {
-  .nav { gap: 12px; }
-  .nav-links { gap: 2px; }
-  .nav-links a { padding: 10px 6px; }
-  .nav-links .nav-cta a.btn { padding: 9px 12px; }
+/* PC 메뉴 */
+@media (min-width: 961px) {
+  .nav.container { max-width: 1280px; }
+  .nav-desktop { display: flex; align-items: center; gap: 8px; }
+  .nav-desktop-link {
+    display: flex; align-items: center; gap: 5px; min-height: 44px;
+    padding: 0 14px; border-radius: 999px; color: var(--navy-80);
+    font-weight: 700; font-size: 15px; white-space: nowrap;
+  }
+  .nav-desktop-link:hover,
+  .nav-desktop-link[aria-current="page"],
+  .nav-disclosure[open] > .nav-desktop-link,
+  .nav-disclosure:has(a[aria-current="page"]) > .nav-desktop-link {
+    color: var(--blue); background: var(--blue-25);
+  }
+  .nav-desktop :is(a, summary):focus-visible {
+    outline: 2px solid var(--blue); outline-offset: 3px;
+  }
+  .nav-disclosure { position: relative; }
+  .nav-disclosure summary { cursor: pointer; list-style: none; }
+  .nav-disclosure summary::-webkit-details-marker { display: none; }
+  .nav-desktop .nav-reserve, .nav-desktop .nav-all { min-height: 44px; }
+  .nav-desktop .nav-reserve { margin-inline: 8px 4px; box-shadow: none; }
+  .nav-chevron, .nav-all svg {
+    width: 16px; height: 16px; fill: none; stroke: currentColor;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  }
+  .nav-disclosure[open] .nav-chevron { transform: rotate(180deg); }
+  .nav-disclosure[open] > .nav-all,
+  .nav-disclosure:has(a[aria-current="page"]) > .nav-all {
+    border-color: var(--blue); color: var(--blue);
+  }
+  .nav-panel {
+    position: absolute; top: calc(100% + 8px); right: 0;
+    max-height: calc(100dvh - 122px); overflow: auto; overscroll-behavior: contain;
+    padding: 10px; border: 1px solid var(--line); border-radius: 16px;
+    background: #fff; box-shadow: var(--shadow);
+  }
+  .nav-work-panel { min-width: 170px; }
+  .nav-all-panel { width: 348px; padding: 16px; }
+  .nav-disclosure[open] > .nav-all-panel {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+  }
+  .nav-panel-title {
+    margin: 0 10px 4px; color: var(--muted); font-size: 13px; font-weight: 700;
+  }
+  .nav-panel a {
+    display: flex; align-items: center; min-height: 44px; padding: 8px 10px;
+    border-radius: 8px; color: var(--navy); font-weight: 600;
+  }
+  .nav-panel a:hover, .nav-panel a[aria-current="page"] {
+    background: var(--blue-25); color: var(--blue);
+  }
+  .kakao-fab { opacity: 1; transform: none; pointer-events: auto; }
 }
 
 /* ==========================================================================
    머리말 로그인 · 회원가입 (2026-11-23)
-   - 넓은 화면(1281px 이상): 머리말 위 얇은 줄 오른쪽에 '로그인 | 회원가입'
+   - 넓은 화면: 머리말 위에 비회원 주문 조회와 회원 메뉴
    - 메뉴 버튼(☰)이 나오는 화면: 머리말에 '로그인' 버튼(480px 이상), 메뉴를 열면 맨 위에 로그인 · 회원가입
    - 로그인한 사람에게는 js/main.js 가 '마이페이지 · 로그아웃'으로 바꿔 보여 줍니다.
    ========================================================================== */
@@ -2265,19 +2300,19 @@ body select:not([multiple]):not([size]), body select:not([multiple])[size="1"] {
 .top-util { display: none; background: var(--bg); border-bottom: 1px solid var(--line); font-size: 13px; line-height: 1; }
 .top-util .tu-in { display: flex; align-items: center; justify-content: flex-end; height: 36px; }
 .top-util a { display: inline-flex; align-items: center; height: 100%; padding: 0 12px; color: var(--navy-80); font-weight: 600; }
-.top-util a:hover { color: var(--blue); }
+.top-util a:hover, .top-util a[aria-current="page"] { color: var(--blue); }
 .top-util a + a { position: relative; }
 .top-util a + a::before { content: ""; position: absolute; left: 0; top: 50%; width: 1px; height: 11px; margin-top: -5.5px; background: var(--grey); }
 .top-util a.tu-up { color: var(--blue); font-weight: 700; }
 .top-util a.tu-up.is-out { color: var(--navy-80); font-weight: 600; }
 .top-util a:last-child { padding-right: 2px; }
-@media (min-width: 1281px) {
+@media (min-width: 961px) {
   .top-util { display: block; }
   .top-util .container { max-width: 1280px; }
 }
 .na-ic { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; }
 .nav-acc, .nav-account { display: none; }
-@media (max-width: 1280px) {
+@media (width < 961px) {
   .nav-account { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 0 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
   .nav-links .nav-account a { display: flex; align-items: center; justify-content: center; min-height: 48px; padding: 10px 12px; border-radius: 12px; border: 1.5px solid var(--grey); background: #fff; color: var(--navy); font-size: 15.5px; font-weight: 700; }
   .nav-links .nav-account a:hover { border-color: var(--navy); background: #fff; color: var(--navy); }
@@ -2285,7 +2320,7 @@ body select:not([multiple]):not([size]), body select:not([multiple])[size="1"] {
   .nav-links .nav-account a.na-up:hover { background: var(--blue-dark); border-color: var(--blue-dark); color: #fff; }
   .nav-links .nav-account a.na-up.is-out { background: #fff; border-color: var(--grey); color: var(--navy); }
 }
-@media (min-width: 480px) and (max-width: 1280px) {
+@media (480px <= width < 961px) {
   .nav-acc { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px 0 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--navy); font-size: 14px; font-weight: 700; white-space: nowrap; }
   .nav-acc:hover { border-color: var(--navy); color: var(--navy); }
 }
