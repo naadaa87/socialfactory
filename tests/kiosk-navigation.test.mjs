@@ -17,6 +17,7 @@ async function fixture({failFirstPendingRead=false,deferInitialPending=false,fai
   },payment:{async requestPayment(){return {type:'SUCCESS',response:{mock:true}}},async getPayment(){paymentReads++;return null},async requestPaymentCancel(){return {type:'SUCCESS',response:{mock:true}}}}}};
   vm.runInNewContext(ui+'\n'+source,{window,URL,AbortController,setTimeout,clearTimeout,console:{log(){},error(){}},location:{hostname:'fixture.invalid',href:'https://fixture.invalid/index.html'},fetch:async(url,opts)=>{
     const path=new URL(url).pathname;
+    if(path==='/api/kiosk/recovery')return new Response(JSON.stringify({ok:true,settled:false}));
     if(path==='/api/kiosk/logs')return new Response(JSON.stringify({ok:true}));
     if(path==='/api/kiosk/products'){requests.push({path});return new Response(JSON.stringify({ok:true,products:[{id:'seat-2h',name:'2시간권',price:4000,category:'day'}],layout:{categoryLayout:'list',productLayout:'list'}}))}
     return new Promise(resolve=>requests.push({path,body:JSON.parse(opts.body||'{}'),resolve:data=>resolve(new Response(JSON.stringify({ok:true,...data})))}));
@@ -82,11 +83,11 @@ test('쓰기 전에 시작한 늦은 SDK 읽기가 새 결제 복구 상태를 �
   h.releaseInitialPending({value:null});await tick();
   h.resolve('/api/kiosk/result',{ok:false,message:'fixture report error'});await tick();await tick();
   h.current.params.buttons[0].onClick();await tick();
-  assert.equal(h.paymentReads,1);assert(h.storage.has('sf_kiosk_pending'));assert.equal(h.reads.get('sf_kiosk_pending'),1);
+  assert.equal(h.paymentReads,0);assert(h.storage.has('sf_kiosk_pending'));assert.equal(h.reads.get('sf_kiosk_pending'),1);
 });
 test('SDK 삭제 실패를 빈 상태로 캐시하지 않아 다음 진입에서 실제 복구 기록을 다시 읽음',async()=>{
   const h=await fixture({failPendingRemove:true});await approveInFixture(h);
   h.resolve('/api/kiosk/result',{pass:{productName:'2시간권',endsText:'10월 27일 20:54'}});await tick();await tick();
   h.current.params.buttons[0].onClick();await tick();
-  assert(h.storage.has('sf_kiosk_pending'));assert.equal(h.paymentReads,1);assert.equal(h.reads.get('sf_kiosk_pending'),2);
+  assert(h.storage.has('sf_kiosk_pending'));assert.equal(h.paymentReads,0);assert.equal(h.reads.get('sf_kiosk_pending'),2);
 });
