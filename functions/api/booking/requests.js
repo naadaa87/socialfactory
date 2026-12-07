@@ -6,6 +6,7 @@ import { payappConfig } from '../../_lib/booking-payapp.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
 import {bookingHoldScope} from '../../_lib/booking-hold-scope.js';
+import {selectedBookingOptions} from '../../_lib/booking-options.js';
 
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
@@ -18,11 +19,27 @@ const success = (booking,duplicate = false,sync = null) => json({ok:true,code:bo
     : '이전에 접수한 신청입니다. 현재 상태는 운영자에게 문의해 주세요.'});
 
 export async function onRequestPost({request,env,waitUntil}) {
-  if(env.SPACECLOUD_BOOKING_OPEN==='false')return json({ok:false,error:'booking-preparing',message:'온라인 예약을 준비 중입니다. 잠시 후 다시 확인하거나 담당자에게 문의해 주세요.'},503);
   if (!sameOrigin(request)) return json({ok:false,error:'origin',message:'홈페이지에서 다시 신청해 주세요.'},403);
   let body;
   try { const text = await request.text(); if (text.length > 16000) return json({ok:false,error:'too-large',message:'입력 내용이 너무 깁니다.'},413); body = JSON.parse(text); }
   catch { return json({ok:false,error:'bad-json',message:'예약 정보를 확인해 주세요.'},400); }
+  if (Object.hasOwn(body || {},'receiptId')) {
+    // The browser keeps this random capability in the current history entry, never in a URL.
+    if (typeof body.receiptId !== 'string' || !/^receipt-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.receiptId))
+      return json({ok:false,error:'not-found'},404);
+    try {
+      const booking = await env.DB.prepare(`SELECT b.code,b.room,b.date,b.start_min,b.end_min,b.people,b.amount,b.status,b.options_json,s.access_token
+        FROM booking_requests b LEFT JOIN spacecloud_blocks s ON s.code=b.code WHERE b.submission_id=?1`).bind(body.receiptId).first();
+      if (!booking) return json({ok:false,error:'not-found'},404);
+      return json({ok:true,code:booking.code,amount:booking.amount,status:booking.status,
+        schedule:{room:booking.room,date:booking.date,start_min:booking.start_min,end_min:booking.end_min,people:booking.people,
+          options:selectedBookingOptions(booking).map(option=>option.id)},
+        ...(booking.access_token ? {status_url:syncStatusUrl(booking)} : {})});
+    } catch {
+      return json({ok:false,error:'unavailable'},503);
+    }
+  }
+  if(env.SPACECLOUD_BOOKING_OPEN==='false')return json({ok:false,error:'booking-preparing',message:'온라인 예약을 준비 중입니다. 잠시 후 다시 확인하거나 담당자에게 문의해 주세요.'},503);
   if (clean(body?.website,100)) return json({ok:true,code:'B000000-000000',status:'requested',amount:0});
   const parsed = validateBooking(body);
   if (!parsed.value) return json({ok:false,error:'invalid',field:parsed.field,message:parsed.message},400);

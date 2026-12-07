@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 
 const code = readFileSync(new URL('../js/booking.js', import.meta.url), 'utf8');
 const pricing = {rooms:{r1:{max:36,wdEarly:15000,wdStd:20000,hdEarly:20000,hdStd:30000},r3:{max:16,wdEarly:10000,wdStd:15000,hdEarly:15000,hdStd:20000}}, holidays:['2026-12-25']};
-function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:true,blocked:[]})}),search='',clock=Date.parse('2026-11-06T03:15:00Z')) {
+function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:true,blocked:[]})}),search='',clock=Date.parse('2026-11-06T03:15:00Z'),historyState=null) {
   const nodes = new Map(),windowEvents={},documentEvents={},intervals=[];
   function node(key='') {
     if(nodes.has(key)) return nodes.get(key);
@@ -25,17 +25,19 @@ function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:t
   const freeOptions=['microphone','mirror'].map(key=>Object.assign(node('option-'+key),{value:key}));
   const form=node('form');form.elements=fields;form.reportValidity=()=>true;
   form.querySelector=s=>s==='[name=room]:checked'?radios.find(r=>r.checked):radios.find(r=>s.includes('value="'+r.value+'"'));
-  const root={querySelector:s=>s==='[data-booking-form]'?form:node(s),querySelectorAll:s=>s==='[name=room]'?radios:s==='[data-booking-option]'?freeOptions:[]};
+  const fieldset=node('fieldset');
+  const root={querySelector:s=>s==='[data-booking-form]'?form:node(s),querySelectorAll:s=>s==='[name=room]'?radios:s==='[data-booking-option]'?freeOptions:s==='fieldset'?[fieldset]:[]};
   node('[data-booking-success]').hidden=true;
   node('[data-phone-error]').hidden=true;
   node('[data-booking-help]').hidden=true;
+  node('[data-check-booking-receipt]').hidden=true;
   const document={hidden:false,addEventListener(type,fn){documentEvents[type]=fn;},querySelector:()=>root,createElement:tag=>{const x=node(Symbol(tag));x.value='';return x;}};
-  let n=0;
-  const window={SF_CONFIG:{pricing},SF_BOOKING_RATES:pricing,location:{search},crypto:{randomUUID:()=>`test-request-${++n}`},addEventListener(type,fn){windowEvents[type]=fn;},setInterval(fn,ms){intervals.push({fn,ms});return intervals.length;}};
+  const history={state:historyState,replaceState(state){this.state=state;}};
+  const window={SF_CONFIG:{pricing},SF_BOOKING_RATES:pricing,location:{search},history,crypto:{randomUUID:()=>crypto.randomUUID()},addEventListener(type,fn){windowEvents[type]=fn;},setInterval(fn,ms){intervals.push({fn,ms});return intervals.length;}};
   const instrumented=code.replace(/\}\)\(\);\s*$/, 'window.hooks={quote,overlaps,dateIsReal,hm,dateTime,loadAvailability,selectedMinutes,availability,submitEvent:form.events};})();');
   const ClockDate=clock===undefined?Date:class extends Date {constructor(...args){super(...(args.length?args:[clock]));}static now(){return clock;}};
   vm.runInNewContext(instrumented,{window,document,fetch:fetcher,AbortController,URLSearchParams,Date:ClockDate,Event,console,setTimeout,clearTimeout});
-  return {hooks:window.hooks,fields,nodes,form,radios,freeOptions,windowEvents,documentEvents,intervals,document,advanceClock(ms){clock+=ms;}};
+  return {hooks:window.hooks,fields,nodes,form,fieldset,radios,freeOptions,windowEvents,documentEvents,intervals,document,history,advanceClock(ms){clock+=ms;}};
 }
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 
@@ -107,6 +109,29 @@ test('availability failure keeps submission disabled and shows a retry action',a
   assert.equal(h.nodes.get('[data-booking-success]').hidden,true,'success is never opened by failure');
   assert.equal(h.form.hidden,false);
   assert.equal(h.nodes.get('[data-availability-contact]').hidden,false);
+});
+
+test('availability retries restore the selected interval only where renewed availability permits it',async()=>{
+  let offline=false,blocked=[];
+  const h=harness(async()=>{
+    if(offline)throw new Error('network offline');
+    return {ok:true,json:async()=>({ok:true,blocked,step_minutes:30})};
+  },'?room=r3&date=2027-06-06&start_min=600&end_min=780');
+  await flush();
+  const retry=h.nodes.get('[data-retry-availability]');
+  offline=true;await h.hooks.loadAvailability();
+  assert.equal(h.nodes.get('[data-submit]').disabled,true);
+  offline=false;await retry.events.click();
+  assert.equal(h.fields.start_min.value,'600');
+  assert.equal(h.fields.end_min.value,'780');
+  assert.equal(h.nodes.get('[data-submit]').disabled,false);
+
+  offline=true;await h.hooks.loadAvailability();
+  offline=false;blocked=[{start_min:720,end_min:780}];await retry.events.click();
+  assert.equal(h.fields.start_min.value,'600');
+  assert.equal(h.fields.end_min.value,'');
+  assert.match(h.nodes.get('[data-schedule-error]').textContent,/종료 시간을 다시/);
+  assert.equal(h.nodes.get('[data-submit]').disabled,true);
 });
 
 test('automatic synchronization offers whole-hour times and keeps half-hour conflicts blocked',async()=>{
@@ -217,6 +242,13 @@ test('loading, failed and closed booking states never leave an active time butto
   pending[0].reject(new Error('offline'));await loading;assert(h.nodes.get('[data-start-time-grid]').children.every(button=>button.disabled));
   const retry=h.hooks.loadAvailability();pending[1].resolve({ok:true,json:async()=>({ok:true,booking_open:false,blocked:[],step_minutes:60})});await retry;
   buttons=h.nodes.get('[data-start-time-grid]').children;assert.equal(buttons.length,24);assert(buttons.every(button=>button.disabled && button.children[1].textContent==='예약 준비 중'));assert.equal(h.fields.start_min.disabled,true);
+  assert.match(h.nodes.get('[data-availability-message]').textContent,/온라인 예약을 준비 중/);
+  assert.equal(h.nodes.get('[data-availability-contact]').hidden,false);
+  assert.equal(h.nodes.get('[data-retry-availability]').hidden,false);
+  const reopened=h.nodes.get('[data-retry-availability]').events.click();
+  pending[2].resolve({ok:true,json:async()=>({ok:true,booking_open:true,blocked:[],step_minutes:60})});await reopened;
+  assert(h.nodes.get('[data-start-time-grid]').children.some(button=>!button.disabled));
+  assert.equal(h.nodes.get('[data-retry-availability]').hidden,true);
 });
 
 test('today labels past starts and room/date changes clear previous choices immediately',async()=>{
@@ -235,6 +267,25 @@ test('a newly past grid or native start cannot be selected before any minute ref
   const button=h.nodes.get('[data-start-time-grid]').children.find(item=>item.value==='780');assert.equal(button.disabled,false);
   h.advanceClock(120000);button.click();assert.equal(button.disabled,true);assert.equal(button.children[1].textContent,'지난 시간');assert.equal(h.fields.start_min.value,'');
   h.fields.start_min.value='780';h.fields.start_min.events.change();assert.equal(h.fields.start_min.value,'');assert.equal(h.fields.end_min.value,'');assert.equal(h.fields.end_min.disabled,true);assert.equal(reads,1);
+});
+
+test('an open calendar closes half-hour starts whose required external hold hour has elapsed',async()=>{
+  for(const holdStep of [60,30]){
+    let reads=0;
+    const h=harness(async()=>{
+      reads++;
+      return {ok:true,json:async()=>({ok:true,blocked:[{start_min:0,end_min:780}],step_minutes:30,hold_step_minutes:holdStep})};
+    },'?room=r3&date=2026-11-06',Date.parse('2026-11-06T03:59:00Z'));
+    await flush();
+    const grid=h.nodes.get('[data-start-time-grid]').children,at=minute=>grid.find(button=>button.value===String(minute));
+    assert.equal(at(810).disabled,false);
+    h.advanceClock(6*60000);
+    at(810).click();
+    assert.equal(at(810).disabled,holdStep===60);
+    assert.equal(h.fields.start_min.value,holdStep===60?'':'810');
+    assert.equal(h.fields.start_min.options.find(option=>option.value==='840').disabled,false);
+    assert.equal(reads,1);
+  }
 });
 
 test('visible minute and focus updates clear expired selections without requests or replacing focused buttons',async()=>{
@@ -285,6 +336,34 @@ test('uncertain network submission reuses its identifier on retry and never inve
   assert.equal(posts.length,2);assert.equal(posts[0].submissionId,posts[1].submissionId);
   assert.equal(h.form.hidden,false);assert.equal(h.nodes.get('[data-submit-error]').hidden,false);
   assert(h.nodes.get('[data-submit-error]').textContent.includes('같은 내용'));
+});
+
+test('reload and explicit receipt check restore a committed submission without creating a second booking',async()=>{
+  const posts=[],statusUrl='/booking-status?code=B-RECOVER&t=original-token';
+  const fetcher=async (_url,options)=>{
+    if(options?.method!=='POST')return {ok:true,json:async()=>({ok:true,blocked:[]})};
+    const body=JSON.parse(options.body);posts.push(body);
+    if(!body.receiptId)throw new Error('response lost');
+    return {ok:true,json:async()=>({ok:true,code:'B-RECOVER',amount:20000,status_url:statusUrl,schedule:{room:'r3',date:'2027-06-06',start_min:600,end_min:720,people:2,options:[]}})};
+  };
+  const h=harness(fetcher,'?date=2027-06-06&start_min=600&end_min=720');
+  await flush();
+  h.fields.name.value='테스트 고객';h.fields.phone.value='01012345678';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  await h.form.events.submit({preventDefault(){}});
+  assert.equal(h.nodes.get('[data-check-booking-receipt]').hidden,false);
+  assert.deepEqual({...h.history.state},{bookingReceiptId:posts[0].submissionId});
+
+  const reloaded=harness(fetcher,'',undefined,h.history.state);
+  await flush();
+  assert.deepEqual(posts[1],{receiptId:posts[0].submissionId});
+  assert.equal(reloaded.form.hidden,true);
+  assert.equal(reloaded.nodes.get('[data-booking-status-link]').href,statusUrl);
+  await h.nodes.get('[data-check-booking-receipt]').events.click();
+  assert.deepEqual(posts[2],posts[1]);
+  assert.equal(h.nodes.get('[data-receipt]').textContent,'접수번호 B-RECOVER');
+  reloaded.nodes.get('[data-new-booking]').click();
+  assert.equal(reloaded.history.state.bookingReceiptId,null);
+  assert.equal(posts.filter(post=>post.submissionId).length,1);
 });
 
 test('short 010 numbers, landlines and unsupported prefixes never submit and show a phone-field error',async()=>{
@@ -424,7 +503,27 @@ test('availability and server failures expose local help, while an editable phon
   h.fields.start_min.value='600';h.fields.start_min.events.change();h.fields.end_min.value='720';h.fields.end_min.events.change();
   h.fields.name.value='예약자';h.fields.phone.value='01012345678';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
   await h.form.events.submit({preventDefault(){}});assert.equal(h.nodes.get('[data-booking-help]').hidden,false);
+  h.fields.phone.focus=()=>{assert.equal(h.fieldset.disabled,false);h.fields.phone.focused=true;};
   phoneError=true;await h.form.events.submit({preventDefault(){}});assert.equal(h.nodes.get('[data-booking-help]').hidden,true);assert.equal(h.nodes.get('[data-phone-error]').hidden,false);
+  assert.equal(h.fields.phone.focused,true);
+});
+
+test('only an availability conflict refreshes the calendar after a rejected submission',async()=>{
+  let reads=0,error='submission-reused';
+  const h=harness(async(_url,options)=>{
+    if(options?.method==='POST')return {ok:false,status:409,json:async()=>({ok:false,error,message:'다시 확인해 주세요.'})};
+    reads++;
+    return {ok:true,json:async()=>({ok:true,blocked:[]})};
+  },'?room=r3&date=2027-06-06&start_min=600&end_min=720');
+  await flush();
+  h.fields.name.value='예약자';h.fields.phone.value='01012345678';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  await h.form.events.submit({preventDefault(){}});
+  assert.equal(reads,1);
+  assert.equal(h.fields.start_min.value,'600');
+  assert.equal(h.fields.end_min.value,'720');
+  error='conflict';
+  await h.form.events.submit({preventDefault(){}});
+  assert.equal(reads,2);
 });
 
 test('request failure help uses the official chat directly and does not encode customer input or an automatic message',()=>{
@@ -434,7 +533,7 @@ test('request failure help uses the official chat directly and does not encode c
     assert(snippet.includes('href="https://pf.kakao.com/_uTiFX/chat"'));assert(snippet.includes('rel="noopener noreferrer"'));
     assert(!snippet.includes('onclick='));assert(!snippet.includes('chat?'));
   }
-  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/one-hour-booking-20261205/);
+  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/booking-receipt-recovery-20261207/);
 });
 
 

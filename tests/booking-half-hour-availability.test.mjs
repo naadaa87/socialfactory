@@ -70,6 +70,7 @@ test('today blocks the current incomplete hour for automatic holds while manual 
   t.mock.method(Date,'now',()=>Date.parse('2027-06-07T10:10:00+09:00'));
   for(const automatic of [true,false]) {
     const f=await fixture(t,{automatic}),status=await bookingAvailability(f.env,'r3',date);
+    assert.equal(status.hold_step_minutes,automatic?60:30);
     assert(status.blocked.some(row=>row.start_min===0&&row.end_min===(automatic?660:630)));
   }
 });

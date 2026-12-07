@@ -8,7 +8,7 @@ import { wakeCloudRunner,readCloudCheckoutHold } from '../../_lib/spacecloud-run
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
 import { bookingHoldMatchesSql } from '../../_lib/booking-hold-scope.js';
 
-import { bookingPaymentOpen,bookingPaymentDeadline,completedUnpaidSyncCandidate,issueUnpaidBookingCheckout,queueUnpaidCheckoutVerification } from '../../_lib/booking-checkout.js';
+import { bookingPaymentOpen,bookingPaymentDeadline,completedUnpaidSyncCandidate,issueUnpaidBookingCheckout,queueUnpaidCheckoutVerification,reconcileIssuedBookingPayment } from '../../_lib/booking-checkout.js';
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
 const capacityFailure=()=>json({ok:false,error:'cloud-admission-unavailable',message:'온라인 예약 연동을 점검 중입니다. 잠시 후 다시 시도하거나 담당자에게 문의해 주세요.'},503);
@@ -29,7 +29,13 @@ export async function paymentContext(env,code,token) {
     const archived=await env.DB.prepare('SELECT * FROM booking_payapp_requests WHERE replaced_for=?1 AND token=?2').bind(code,token).first();
     return archived ? {row:archived,block:null,booking:null} : null;
   }
-  const booking=(row?.kind==='room' || block) ? await getBooking(env,code) : null;
+  let booking=(row?.kind==='room' || block) ? await getBooking(env,code) : null;
+  if(row?.kind==='room' && block?.state==='blocked' && !block.cancel_requested
+    && booking?.status==='awaiting_payment' && !booking.payment_url
+    && ['creating','pending','review'].includes(booking.payment_status)) {
+    const linked=await reconcileIssuedBookingPayment(env,row).catch(()=>false);
+    if(linked)booking=await getBooking(env,code);
+  }
   return {row,block,booking};
 }
 const preparingRoomPayment = (booking,block) => booking?.status==='awaiting_payment' && booking.payment_status==='sync_pending'

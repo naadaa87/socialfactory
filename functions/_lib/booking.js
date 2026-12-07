@@ -104,6 +104,7 @@ export async function bookingCalendarRows(env, room, from, to, externalOptions =
 
 export async function bookingAvailability(env, room, date, { force = false } = {}) {
   const automatic=syncEnabled(env);
+  const holdStep=automatic ? 60 : BOOKING_RATES.step_minutes;
   const { local, remote, external } = await bookingCalendarRows(env,room,addDaysIso(date,-1),addDaysIso(date,1),{force});
   const rows = local.concat(remote).map(row=>automatic?bookingHoldScope(row):row);
   const base = dayIndex(date) * 1440;
@@ -111,8 +112,7 @@ export async function bookingAvailability(env, room, date, { force = false } = {
     .filter(r => r.end_min > 0 && r.start_min < 2880);
   if (date === kstToday()) {
     const wall = new Date(Date.now() + 9 * 3600000);
-    const step=automatic?60:30;
-    const past = Math.ceil((wall.getUTCHours() * 60 + wall.getUTCMinutes() + 1) / step) * step;
+    const past = Math.ceil((wall.getUTCHours() * 60 + wall.getUTCMinutes() + 1) / holdStep) * holdStep;
     blocked.push({start_min:0,end_min:past});
   }
   blocked.sort((a,b)=>a.start_min-b.start_min);
@@ -121,6 +121,7 @@ export async function bookingAvailability(env, room, date, { force = false } = {
   const roomInfo = external.info.rooms?.find(r => r.space === room);
   const configured = !!roomInfo, stale = !configured || !!roomInfo.stale || !!external.info.error;
   return { ok:true, room,date,booking_open:env.SPACECLOUD_BOOKING_OPEN!=='false',today:kstToday(),capacity:BOOKING_RATES.rooms[room].max,min_minutes:BOOKING_RATES.min_minutes,step_minutes:BOOKING_RATES.step_minutes,
+    hold_step_minutes:holdStep,
     blocked:merged, external:{configured,stale,checked_at:roomInfo?.checked_at || null,
       message:automatic ? '30분 단위로 선택할 수 있습니다. 다른 예약 채널에서는 앞뒤 정시까지 시간을 확보하므로 표시된 예약 불가 시간과 겹치지 않게 선택해 주세요.' : stale ? '외부 예약 일정은 운영자가 다시 확인합니다. 신청만으로 예약이 확정되지 않습니다.' : '외부 일정에는 반영 지연이 있을 수 있어 운영자 확인 후 결제를 안내합니다.'},
     message:automatic ? '예약 신청 → 외부 시간 확보 → 페이앱 결제 → 예약 확정' : '예약 신청 → 운영자 일정 확인 → 페이앱 결제 → 예약 확정' };

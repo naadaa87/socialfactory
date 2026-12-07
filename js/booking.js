@@ -29,14 +29,17 @@
   var form = $("[data-booking-form]"), fields = form.elements, cfg = window.SF_CONFIG || {};
   var pricing = window.SF_BOOKING_RATES || cfg.pricing || {};
   var roomNames = { r1: "1번룸", r2: "2번룸", r3: "3번룸", r4: "4번룸", r5: "5번룸" };
-  var availability = { ready: false, loading: false, blocked: [], step: 30, minimum: pricing.min_minutes || 60, serial: 0, controller: null };
-  var busy = false, finished = false, submission = null;
+  var availability = { ready: false, loading: false, blocked: [], step: 30, holdStep: 30, minimum: pricing.min_minutes || 60, serial: 0, controller: null };
+  var busy = false, finished = false, submissionId = null;
   var initialTimePreference = null;
+  var retryTimePreference = null;
   var startGrid = $("[data-start-time-grid]"), timeButtons = [];
   var nextGrid = $("[data-next-time-grid]"), nextTimePicker = $("[data-next-time-picker]"), timeGridNote = $("[data-time-grid-note]");
   var inlineTotal = $("[data-inline-total]");
   var submit = $("[data-submit]"), scheduleError = $("[data-schedule-error]"), submitError = $("[data-submit-error]"), phoneError = $("[data-phone-error]");
   var bookingHelp=$("[data-booking-help]"),availabilityContact=$("[data-availability-contact]");
+  var availabilityRetry = $("[data-retry-availability]");
+  var bookingClosedMessage = "온라인 예약을 준비 중입니다. 잠시 후 다시 확인하거나 담당자에게 문의해 주세요.";
   var room = function () { return (form.querySelector("[name=room]:checked") || {}).value || "r3"; };
   var capacity = function () { return +((pricing.rooms || {})[room()] || {}).max || { r1: 36, r2: 40, r3: 16, r4: 48, r5: 30 }[room()]; };
   var val = function (key) { return String(fields[key].value || "").trim(); };
@@ -69,6 +72,13 @@
     return valid;
   };
   var syncDateBounds = function (now) { fields.date.min = now.date; fields.date.max = addDays(now.date, 365); };
+  var pastStartReason = function (start, now) {
+    if (val("date") !== now.date) return "";
+    if (start <= now.minute) return "지난 시간";
+    if (availability.holdStep === 60 && Math.floor(start / 60) * 60 <= now.minute) return "외부 확보 시간 경과";
+    return "";
+  };
+  var externalStartMessage = "스페이스클라우드에서 확보할 시작 시간이 지났습니다. 다음 정시 이후의 시작 시간을 골라 주세요.";
   var startTimeReason = function (start, now) {
     if (!dateIsReal(val("date"))) return "날짜 선택 후";
     if (val("date") < now.date) return "지난 시간";
@@ -76,7 +86,8 @@
     if (availability.loading) return "확인 중";
     if (!availability.ready) return "일정 확인 필요";
     if (availability.open === false) return "예약 준비 중";
-    if (val("date") < now.date || (val("date") === now.date && start < now.minute)) return "지난 시간";
+    var pastReason = pastStartReason(start, now);
+    if (pastReason) return pastReason;
     if (overlaps(start, start + availability.step, availability.blocked)) return "예약 마감";
     if (overlaps(start, start + availability.minimum, availability.blocked)) return duration(availability.minimum) + " 확보 불가";
     return "선택 가능";
@@ -93,7 +104,11 @@
     var selected = fields.start_min.selectedOptions[0];
     if (fields.start_min.value !== "" && (!selected || selected.disabled || fields.start_min.disabled)) {
       fields.start_min.value = ""; fields.end_min.value = ""; fields.end_min.disabled = true;
-      setError(scheduleError, selected && selected.bookingReason === "지난 시간" ? "선택한 시작 시간이 지났습니다. 시작·종료 시간을 다시 골라 주세요." : "선택한 시작 시간을 현재 이용할 수 없습니다. 시작·종료 시간을 다시 골라 주세요.");
+      var reason = selected && selected.bookingReason;
+      var message = reason === "외부 확보 시간 경과" ? externalStartMessage
+        : reason === "지난 시간" ? "선택한 시작 시간이 지났습니다. 시작·종료 시간을 다시 골라 주세요."
+        : "선택한 시작 시간을 현재 이용할 수 없습니다. 시작·종료 시간을 다시 골라 주세요.";
+      setError(scheduleError, message);
     }
   };
   var syncTimeGrid = function () {
@@ -172,11 +187,12 @@
   };
   var scheduleProblem = function () {
     var s = selectedMinutes(), date = val("date"), now = kstNow();
-    if(availability.open===false)return "온라인 예약을 준비 중입니다. 잠시 후 다시 확인하거나 담당자에게 문의해 주세요.";
+    if (availability.open === false) return bookingClosedMessage;
     if (!availability.ready || availability.loading) return "이용 가능한 일정을 먼저 확인해 주세요.";
     if (!dateIsReal(date) || date < now.date) return "이용 날짜를 확인해 주세요.";
     if (!Number.isFinite(s.start) || !Number.isFinite(s.end)) return "시작 시간과 종료 시간을 골라 주세요.";
-    if (date === now.date && s.start < now.minute) return "이미 지난 시간은 신청할 수 없습니다. 시작 시간을 다시 골라 주세요.";
+    var pastReason = pastStartReason(s.start, now);
+    if (pastReason) return pastReason === "외부 확보 시간 경과" ? externalStartMessage : "이미 지난 시간은 신청할 수 없습니다. 시작 시간을 다시 골라 주세요.";
     if (s.start < 0 || s.start >= 1440 || s.start % availability.step || s.end % availability.step || s.end - s.start < availability.minimum || s.end - s.start > 1440) return "최소 " + duration(availability.minimum) + "부터 최대 24시간까지, " + availability.step + "분 단위로 선택해 주세요.";
     if (overlaps(s.start, s.end, availability.blocked)) return "선택하신 시간에 다른 신청 또는 예약이 있습니다. 다른 시간을 골라 주세요.";
     if (!Number.isInteger(+val("people")) || +val("people") < 1 || +val("people") > capacity()) return roomNames[room()] + "은 1~" + capacity() + "명까지 신청할 수 있습니다.";
@@ -231,10 +247,13 @@
   var loadAvailability = async function () {
     var serial = ++availability.serial, date = val("date"), selectedRoom = room(), s = selectedMinutes();
     if (initialTimePreference && (initialTimePreference.room !== selectedRoom || initialTimePreference.date !== date)) initialTimePreference = null;
+    if (availability.room !== selectedRoom || availability.date !== date) retryTimePreference = null;
+    else if (Number.isFinite(s.start)) retryTimePreference = s;
+    availability.room = selectedRoom; availability.date = date;
     if (availability.controller) availability.controller.abort();
     availability.ready = false; availability.loading = false; availability.blocked = [];
     setError(scheduleError, ""); setError(submitError, "");
-    $("[data-blocked-times]").textContent = ""; $("[data-retry-availability]").hidden = true;
+    $("[data-blocked-times]").textContent = ""; availabilityRetry.hidden = true;
     if(availabilityContact)availabilityContact.hidden=true;
     buildTimes();
     if (!dateIsReal(date) || date < fields.date.min || date > fields.date.max) { $("[data-availability-message]").textContent = date ? "오늘부터 1년 이내의 이용 날짜를 골라 주세요." : "날짜를 선택하면 신청 가능한 시간을 확인합니다."; $("[data-availability-panel]").setAttribute("aria-busy", "false"); return; }
@@ -250,9 +269,17 @@
       if (!response.ok || !data.ok || !Array.isArray(data.blocked)) { var failure = new Error("availability"); failure.bookingMessage = data.message || "일정을 불러오지 못했습니다. 잠시 후 다시 확인해 주세요."; throw failure; }
       availability.blocked = data.blocked.filter(function (b) { return Number.isFinite(+b.start_min) && Number.isFinite(+b.end_min) && +b.end_min > +b.start_min; }).map(function (b) { return { start_min: +b.start_min, end_min: +b.end_min }; });
       availability.step = data.step_minutes === 60 ? 60 : 30;
+      availability.holdStep = data.hold_step_minutes === 60 ? 60 : 30;
       if (Number.isInteger(data.min_minutes) && data.min_minutes >= 60 && data.min_minutes <= 1440 && data.min_minutes % availability.step === 0) availability.minimum = data.min_minutes;
       $("[data-time-step]").textContent = "최소 " + duration(availability.minimum) + " · " + (availability.step === 60 ? "1시간" : "30분") + " 단위 · 1회 최대 24시간. 준비와 정리 시간까지 포함해 선택해 주세요. 모든 시간은 한국 시간 기준입니다.";
       availability.ready = true; availability.loading = false; availability.open = data.booking_open !== false;
+      if (!availability.open) {
+        $("[data-availability-message]").textContent = bookingClosedMessage;
+        availabilityRetry.hidden = false;
+        if (availabilityContact) availabilityContact.hidden = false;
+        buildTimes();
+        return;
+      }
       $("[data-availability-message]").textContent = (data.external && data.external.message) || data.message || "신청 가능한 시간입니다. 외부 예약을 포함한 최종 일정은 운영자가 확인합니다.";
       var blockedNode = $("[data-blocked-times]");
       availability.blocked.forEach(function (b) { if (b.end_min <= 0 || b.start_min >= 2880) return; var tag = document.createElement("span"); tag.textContent = hm(Math.max(0, b.start_min)) + "–" + hm(Math.min(2880, b.end_min)) + " 신청 불가"; blockedNode.appendChild(tag); });
@@ -266,13 +293,22 @@
           buildTimes();
           setError(scheduleError, "요금 계산기에서 고른 시간은 현재 예약할 수 없거나 이용 기준에 맞지 않습니다. 시작·종료 시간을 다시 선택해 주세요.");
         }
-      } else buildTimes(Number.isFinite(s.start) ? s.start : undefined, Number.isFinite(s.end) ? s.end : "");
+      } else if (retryTimePreference) {
+        var previous = retryTimePreference;
+        buildTimes(previous.start, previous.end);
+        if (val("start_min") !== String(previous.start)) {
+          setError(scheduleError, "선택한 시작 시간을 현재 이용할 수 없습니다. 시작·종료 시간을 다시 골라 주세요.");
+        } else if (Number.isFinite(previous.end) && val("end_min") !== String(previous.end)) {
+          setError(scheduleError, "선택한 종료 시간을 현재 이용할 수 없습니다. 종료 시간을 다시 골라 주세요.");
+        }
+      } else buildTimes();
+      retryTimePreference = null;
       if (+val("people") > capacity() && scheduleError.hidden) setError(scheduleError, roomNames[room()] + "은 최대 " + capacity() + "명입니다. 인원을 확인해 주세요.");
     } catch (error) {
       if (serial !== availability.serial) return;
       availability.loading = false; availability.ready = false;
       $("[data-availability-message]").textContent = error.name === "AbortError" ? "일정 확인이 지연되고 있습니다. 다시 확인하거나 문의해 주세요." : error.bookingMessage || "일정을 확인할 수 없습니다. 잠시 후 다시 확인하거나 문의해 주세요.";
-      $("[data-retry-availability]").hidden = false;
+      availabilityRetry.hidden = false;
       if(availabilityContact)availabilityContact.hidden=false;
       buildTimes();
     } finally { clearTimeout(timer); if (serial === availability.serial) { availability.loading = false; $("[data-availability-panel]").setAttribute("aria-busy", "false"); renderSummary(); } }
@@ -284,26 +320,61 @@
     if (+val("people") > capacity()) setError(scheduleError, roomNames[room()] + "은 최대 " + capacity() + "명입니다. 인원을 확인해 주세요.");
     loadAvailability();
   };
-  var requestId = function () { return window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : "booking-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 15); };
+  var receiptCheck = $("[data-check-booking-receipt]");
+  var receiptIdPattern = /^receipt-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+  var requestId = function () { return window.crypto && window.crypto.randomUUID ? "receipt-" + window.crypto.randomUUID() : "booking-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 15); };
+  var rememberReceipt = function (id) {
+    if (!window.history) return;
+    try { window.history.replaceState(Object.assign({}, window.history.state, { bookingReceiptId: id }), ""); } catch { /* Keep the identifier in this page if history is unavailable. */ }
+  };
   var requestPayload = function () {
     syncOptionMemo();
     var s = selectedMinutes();
     return { room: room(), date: val("date"), start_min: s.start, end_min: s.end, people: +val("people"), name: val("name"), phone: val("phone"), company: val("company"), email: val("email"), purpose: val("purpose"), purpose_detail: val("purpose_detail"), options: selectedOptions(), requests: val("requests"), consent: fields.consent.checked && fields.conditions.checked, website: val("website") };
   };
-  var showSuccess = function (data, payload) {
+  var showSuccess = function (data, payload, recovered) {
     finished = true; form.hidden = true;
     var success = $("[data-booking-success]"); success.hidden = false;
     $("[data-receipt]").textContent = "접수번호 " + data.code;
     var summary = $("[data-success-summary]"); summary.textContent = "";
     var automatic = !!data.status_url;
-    var rows = [["공간", roomNames[payload.room]], ["일시", dateTime(payload.date, payload.start_min) + " ~ " + dateTime(payload.date, payload.end_min)], ["인원", payload.people + "명"], ["예상 대관료", Number.isFinite(+data.amount) ? money(+data.amount) + " · 추가 요청 별도" : "확인 후 안내"], ["접수 상태", automatic ? "스페이스클라우드 일정 확인 중" : "운영자 확인 대기"]];
+    var rows = [["공간", roomNames[payload.room]], ["일시", dateTime(payload.date, payload.start_min) + " ~ " + dateTime(payload.date, payload.end_min)], ["인원", payload.people + "명"], ["예상 대관료", Number.isFinite(+data.amount) ? money(+data.amount) + " · 추가 요청 별도" : "확인 후 안내"]];
+    if (!recovered) rows.push(["접수 상태", automatic ? "스페이스클라우드 일정 확인 중" : "운영자 확인 대기"]);
     if (payload.options.length) rows.splice(3, 0, ["무료 옵션", optionSummary(payload.options)]);
     rows.forEach(function (row) { var wrap = document.createElement("div"), term = document.createElement("dt"), detail = document.createElement("dd"); term.textContent = row[0]; detail.textContent = row[1]; wrap.appendChild(term); wrap.appendChild(detail); summary.appendChild(wrap); });
     $("[data-success-message]").textContent = automatic ? "신청한 시간을 스페이스클라우드에서도 확보한 뒤 결제를 안내합니다. 아래에서 진행 상태를 확인하고 페이앱 결제까지 완료해 주세요. 결제 전에는 예약이 확정되지 않습니다." : "아직 예약이 확정된 상태는 아닙니다. 신청하신 일정과 요청사항을 확인한 뒤 연락드리며, 페이앱 결제 확인 후 최종 확정됩니다.";
+    if (recovered) $("[data-success-message]").textContent = automatic ? "이전에 접수한 신청입니다. 아래에서 최신 예약·결제 상태를 확인해 주세요." : "이전에 접수한 신청입니다. 진행 상태가 궁금하면 접수번호를 알려 주세요.";
     var statusLink = $("[data-booking-status-link]"); statusLink.hidden = true;
     if (typeof data.status_url === "string" && /^\/booking-status\?/.test(data.status_url) && !/[\r\n]/.test(data.status_url)) { statusLink.href = data.status_url; statusLink.hidden = false; }
     success.focus(); success.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+  var checkReceipt = async function () {
+    var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); }, 8000);
+    try {
+      var response = await fetch("/api/booking/requests", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receiptId: submissionId }), signal: controller.signal });
+      var data = await response.json();
+      if (response.ok && data.ok && data.code && data.schedule) {
+        showSuccess(data, data.schedule, true);
+        return;
+      }
+      setError(submitError, response.status === 404 ? "아직 접수 내역이 확인되지 않습니다. 같은 일정으로 신청을 다시 시도할 수 있습니다." : "접수 내역을 확인하지 못했습니다. 잠시 후 다시 확인해 주세요.");
+    } catch {
+      setError(submitError, "접수 내역을 확인하지 못했습니다. 잠시 후 다시 확인해 주세요.");
+    } finally {
+      clearTimeout(timer);
+      if (!finished && bookingHelp) bookingHelp.hidden = false;
+      receiptCheck.hidden = finished;
+    }
+  };
+  var recoverReceipt = async function () {
+    if (busy || finished || !receiptIdPattern.test(submissionId || "")) return;
+    busy = true; receiptCheck.disabled = true;
+    setError(submitError, "이전 접수 내역을 확인하고 있습니다…"); renderSummary();
+    try { await checkReceipt(); }
+    finally { busy = false; receiptCheck.disabled = false; renderSummary(); }
+  };
+  receiptCheck.addEventListener("click", recoverReceipt);
+  $("[data-new-booking]").addEventListener("click", function () { rememberReceipt(null); });
   form.addEventListener("submit", async function (event) {
     event.preventDefault(); if (busy || finished) return;
     setError(submitError, ""); setError(scheduleError, "");
@@ -313,27 +384,41 @@
     if (!phoneValid) { fields.phone.focus(); return; }
     var problem = scheduleProblem();
     if (problem) { setError(scheduleError, problem); fields.start_min.focus(); return; }
-    var payload = requestPayload(), fingerprint = JSON.stringify(payload);
-    if (!submission || submission.fingerprint !== fingerprint) submission = { fingerprint: fingerprint, id: requestId() };
-    payload.submissionId = submission.id;
+    var payload = requestPayload();
+    if (!submissionId) {
+      submissionId = requestId();
+      if (receiptIdPattern.test(submissionId)) rememberReceipt(submissionId);
+    }
+    payload.submissionId = submissionId;
     busy = true; $$("fieldset").forEach(function (fieldset) { fieldset.disabled = true; }); syncTimeGrid(); submit.disabled = true; submit.textContent = "예약 신청을 접수하고 있습니다…"; form.setAttribute("aria-busy", "true");
     var controller = new AbortController(), timer = setTimeout(function () { controller.abort(); }, 20000);
+    var invalidField = null;
     try {
       var response = await fetch("/api/booking/requests", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: controller.signal });
       var data = await response.json();
       if (!response.ok || !data.ok || !data.code) {
-        if (response.status === 409) { await loadAvailability(); setError(submitError, data.message || "선택하신 시간이 먼저 신청되었습니다. 다른 시간을 골라 주세요."); }
+        if (receiptIdPattern.test(submissionId) && data.error === "submission-reused") { await checkReceipt(); return; }
+        if (response.status === 409 && data.error === "conflict") { await loadAvailability(); setError(submitError, data.message || "선택하신 시간이 먼저 신청되었습니다. 다른 시간을 골라 주세요."); }
         else if (data.field === "phone") setPhoneError(data.message || phoneErrorMessage);
         else setError(submitError, data.message || (response.status === 429 ? "신청이 많아 잠시 접수를 제한하고 있습니다. 잠시 후 다시 시도해 주세요." : "신청을 접수하지 못했습니다. 입력 내용을 확인하거나 잠시 후 다시 시도해 주세요."));
-        if (data.field && fields[data.field] && typeof fields[data.field].focus === "function") fields[data.field].focus();
+        invalidField = fields[data.field];
         if(bookingHelp)bookingHelp.hidden=data.field==='phone';
+        if (response.status >= 500 && receiptIdPattern.test(submissionId)) receiptCheck.hidden = false;
         return;
       }
       showSuccess(data, payload);
-    } catch (error) { setError(submitError, error.name === "AbortError" ? "응답이 지연되고 있습니다. 접수 결과 확인을 위해 같은 내용으로 다시 시도해 주세요." : "서버 연결을 확인하지 못했습니다. 같은 내용으로 다시 시도하거나 문의해 주세요.");if(bookingHelp)bookingHelp.hidden=false; }
-    finally { clearTimeout(timer); busy = false; $$("fieldset").forEach(function (fieldset) { fieldset.disabled = false; }); submit.textContent = "예약 신청하기 →"; form.setAttribute("aria-busy", "false"); renderSummary(); }
+    } catch (error) {
+      setError(submitError, error.name === "AbortError" ? "응답이 지연되고 있습니다. 접수 내역을 확인하거나 같은 내용으로 다시 시도해 주세요." : "서버 연결을 확인하지 못했습니다. 같은 내용으로 다시 시도하거나 문의해 주세요.");
+      if (bookingHelp) bookingHelp.hidden = false;
+      if (receiptIdPattern.test(submissionId)) receiptCheck.hidden = false;
+    }
+    finally {
+      clearTimeout(timer); busy = false; $$("fieldset").forEach(function (fieldset) { fieldset.disabled = false; });
+      submit.textContent = "예약 신청하기 →"; form.setAttribute("aria-busy", "false"); renderSummary();
+      if (invalidField && !invalidField.disabled && typeof invalidField.focus === "function") invalidField.focus();
+    }
   });
-  var clearSelectedTimes = function () { fields.start_min.value = ""; fields.end_min.value = ""; };
+  var clearSelectedTimes = function () { retryTimePreference = null; fields.start_min.value = ""; fields.end_min.value = ""; };
   $$("[name=room]").forEach(function (input) { input.addEventListener("change", function () { initialTimePreference = null; clearSelectedTimes(); syncRoom(); }); });
   fields.date.addEventListener("change", function () { initialTimePreference = null; clearSelectedTimes(); loadAvailability(); });
   fields.start_min.addEventListener("change", function () { setError(scheduleError, ""); refreshStartOptions(kstNow()); buildEndTimes(); });
@@ -345,7 +430,7 @@
   fields.phone.addEventListener("change", validatePhone);
   fields.purpose.addEventListener("change", function () { var other = val("purpose") === "other"; fields.purpose_detail.required = other; $("[data-purpose-detail-note]").textContent = other ? "기타 선택 시 필수" : "선택"; });
   optionInputs.forEach(function (input) { input.addEventListener("change", function () { syncOptionMemo(); renderSummary(); }); });
-  $("[data-retry-availability]").addEventListener("click", loadAvailability);
+  availabilityRetry.addEventListener("click", loadAvailability);
   var params = new URLSearchParams(window.location.search), initialRoom = params.get("room");
   var initialRoomInput = $$("[name=room]").find(function (input) { return input.value === initialRoom; });
   if (initialRoomInput) {
@@ -372,6 +457,11 @@
     initialTimePreference = { room: room(), date: val("date"), start: urlMinute("start_min"), end: urlMinute("end_min") };
   }
   syncRoom();
+  var savedReceipt = window.history && window.history.state && window.history.state.bookingReceiptId;
+  if (typeof savedReceipt === "string" && receiptIdPattern.test(savedReceipt)) {
+    submissionId = savedReceipt;
+    recoverReceipt();
+  }
   var refreshClock = function () { if (!finished) renderSummary(); };
   if (typeof window.addEventListener === "function") { window.addEventListener("focus", refreshClock); window.addEventListener("pageshow", refreshClock); }
   if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", function () { if (!document.hidden) refreshClock(); });
