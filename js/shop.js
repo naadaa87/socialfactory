@@ -324,10 +324,11 @@
         } else if (o.status === "pending" && o.provider === "payapp") {
           pending(o); if(attempts<15) timer=setTimeout(checkOrder,2000);
         } else {
-          show("[data-oc-fail]"); set("[data-oc-eyebrow]", "Payment failed"); set("[data-oc-title]", o.status === "pending" ? "결제가 완료되지 않았습니다" : o.statusLabel);
-          set("[data-oc-lead]", o.status === "pending" ? "결제창이 닫혔거나 결제가 끝나지 않았습니다. 다시 시도해 주세요." : "이 주문은 " + o.statusLabel + " 상태입니다.");
+          show("[data-oc-fail]");
+          set("[data-oc-eyebrow]", "Order status");
+          set("[data-oc-title]", o.status === "pending" ? "결제 완료가 확인되지 않았습니다" : o.statusLabel);
+          set("[data-oc-lead]", o.status === "pending" ? "결제 내역을 먼저 확인해 주세요." : "이 주문은 " + o.statusLabel + " 상태입니다.");
           if (params.fail || o.failMsg) set("[data-oc-fail-msg]", (params.fail || o.failMsg) + " — 출금 또는 카드 승인이 확인되면 다시 결제하지 말고 주문번호 " + o.oid + " 와 함께 알려 주세요.");
-          $("[data-oc-retry]").href = "/order?p=" + encodeURIComponent(o.productId) + "&qty=" + (o.qty || 1);
         }
         show("[data-oc-detail]");
         set("[data-oc-d-oid]", o.oid); set("[data-oc-d-product]", o.productName); set("[data-oc-d-amount]", won(o.amount)); set("[data-oc-d-pay]", o.payMethod + (o.cardName ? " · " + o.cardName : ""));
