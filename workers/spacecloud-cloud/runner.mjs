@@ -8,7 +8,7 @@ import { readCheckoutHold } from './checkout-read.mjs';
 import { executeSourceJob,sourceRequest,retryableSourceError } from './source-sync.mjs';
 import { executeBookingResizeJob } from './booking-resize.mjs';
 import { executeJob } from '../../integrations/spacecloud-worker/safety.mjs';
-import { ensureStore,problem,lockCalendar,unlockCalendar,loadVersionedHostState,saveRefreshedHostState,loadState,saveState,loadPublicState,savePublicState,onlySpacecloudState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,lockRunner,lockSourceRunner,assertLock,unlockRunner,reserveBudget,settleBudget,budgetStatus,paidIncluded } from './store.mjs';
+import { ensureStore,problem,lockCalendar,unlockCalendar,hostSessionStatus,rejectHostSession,loadVersionedHostState,saveRefreshedHostState,loadState,saveState,loadPublicState,savePublicState,onlySpacecloudState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,lockRunner,lockSourceRunner,assertLock,unlockRunner,reserveBudget,settleBudget,budgetStatus,paidIncluded } from './store.mjs';
 
 const HOME='https://partner.spacecloud.kr/reservation-calendar?product=140492&space=82026';
 const GUEST_HOME='https://www.spacecloud.kr/auth/login?source=detail-page';
@@ -93,7 +93,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
     // An orphaned expired browser lock is uncertain; never silently start another browser.
     await env.STATE_DB.prepare("UPDATE cloud_runner_lock SET review=1 WHERE id=1 AND token IS NOT NULL AND expires_at<=?1").bind(now()).run();
   }
-  async function runBrowser(env,{kind='run',job,queue,storageState,publicStorageState,candidate,publicAvailabilityMode='guest-browser',token,budget,activeMs,sales,calendar}={}) {
+  async function runBrowser(env,{kind='run',job,queue,storageState,hostVersion,publicStorageState,candidate,publicAvailabilityMode='guest-browser',token,budget,activeMs,sales,calendar}={}) {
     let browser,context,sessionId,closed=false,recorded=false,timer,leaseTimer,deadlineReached=false,launchAttempted=false,leaseLost=false,beating=false;
     const started=budget.started_at,expires=started+activeMs;
     const live=()=>{if(leaseLost || deadlineReached || now()>=expires)throw problem('browser-deadline','안전 실행시간이나 작업 임대를 넘겨 추가 변경을 중단했습니다.');};
@@ -142,7 +142,9 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
           live();await saveState(env,await context.storageState({indexedDB:true}));return {ok:true,read_only:true,rooms};
         }
         const result=await execute(job,driver,heartbeat);live();
-        await saveState(env,await context.storageState({indexedDB:true}));live();
+        if(result.host_login_required)await rejectHostSession(env,hostVersion);
+        if(result.status==='succeeded')await saveRefreshedHostState(env,await context.storageState({indexedDB:true}),hostVersion,{guard:live});
+        live();
         if(result.status==='succeeded' && publicContext){
           await savePublicState(env,await publicContext.storageState({indexedDB:true}));live();
         }
@@ -151,6 +153,9 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       })();
       return await Promise.race([work,timeout]);
     } catch(error) {
+      if(hostVersion && error?.code==='login-required') {
+        try {await rejectHostSession(env,hostVersion);}catch{console.error('spacecloud-host-auth','record-login-failure');}
+      }
       if(job){try{await queue.complete(job,{status:'review',message:'클라우드 처리 결과 확인이 필요합니다. 외부 시간 확보를 유지합니다.'});}catch{}}
       throw error;
     } finally {
@@ -166,7 +171,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
   async function runOne(env,{check=false}={}) {
     await ensureStore(env);await maintenance(env);configured(env);
     if(!check && (env.ENABLED!=='true' || env.ALLOW_WRITES!=='true'))throw problem('runner-disabled','자동 연동은 아직 활성화하지 않았습니다.',503);
-    const storageState=await loadState(env);if(!storageState)throw problem('login-required','클라우드 전용 브라우저에 먼저 로그인해 주세요.',503);
+    const saved=await loadVersionedHostState(env),storageState=saved?.state;if(!storageState)throw problem('login-required','클라우드 전용 브라우저에 먼저 로그인해 주세요.',503);
     const publicAvailabilityMode=availabilityMode(env);
     const publicStorageState=check || publicAvailabilityMode==='public-api-v1'?null:await loadPublicState(env);
     if(!check && publicAvailabilityMode!=='public-api-v1' && !publicStorageState)throw problem('guest-login-required','고객 예약 화면을 확인하려면 클라우드 게스트 로그인을 먼저 연결해 주세요.',503);
@@ -179,7 +184,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       // Do not lease a website booking before login and budget are known to be ready.
       const queue=check?null:new Queue(qconfig);
       if(!check){job=await queue.claim();if(!job){await settleBudget(env,budget,{closed:true,notStarted:true,now:now()});await unlockRunner(env,token);return {ok:true,idle:true};}}
-      delegated=true;return await runBrowser(env,{kind:check?'check':'run',job,queue,storageState,publicStorageState,publicAvailabilityMode,token,budget,activeMs});
+      delegated=true;return await runBrowser(env,{kind:check?'check':'run',job,queue,storageState,hostVersion:saved.version,publicStorageState,publicAvailabilityMode,token,budget,activeMs});
     } catch(error) {
       // Delegation is explicit. Missing metadata never proves a browser was not acquired.
       if(!delegated){if(budget)await settleBudget(env,budget,{closed:true,notStarted:true,now:now()});await unlockRunner(env,token);}
@@ -196,12 +201,12 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       ({plan}=await requestPayments(config,{action:'begin',retry}));
       if(!plan)return {ok:true,idle:true};
       configured(env);
-      const storageState=await loadState(env);
+      const saved=await loadVersionedHostState(env),storageState=saved?.state;
       if(!storageState)throw problem('login-required','클라우드 호스트 로그인이 필요합니다.',503);
       const activeMs=120000;
       budget=await reserveBudget(env,activeMs+CLEANUP_MS,{now:now()});
       delegated=true;
-      return await runBrowser(env,{kind:'sales',storageState,token,budget,activeMs,sales:{plan,config}});
+      return await runBrowser(env,{kind:'sales',storageState,hostVersion:saved.version,token,budget,activeMs,sales:{plan,config}});
     } catch(error) {
       if(plan)try{await requestPayments(config,{action:'error',observed_at:plan.observed_at,error:error.code || 'collection-error'});}catch{}
       throw error;
@@ -455,7 +460,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       if(browser)try{await bounded(browser.close(),2000);}catch{}
     }
   }
-  async function status(env){await ensureStore(env);const session=await env.STATE_DB.prepare("SELECT updated_at FROM cloud_session WHERE id='spacecloud'").first(),publicSession=await env.STATE_DB.prepare("SELECT updated_at FROM cloud_session WHERE id='spacecloud_public'").first(),lock=await env.STATE_DB.prepare('SELECT expires_at,review FROM cloud_runner_lock WHERE id=1').first();return {ok:true,enabled:env.ENABLED==='true',allow_writes:env.ALLOW_WRITES==='true',login_saved:!!session,session_updated_at:session?.updated_at || null,public_login_saved:!!publicSession,public_session_updated_at:publicSession?.updated_at || null,public_verification:verificationStatus(env,!!publicSession),...await publicCandidateStatus(env,{now:now()}),budget:await budgetStatus(env),runner:{busy:lock.expires_at>now(),review:!!lock.review}};}
+  async function status(env){await ensureStore(env);const session=await hostSessionStatus(env),publicSession=await env.STATE_DB.prepare("SELECT updated_at FROM cloud_session WHERE id='spacecloud_public'").first(),lock=await env.STATE_DB.prepare('SELECT expires_at,review FROM cloud_runner_lock WHERE id=1').first();return {ok:true,enabled:env.ENABLED==='true',allow_writes:env.ALLOW_WRITES==='true',login_saved:!!session,session_updated_at:session?.updated_at || null,public_login_saved:!!publicSession,public_session_updated_at:publicSession?.updated_at || null,public_verification:verificationStatus(env,!!publicSession),...await publicCandidateStatus(env,{now:now()}),budget:await budgetStatus(env),runner:{busy:lock.expires_at>now(),review:!!lock.review}};}
   async function providerStatus(env){
     await ensureStore(env);
     const row=await env.STATE_DB.prepare('SELECT state,expires_at,session_id FROM cloud_login ORDER BY started_at DESC,rowid DESC LIMIT 1').first();

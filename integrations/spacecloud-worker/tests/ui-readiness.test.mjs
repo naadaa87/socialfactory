@@ -4,6 +4,22 @@ import vm from 'node:vm';
 import { SpacecloudUI,SpacecloudReadiness,TIME_RADIO_NAME,publicCalendarLayout } from '../spacecloud-ui.mjs';
 import {memoFor} from '../safety.mjs';
 
+test('a host login redirect during calendar loading is reported as a reconnect, not a transient timeout',async()=>{
+  const ui=new SpacecloudUI(null,{});
+  const calendar='https://partner.spacecloud.kr/reservation-calendar?product=140486&space=82026';
+  let url=calendar;
+  ui.observe=()=>({navigate(){}});
+  ui.host={
+    async goto(target){assert.equal(target,calendar);return {status:()=>200};},
+    url:()=>url,
+    getByRole(){return {async waitFor(){
+      url='https://partner.spacecloud.kr/auth/login';
+      throw Object.assign(new Error('heading timed out'),{name:'TimeoutError'});
+    }};}
+  };
+  await assert.rejects(ui.openRoom('r3'),{kind:'login',hostLoginRequired:true});
+});
+
 test('single-day calendar read returns the records for that day',async()=>{
   const ui=new SpacecloudUI(null,{});
   const date='2026-11-24';

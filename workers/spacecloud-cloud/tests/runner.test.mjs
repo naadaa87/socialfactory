@@ -249,6 +249,47 @@ test('public health never reveals tokens, stored state or login links; controls 
   assert.equal(f.counters.acquires,0);
 });
 
+test('a failed calendar job cannot replace the latest stored host login with a logged-out profile',async()=>{
+  const f=await ready(fixture(METERED));
+  const runner=createRunner({...f.deps,async execute(_job,driver){
+    driver.context.setStorageState({cookies:[],origins:[]});
+    return {status:'review',retryable_read:true};
+  }});
+  assert.equal((await runner.runOne(f.env)).status,'review');
+  assert.equal(f.counters.completions.length,1);
+  assert.equal(f.counters.storageReads.length,0);
+  assert.deepEqual(await loadState(f.env),PRIVATE_STATE);
+});
+
+test('an explicit host login rejection closes admission until the next verified host profile is saved',async()=>{
+  const f=await ready(fixture(METERED));
+  const runner=createRunner({...f.deps,async execute(){
+    return {status:'review',host_login_required:true};
+  }});
+  assert.equal((await runner.runOne(f.env)).status,'review');
+  assert.equal((await runner.status(f.env)).login_saved,false);
+  assert.equal(await loadState(f.env),null);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) AS n FROM cloud_session WHERE id='spacecloud'").get().n,1);
+  await assert.rejects(runner.runOne(f.env),{code:'login-required'});
+  assert.equal(f.counters.claims,1);
+  await saveState(f.env,PRIVATE_STATE);
+  assert.equal((await runner.status(f.env)).login_saved,true);
+  assert.deepEqual(await loadState(f.env),PRIVATE_STATE);
+});
+
+test('a confirmed sales login failure makes the existing host session unavailable for booking',async()=>{
+  const f=await ready(fixture({...METERED,SPACECLOUD_CLOUD_SALES:'true',ALLOW_WRITES:'false'}));
+  const runner=createRunner({...f.deps,
+    requestPayments:async(_config,body)=>body.action==='begin'?{plan:{observed_at:f.now()}}:{ok:true},
+    collectPayments:async()=>{throw Object.assign(new Error('Host login is required'),{code:'login-required'});}
+  });
+  await runner.scheduled(f.env);
+  assert.equal((await runner.status(f.env)).login_saved,false);
+  f.env.ALLOW_WRITES='true';
+  await assert.rejects(runner.runOne(f.env),{code:'login-required'});
+  assert.equal(f.counters.claims,0);
+});
+
 test('a scheduled job restores login, reports once and always terminates its remote browser',async()=>{
   const f=await ready(fixture());const result=await f.runner.runOne(f.env);
   assert.equal(result.status,'succeeded');assert.equal(f.counters.claims,1);assert.equal(f.counters.launches,1);assert.deepEqual(f.counters.restored,[PRIVATE_STATE,PUBLIC_STATE]);
