@@ -25,6 +25,24 @@ test('surrounding month/year days and padded fields cannot select the wrong date
   const january={year:2027,month:1,days:[day('2026-12-31',[4,5]),day('2027-01-01')]};
   assert.deepEqual(parsePublicAvailability(january,{room:'r1',date:'2027-01-01'}).hours,Array(24).fill(true));
 });
+test('the observed 43-day January response stays valid within the padded date window',()=>{
+  const january={room:'r5',date:'2027-01-14'};
+  const first=Date.parse('2026-12-27T00:00:00Z');
+  const days=Array.from({length:43},(_,index)=>{
+    const date=new Date(first+index*86400000).toISOString().slice(0,10);
+    return day(date,date===january.date?[15,16]:[]);
+  });
+  assert.equal(days.at(-1).day,'07');
+  assert.equal(days.at(-1).month,'02');
+  const data={year:'2027',month:'01',days};
+  assert.deepEqual(parsePublicAvailability(data,january).hours,
+    Array.from({length:24},(_,hour)=>hour!==15 && hour!==16));
+
+  const tooLate={...data,days:[...days.slice(0,-1),day('2027-02-08')]};
+  assert.throws(()=>parsePublicAvailability(tooLate,january),{name:'ReviewRequired'});
+  const tooMany={...data,days:[day('2026-12-25'),day('2026-12-26'),...days]};
+  assert.throws(()=>parsePublicAvailability(tooMany,january),{name:'ReviewRequired'});
+});
 test('closed dates before the requested day may omit times while the requested day still requires all hours',()=>{
   const data=month(),earlier=data.days[0],selected=data.days[1];
   earlier.available=false;

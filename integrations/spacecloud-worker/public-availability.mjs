@@ -8,7 +8,7 @@ export const PUBLIC_AVAILABILITY_PRODUCTS=Object.freeze({
   r3:Object.freeze({product:140486,type:245511}),r4:Object.freeze({product:140487,type:245513}),
   r5:Object.freeze({product:140492,type:245523})
 });
-const MAX_BYTES=256*1024,TIMEOUT_MS=6000;
+const MAX_BYTES=256*1024,TIMEOUT_MS=6000,DAY_MS=86400000;
 const fail=detail=>new ReviewRequired('스페이스클라우드 공개 예약 가능 시간을 확인하지 못했습니다. '+detail);
 const part=(value,digits,min,max)=>{
   if(!((typeof value==='number' && Number.isSafeInteger(value)) || (typeof value==='string' && new RegExp('^\\d{'+digits+'}$').test(value))))throw fail('날짜 형식이 변경되었습니다.');
@@ -27,17 +27,20 @@ export function publicAvailabilityURL(room,date) {
 }
 export function parsePublicAvailability(data,{room,date}) {
   publicAvailabilityURL(room,date);const target=dateParts(date);
+  const monthStart=Date.parse(date.slice(0,7)+'-01T00:00:00Z'),nextMonth=new Date(monthStart);
+  nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
+  const firstAllowed=monthStart-6*DAY_MS,lastAllowed=nextMonth.getTime()+6*DAY_MS;
+  const maxDays=(lastAllowed-firstAllowed)/DAY_MS+1;
   if(!data || typeof data!=='object' || Array.isArray(data)
     || part(data.year,'4',1,9999)!==target.year || part(data.month,'1,2',1,12)!==target.month
-    || !Array.isArray(data.days) || !data.days.length || data.days.length>42)throw fail('월간 응답이 이용일과 일치하지 않습니다.');
+    || !Array.isArray(data.days) || !data.days.length || data.days.length>maxDays)throw fail('월간 응답이 이용일과 일치하지 않습니다.');
   const identities=new Set();let selected;
-  const monthStart=Date.parse(date.slice(0,7)+'-01T00:00:00Z'),nextMonth=new Date(monthStart);nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
   for(const day of data.days) {
     if(!day || typeof day!=='object' || Array.isArray(day))throw fail('날짜별 응답이 변경되었습니다.');
     const year=part(day.year,'4',1,9999),month=part(day.month,'1,2',1,12),number=part(day.day,'1,2',1,31);
     const identity=String(year).padStart(4,'0')+'-'+String(month).padStart(2,'0')+'-'+String(number).padStart(2,'0');
     const parsed=dateParts(identity);
-    if(parsed.time<monthStart-6*86400000 || parsed.time>nextMonth.getTime()+6*86400000 || identities.has(identity)
+    if(parsed.time<firstAllowed || parsed.time>lastAllowed || identities.has(identity)
       || typeof day.available!=='boolean')throw fail('달력 날짜가 중복되거나 범위를 벗어났습니다.');
     // SpaceCloud omits hourly data on closed dates before the requested day.
     if(!Array.isArray(day.times) && !(identity<date && day.available===false && day.times===undefined))
