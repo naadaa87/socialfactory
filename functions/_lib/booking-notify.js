@@ -76,7 +76,9 @@ const bookingEvents = `
         status='payment_review' AND provider_paid_at IS NOT NULL AND provider_status IN ('paid','review'))
         AND (payment_status='review' OR sync_state IN ('review','conflict') OR
           (sync_state IN ('pending','blocking','releasing') AND sync_updated_at<=unixepoch()*1000-${syncDelayMs}) OR
-          (payment_status IN ('creating','cancelling','replacing','sync_pending') AND updated_at<=datetime('now','+9 hours','-5 minutes')))
+          ((payment_status IN ('creating','cancelling','replacing') OR
+            (payment_status='sync_pending' AND COALESCE(sync_state,'') NOT IN ('pending','blocking','releasing')))
+            AND updated_at<=datetime('now','+9 hours','-5 minutes')))
   ), events AS (
     SELECT code,notice,CASE WHEN notice='partial' THEN refund_amount ELSE 0 END AS version,event_at,checkout_token,pay_url
       FROM (${paidNotices}) WHERE notice IS NOT NULL

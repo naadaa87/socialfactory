@@ -2,6 +2,8 @@ import { clean, randomToken, safeEqual } from './auth.js';
 import { bookingHoldScope, bookingHoldMatchesSql, holdStartSql, holdEndSql } from './booking-hold-scope.js';
 
 const LEASE_MS = 120000;
+const MAX_WEBSITE_BLOCK_ATTEMPTS = 4;
+const WEBSITE_BLOCK_RETRY_WINDOW_MS = 20 * 60000;
 const REVIEW_HOLD = "('pending','blocking','blocked','releasing','review')";
 const absolute = (a, field) => `(CAST(strftime('%s', ${a}.date) AS INTEGER) / 60 + ${a}.${field})`;
 const overlaps = (a,b) => `${absolute(a,'start_min')} < ${absolute(b,'end_min')} AND ${absolute(b,'start_min')} < ${absolute(a,'end_min')}`;
@@ -297,6 +299,7 @@ export async function claimSyncJob(env) {
     await env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='leased',lease_token=?1,lease_until=?2,attempts=attempts+1,updated_at=?3
       WHERE id=(SELECT j.id FROM spacecloud_sync_jobs j JOIN spacecloud_blocks b ON b.code=j.booking_code
         WHERE j.state='queued' AND b.state NOT IN ('review','released','conflict')
+        AND (j.action<>'block' OR j.attempts<2 OR j.updated_at+(j.attempts-1)*60000<=?3)
         AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs l
           LEFT JOIN spacecloud_blocks uncertain ON uncertain.code=l.booking_code
           WHERE l.room=j.room AND (l.state='leased' OR (l.state='review'
@@ -348,22 +351,32 @@ async function requeueTransientBlockRead(env,job,now) {
   const results=await env.DB.batch([
     env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='queued',lease_token=NULL,lease_until=NULL,updated_at=?3
       WHERE id=?1 AND lease_token=?2 AND state='leased' AND lease_until>?3
-        AND action='block' AND attempts=1
+        AND action='block'
         AND EXISTS (SELECT 1 FROM spacecloud_blocks s WHERE s.code=spacecloud_sync_jobs.booking_code
           AND s.state='blocking' AND s.cancel_requested=0 AND (
-          (spacecloud_sync_jobs.created_at>?3-300000 AND EXISTS(SELECT 1 FROM booking_requests b WHERE b.code=s.code
-            AND b.status='awaiting_payment' AND b.payment_status='sync_pending'
-            AND b.payment_id IS NULL AND b.payment_url IS NULL AND b.paid_at IS NULL AND b.refund_amount=0
-            AND ${bookingHoldMatchesSql('s','b')}
-            AND (unixepoch(b.date)-32400+b.start_min*60)*1000>?3
-            AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code)))
-          OR EXISTS(SELECT 1 FROM spacecloud_admin_links l WHERE l.sync_code=s.code AND l.desired=1
-            AND (unixepoch(l.date)-32400+l.original_end*60)*1000>?3)))`)
+          (spacecloud_sync_jobs.attempts<${MAX_WEBSITE_BLOCK_ATTEMPTS}
+            AND spacecloud_sync_jobs.created_at>?3-${WEBSITE_BLOCK_RETRY_WINDOW_MS}
+            AND EXISTS(SELECT 1 FROM booking_requests b WHERE b.code=s.code
+              AND b.status='awaiting_payment' AND b.payment_status='sync_pending'
+              AND b.payment_id IS NULL AND b.payment_url IS NULL AND b.paid_at IS NULL AND b.refund_amount=0
+              AND b.expiry_requested_at IS NULL AND (b.payment_expires_at IS NULL OR b.payment_expires_at>datetime(?3/1000,'unixepoch','+9 hours'))
+              AND ${bookingHoldMatchesSql('s','b')}
+              AND (unixepoch(b.date)-32400+b.start_min*60)*1000>?3
+              AND NOT EXISTS (SELECT 1 FROM booking_payapp_requests p WHERE p.code=b.code)))
+          OR (spacecloud_sync_jobs.attempts=1 AND EXISTS(SELECT 1 FROM spacecloud_admin_links l
+            WHERE l.sync_code=s.code AND l.desired=1
+            AND (unixepoch(l.date)-32400+l.original_end*60)*1000>?3))))`)
       .bind(job.id,job.lease_token,now),
     env.DB.prepare(`UPDATE spacecloud_blocks SET state='pending',verified_at=NULL,error=?4,updated_at=?3
       WHERE code=?1 AND state='blocking' AND cancel_requested=0 AND EXISTS (
-        SELECT 1 FROM spacecloud_sync_jobs WHERE id=?2 AND state='queued' AND attempts=1 AND updated_at=?3)`)
-      .bind(job.booking_code,job.id,now,'일시적인 조회 오류가 발생해 스페이스클라우드 일정을 자동 재확인합니다.')
+        SELECT 1 FROM spacecloud_sync_jobs WHERE id=?2 AND state='queued' AND updated_at=?3)`)
+      .bind(job.booking_code,job.id,now,'일시적인 조회 오류가 발생해 스페이스클라우드 일정을 자동 재확인합니다.'),
+    // Start the next preparation window with the retry. The payment deadline
+    // starts after verification, and the job-level cap bounds the whole retry cycle.
+    env.DB.prepare(`UPDATE booking_requests SET updated_at=datetime(?3/1000,'unixepoch','+9 hours')
+      WHERE code=?1 AND status='awaiting_payment' AND payment_status='sync_pending' AND EXISTS (
+        SELECT 1 FROM spacecloud_sync_jobs WHERE id=?2 AND booking_code=?1 AND state='queued' AND updated_at=?3)`)
+      .bind(job.booking_code,job.id,now)
   ]);
   return Number(results[0]?.meta?.changes)>0;
 }
@@ -375,7 +388,7 @@ export async function finishSyncJob(env,body) {
   const block=await getSync(env,job.booking_code),now=Date.now();
   let status=body.status;
   if (!['succeeded','conflict','review'].includes(status)) throw syncError('sync-result','연동 처리 결과를 확인해 주세요.',400);
-  if (status==='review' && body.retryable_read===true && job.action==='block' && job.attempts===1
+  if (status==='review' && body.retryable_read===true && job.action==='block'
     && await requeueTransientBlockRead(env,job,now))
     return {ok:true,code:block.code,status:'retrying',state:'pending'};
   // A conflict is safe to release only when the worker proves it created no block.

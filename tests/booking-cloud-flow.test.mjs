@@ -915,8 +915,10 @@ test('a rejected ready-only cancellation cannot issue a new invoice or release t
   assert.equal(await nextJob(env),null);
 },{onPayCancel:()=>new Response('state=0&errorMessage=denied')}));
 
-test('a transient pre-write failure requeues an unpaid block once and issues payment only after fresh verification',async()=>{
+test('transient pre-write failures space out retries and issue payment only after fresh verification',async t=>{
   const sms=[],alimtalk=[];
+  let clock=Date.now();
+  t.mock.method(Date,'now',()=>clock);
   await withProvider(async calls=>{
     const env=enableLifecycleNotices(fixture());
     const {data}=await create(env),first=await nextJob(env);
@@ -924,27 +926,42 @@ test('a transient pre-write failure requeues an unpaid block once and issues pay
     assert.equal((await attempted.json()).status,'retrying');
     assert.equal((await getSync(env,data.code)).state,'pending');
     assert.equal(sms.length,0);
-    assert.equal(calls.length,0);
     const second=await nextJob(env);
     assert.equal(second.id,first.id);
-    assert.equal(second.marker,first.marker);
     assert.notEqual(second.lease_token,first.lease_token);
     assert.equal((await done(env,first)).status,409);
-    assert.equal((await done(env,second)).status,200);
-    assert.equal((await done(env,second)).status,200);
+    clock+=60000;
+    assert.equal((await (await done(env,second,{status:'review',retryableRead:true})).json()).status,'retrying');
+    assert.equal((await getBooking(env,data.code)).updated_at,kstTimestamp(clock));
+    assert.equal(calls.length,0);
+    clock+=59000;
+    assert.equal(await nextJob(env),null);
+    clock+=1000;
+    const third=await nextJob(env);
+    assert.equal(third.id,first.id);
+    assert.equal(third.marker,first.marker);
+    assert.equal((await done(env,third)).status,200);
+    assert.equal((await done(env,third)).status,200);
     assert.equal(calls.filter(form=>form.get('cmd')==='payrequest').length,1);
     assert.equal(sms.length,1);
     assert.match(sms[0].get('msg'),/예약은 미확정/);
   },{sms,alimtalk});
 });
 
-test('a repeated unsuccessful read stops in review without issuing or notifying payment',async()=>withProvider(async calls=>{
-  const env=fixture(),{data}=await create(env);
-  const first=await nextJob(env);
-  assert.equal((await (await done(env,first,{status:'review',retryableRead:true})).json()).status,'retrying');
-  const second=await nextJob(env);
-  assert.equal((await (await done(env,second,{status:'review',retryableRead:true})).json()).status,'review');
-  assert.equal(await nextJob(env),null);
-  assert.equal((await getSync(env,data.code)).state,'review');
-  assert.equal(calls.length,0);
-}));
+test('pre-write timeouts stop in review at the retry limit without issuing or notifying payment',async t=>{
+  let clock=Date.now();
+  t.mock.method(Date,'now',()=>clock);
+  await withProvider(async calls=>{
+    const env=fixture(),{data}=await create(env);
+    for(const [index,delay] of [0,0,60000,120000].entries()) {
+      clock+=delay;
+      const job=await nextJob(env);
+      assert(job);
+      const result=await (await done(env,job,{status:'review',retryableRead:true})).json();
+      assert.equal(result.status,index===3?'review':'retrying');
+    }
+    assert.equal(await nextJob(env),null);
+    assert.equal((await getSync(env,data.code)).state,'review');
+    assert.equal(calls.length,0);
+  });
+});
