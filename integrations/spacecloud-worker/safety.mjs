@@ -221,7 +221,8 @@ export async function executeJob(rawJob, driver, heartbeat) {
     const detail = reason ? ` · ${reason}` : '';
     const followUp = writeAttempted ? '변경 반영 여부를 확인해 주세요.' : '최신 일정을 다시 확인해 주세요.';
     const readOnly = !writeAttempted && ['open-room','read-initial','verify-public-available','read-before-change','verify-public-block'].includes(phase);
+    const hostLoginRequired=error instanceof CalendarReadError && error.hostLoginRequired===true;
     return {status:'review',receipt,message:`${stageLabels[phase] || '외부 일정 확인'} 실패${detail}. ${followUp}`,
-      retryable_read:readOnly && isTransientRead(error)};
+      retryable_read:readOnly && isTransientRead(error),...(hostLoginRequired?{host_login_required:true}:{})};
   }
 }

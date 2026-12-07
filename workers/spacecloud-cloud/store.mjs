@@ -4,6 +4,7 @@ export const schema=[
   `CREATE TABLE IF NOT EXISTS cloud_calendar_lock (id INTEGER PRIMARY KEY CHECK(id=1),token TEXT,expires_at INTEGER NOT NULL DEFAULT 0)`,
   `INSERT OR IGNORE INTO cloud_calendar_lock(id) VALUES(1)`,
   `CREATE TABLE IF NOT EXISTS cloud_session (id TEXT PRIMARY KEY, cipher TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS cloud_host_login_rejection (id INTEGER PRIMARY KEY CHECK(id=1), session_updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cloud_budget (id INTEGER PRIMARY KEY CHECK(id=1), day TEXT NOT NULL DEFAULT '', month TEXT NOT NULL DEFAULT '',
     day_ms INTEGER NOT NULL DEFAULT 0, month_ms INTEGER NOT NULL DEFAULT 0,last_id TEXT)`,
   `INSERT OR IGNORE INTO cloud_budget(id) VALUES(1)`,
@@ -28,13 +29,23 @@ export async function lockCalendar(env,now=Date.now()){
  return r.meta?.changes?token:null;
 }
 export async function unlockCalendar(env,token){await env.STATE_DB.prepare('UPDATE cloud_calendar_lock SET token=NULL,expires_at=0 WHERE id=1 AND token=?1').bind(token).run();}
+const usableHostSession = `id='spacecloud' AND NOT EXISTS (
+  SELECT 1 FROM cloud_host_login_rejection r WHERE r.session_updated_at=cloud_session.updated_at)`;
+export const hostSessionStatus=env=>env.STATE_DB.prepare(`SELECT updated_at FROM cloud_session WHERE ${usableHostSession}`).first();
+
+export async function rejectHostSession(env,version) {
+ await env.STATE_DB.prepare(`INSERT INTO cloud_host_login_rejection(id,session_updated_at)
+   SELECT 1,updated_at FROM cloud_session WHERE id='spacecloud' AND cipher=?1
+   ON CONFLICT(id) DO UPDATE SET session_updated_at=excluded.session_updated_at`).bind(version).run();
+}
+
 export async function loadVersionedHostState(env){
- const row=await env.STATE_DB.prepare("SELECT cipher FROM cloud_session WHERE id='spacecloud'").first();
+ const row=await env.STATE_DB.prepare(`SELECT cipher FROM cloud_session WHERE ${usableHostSession}`).first();
  return row?{state:await decryptState(row.cipher,env.SESSION_ENCRYPTION_KEY),version:row.cipher}:null;
 }
 export async function saveRefreshedHostState(env,state,version,{guard=()=>{}}={}){
  guard();const cipher=await encryptState(onlySpacecloudState(state),env.SESSION_ENCRYPTION_KEY);guard();
- const r=await env.STATE_DB.prepare("UPDATE cloud_session SET cipher=?1,updated_at=?2 WHERE id='spacecloud' AND cipher=?3").bind(cipher,Date.now(),version).run();
+ const r=await env.STATE_DB.prepare(`UPDATE cloud_session SET cipher=?1,updated_at=MAX(?2,updated_at+1) WHERE ${usableHostSession} AND cipher=?3`).bind(cipher,Date.now(),version).run();
  return !!r.meta?.changes;
 }
 const initialized=new WeakMap();
@@ -50,11 +61,11 @@ async function keyFor(secret){if(typeof secret!=='string' || secret.length<32)th
 export async function encryptState(value,secret){const iv=crypto.getRandomValues(new Uint8Array(12)),key=await keyFor(secret),plain=encoder.encode(JSON.stringify(value));if(plain.length>1500000)throw problem('state-size','로그인 상태 크기를 확인해야 합니다.',503);const data=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:encoder.encode('SF-SC-CLOUD-v1')},key,plain);return JSON.stringify({v:1,iv:b64(iv),data:b64(new Uint8Array(data))});}
 export async function decryptState(cipher,secret){try{const value=JSON.parse(cipher);if(value.v!==1)throw Error();const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(value.iv),additionalData:encoder.encode('SF-SC-CLOUD-v1')},await keyFor(secret),unb64(value.data));return JSON.parse(decoder.decode(plain));}catch{throw problem('session-unreadable','저장된 클라우드 로그인 상태를 확인해야 합니다.',503);}}
 async function loadStoredState(env,id){const row=await env.STATE_DB.prepare('SELECT cipher FROM cloud_session WHERE id=?1').bind(id).first();return row?decryptState(row.cipher,env.SESSION_ENCRYPTION_KEY):null;}
-export const loadState=env=>loadStoredState(env,'spacecloud');
+export const loadState=async env=>(await loadVersionedHostState(env))?.state || null;
 export const loadPublicState=env=>loadStoredState(env,'spacecloud_public');
 const spacecloudHost=host=>{const clean=String(host || '').replace(/^\./,'').toLowerCase();return clean==='spacecloud.kr' || clean.endsWith('.spacecloud.kr');};
 export function onlySpacecloudState(state){return {cookies:(state?.cookies || []).filter(cookie=>spacecloudHost(cookie.domain)),origins:(state?.origins || []).filter(origin=>{try{const url=new URL(origin.origin);return url.protocol==='https:' && spacecloudHost(url.hostname);}catch{return false;}})};}
-async function saveStoredState(env,id,state,{guard=()=>{}}={}){guard();const cipher=await encryptState(onlySpacecloudState(state),env.SESSION_ENCRYPTION_KEY);guard();await env.STATE_DB.prepare(`INSERT INTO cloud_session(id,cipher,updated_at) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET cipher=excluded.cipher,updated_at=excluded.updated_at`).bind(id,cipher,Date.now()).run();}
+async function saveStoredState(env,id,state,{guard=()=>{}}={}){guard();const cipher=await encryptState(onlySpacecloudState(state),env.SESSION_ENCRYPTION_KEY);guard();await env.STATE_DB.prepare(`INSERT INTO cloud_session(id,cipher,updated_at) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET cipher=excluded.cipher,updated_at=MAX(excluded.updated_at,cloud_session.updated_at+1)`).bind(id,cipher,Date.now()).run();}
 export const saveState=(env,state,options)=>saveStoredState(env,'spacecloud',state,options);
 export const savePublicState=(env,state,options)=>saveStoredState(env,'spacecloud_public',state,options);
 const candidateId='spacecloud_public_candidate';

@@ -101,11 +101,26 @@ export class SpacecloudUI {
     if(!ROOMS[room]) throw new ReviewRequired('등록되지 않은 방입니다.');
     this.room=room;
     this.observe(this.host).navigate();
-    await this.host.goto(`https://partner.spacecloud.kr/reservation-calendar?product=${ROOMS[room].product}&space=82026`,{waitUntil:'domcontentloaded'});
+    const response=await this.host.goto(`https://partner.spacecloud.kr/reservation-calendar?product=${ROOMS[room].product}&space=82026`,{waitUntil:'domcontentloaded'});
+    const requireHostLogin=()=>{
+      const url=new URL(this.host.url());
+      if([401,403].includes(response?.status()) || url.origin!=='https://partner.spacecloud.kr'
+        || /^\/(?:auth|login|signin)(?:\/|$)/.test(url.pathname)) {
+        const error=new CalendarReadError('login','스페이스클라우드 호스트 로그인을 다시 연결해 주세요.');
+        error.hostLoginRequired=true;
+        throw error;
+      }
+    };
+    requireHostLogin();
     const heading=this.host.getByRole('heading',{name:`${this.config.accountLabel}, ${Number(room.slice(1))}번룸 (최대 ${ROOMS[room].max}명)`,exact:true});
-    await heading.waitFor({state:'visible'});
-    await this.host.locator('.booking_wrap').first().waitFor({state:'visible'});
-    await this.settle(this.host);
+    try {
+      await heading.waitFor({state:'visible'});
+      await this.host.locator('.booking_wrap').first().waitFor({state:'visible'});
+      await this.settle(this.host);
+    } catch(error) {
+      requireHostLogin();
+      throw error;
+    }
   }
   async hostMonth() {
     const month=hostMonthPattern.exec((await this.host.locator(hostMonthSelector).innerText()).trim());
