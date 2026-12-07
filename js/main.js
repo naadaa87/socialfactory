@@ -40,6 +40,24 @@
     });
   }
 
+  var desktopMenus = $$(".nav-desktop .nav-disclosure");
+  if (desktopMenus.length) {
+    var closeOutside = function (e) {
+      desktopMenus.forEach(function (menu) { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+    };
+    document.addEventListener("click", closeOutside);
+    document.addEventListener("focusin", closeOutside);
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      var menu = desktopMenus.find(function (item) { return item.open && item.contains(e.target); });
+      if (menu) {
+        e.preventDefault();
+        menu.open = false;
+        $("summary", menu).focus();
+      }
+    });
+  }
+
   /* 현재 페이지 표시 (+ 공간 페이지 안에서는 보고 있는 구역 표시) */
   // 주소는 /space 처럼 .html 없이 쓰지만, 내려받아 열었을 때(/space.html)도 같은 페이지로 본다
   var norm = function (p) {
@@ -48,7 +66,7 @@
     return (p === "/undefined" || p === "/index") ? "/" : p;
   };
   var file = norm(location.pathname);
-  var navLinks = $$(".nav-links a").filter(function (a) { return !a.closest(".nav-cta"); });
+  var navLinks = $$(".nav-links a, .nav-desktop a, .top-util .tu-guest").filter(function (a) { return !a.closest(".nav-cta"); });
   var hrefKey = function (a) { var h = (a.getAttribute("href") || "").split("#"); return norm(h[0]) + (h[1] ? "#" + h[1] : ""); };
   var setCurrent = function (target) {
     navLinks.forEach(function (a) {
@@ -58,9 +76,9 @@
     });
   };
   var samePageLinks = navLinks.filter(function (a) { return hrefKey(a).split("#")[0] === file; });
-  if (samePageLinks.length > 1 && "IntersectionObserver" in window) {
-    var ids = samePageLinks.map(function (a) { return hrefKey(a).split("#")[1]; }).filter(Boolean);
-    var sections = ids.map(function (id) { return document.getElementById(id); }).filter(Boolean);
+  var ids = Array.from(new Set(samePageLinks.map(function (a) { return hrefKey(a).split("#")[1]; }).filter(Boolean)));
+  var sections = ids.map(function (id) { return document.getElementById(id); }).filter(Boolean);
+  if (sections.length > 1 && "IntersectionObserver" in window) {
     var current = location.hash && ids.indexOf(location.hash.slice(1)) >= 0 ? file + location.hash : file + "#" + ids[0];
     setCurrent(current);
     var spy = new IntersectionObserver(function (entries) {

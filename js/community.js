@@ -94,7 +94,7 @@
   }
   if (!page) return;
   var kind = page.getAttribute("data-community-page");
-  if (kind !== "list") $$('.nav-links a[href="/community"]').forEach(function (a) { a.setAttribute("aria-current", "page"); });
+  if (kind !== "list") $$('.nav-links a[href="/community"], .nav-desktop a[href="/community"]').forEach(function (a) { a.setAttribute("aria-current", "page"); });
 
   /* ========================= 목록 ========================= */
   if (kind === "list") {
