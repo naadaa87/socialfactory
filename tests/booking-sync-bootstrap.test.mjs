@@ -40,7 +40,7 @@ function noExternalMutations(t) {
     throw Error('No provider, message or external reservation request allowed');
   });return calls;
 }
-const body=date=>({submissionId:crypto.randomUUID(),room:'r1',date,start_min:1020,end_min:1140,people:22,name:'예약자',phone:'01012345678',purpose:'meeting',requests:'마이크 2대 요청',options:['microphone'],consent:true});
+const body=date=>({submissionId:crypto.randomUUID(),room:'r1',date,start_min:1020,end_min:1140,people:22,name:'예약자',phone:'01012345678',purpose:'meeting',requests:'마이크 2대 요청',consent:true});
 const send=async(env,input)=>{
   const response=await submit({env,request:new Request(origin+'/api/booking/requests',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(input)})});
   return {response,body:await response.json()};

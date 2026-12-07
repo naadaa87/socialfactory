@@ -1485,15 +1485,13 @@ table.gear-matrix th:not(:first-child), table.gear-matrix td.gm { text-align: ce
 }
 
 /* ---------- 옵션 카드 ---------- */
-.opt-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.opt-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .opt-card { display: flex; flex-direction: column; gap: 4px; padding: 22px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
 .oc-ic { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 12px; background: var(--blue-25); color: var(--blue); font-family: var(--font-en); font-size: 11px; font-weight: 800; letter-spacing: 0.04em; margin-bottom: 10px; }
 .opt-card strong { font-size: 16.5px; color: var(--navy); }
 .oc-v { font-family: var(--font-en); font-size: 24px; font-weight: 800; color: var(--navy); letter-spacing: -0.02em; }
-.opt-card.is-free .oc-v { color: var(--blue); font-family: var(--font-kr); }
 .opt-card.is-partner .oc-v { font-family: var(--font-kr); color: var(--navy-80); }
 .opt-card small { font-size: 13px; color: var(--muted); line-height: 1.5; }
-@media (max-width: 1080px) { .opt-cards { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 600px) { .opt-cards { gap: 8px; } .opt-card { padding: 16px; } .oc-v { font-size: 20px; } .oc-ic { width: 40px; height: 40px; margin-bottom: 6px; } }
 
 /* ---------- 환불 단계 ---------- */

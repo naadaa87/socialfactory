@@ -48,8 +48,9 @@ const paymentRow=(env,code)=>env.sqlite.prepare('SELECT * FROM booking_payapp_re
 const tokenFrom=data=>new URL(data.status_url,ORIGIN).searchParams.get('t');
 test('receipt recovery is read-only, private, and available while new requests are paused',async()=>withProvider(async calls=>{
   const env=fixture(),receiptId='receipt-'+crypto.randomUUID();
-  const original=await create(env,body({submissionId:receiptId,options:['microphone']}));
+  const original=await create(env,body({submissionId:receiptId}));
   assert.equal(original.response.status,200);
+  env.sqlite.prepare('UPDATE booking_requests SET options_json=? WHERE code=?').run('["microphone"]',original.data.code);
   env.SPACECLOUD_BOOKING_OPEN='false';
   env.PAYAPP_ENABLED='0';
   const recovered=await create(env,{receiptId});
@@ -819,7 +820,9 @@ test('a released expired invoice is replaced once, remains payable until use, an
   const sms=[],alimtalk=[];
   await withProvider(async calls=>{
     const env=enableLifecycleNotices(fixture());
-    const {data,input}=await create(env,body({options:['microphone','mirror'],requests:'무료 대여 준비 요청'})),original=data.code;
+    const {data,input}=await create(env,body({requests:'무료 대여 준비 요청'})),original=data.code;
+    env.sqlite.prepare('UPDATE booking_requests SET options_json=?,requests=? WHERE code=?')
+      .run('["microphone","mirror"]','[선택 옵션] 마이크 대여 · 전신거울 대여\n무료 대여 준비 요청',original);
     await done(env,await nextJob(env));
     env.sqlite.prepare("UPDATE booking_payapp_requests SET mul_no='987653' WHERE code=?").run(original);
     env.sqlite.prepare("UPDATE booking_requests SET payment_id='987653',approved_at=?1,payment_expires_at=?1 WHERE code=?2").run(kstTimestamp(Date.now()-3600000),original);

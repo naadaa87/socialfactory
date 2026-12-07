@@ -13,7 +13,7 @@ function estimate() {
       querySelector:selector=>node(selector),querySelectorAll:()=>[]};nodes.set(key,value);return value;
   }
   const form=node('.est-form'),action=node('[data-es-action]');
-  form.elements=Object.fromEntries(['date','start','hours','holiday','people','type','opt-laptop','opt-microphone','opt-mirror','opt-cafe'].map(key=>[key,node(key)]));
+  form.elements=Object.fromEntries(['date','start','hours','holiday','people','type','opt-laptop','opt-cafe'].map(key=>[key,node(key)]));
   Object.assign(form.elements.date,{value:'2027-06-07'});form.elements.start.value='10';form.elements.hours.value='2';form.elements.people.value='4';form.elements.type.value='회의 · 면접';
   form.querySelector=()=>({value:'r3'});
   const root={querySelector:selector=>node(selector),querySelectorAll:selector=>selector==='[data-es-action]'?[action]:[]};
@@ -25,22 +25,14 @@ function estimate() {
   return {window,fields:form.elements,nodes,url:()=>new URL(action.href,'https://example.test'),render:()=>window.SF_ESTIMATE.render()};
 }
 
-test('estimate carries each selected free option into booking with paid requests preserved and no trusted price',()=>{
-  const h=estimate();h.fields['opt-microphone'].checked=true;h.fields['opt-mirror'].checked=true;h.fields['opt-laptop'].value='2';h.fields['opt-cafe'].checked=true;h.render();
-  const target=h.url();assert.equal(target.pathname,'/booking');assert.deepEqual(target.searchParams.getAll('options'),['microphone','mirror']);
+test('estimate carries laptop and catering requests without retired options or a trusted amount',()=>{
+  const h=estimate();h.fields['opt-laptop'].value='2';h.fields['opt-cafe'].checked=true;h.render();
+  const target=h.url();assert.equal(target.pathname,'/booking');assert.deepEqual(target.searchParams.getAll('options'),[]);
   assert(target.searchParams.get('requests').includes('노트북 대여 2대'));assert(target.searchParams.get('requests').includes('음료 · 다과'));
   assert.equal(target.searchParams.has('amount'),false);assert.equal(target.searchParams.has('laptop_fee'),false);
-  assert(h.nodes.get('[data-es-lines]').innerHTML.includes('마이크 대여(무료)'));
   assert.equal(h.nodes.get('[data-es-total]').textContent,'40,000원');
-  h.fields['opt-microphone'].checked=false;h.fields['opt-mirror'].checked=false;h.render();
-  assert.deepEqual(h.url().searchParams.getAll('options'),[]);assert(h.url().searchParams.get('requests').includes('노트북 대여 2대'));
-});
-
-test('free options add zero to the estimate while microphone uses its canonical public name',()=>{
-  const h=estimate(),base=h.nodes.get('[data-es-total]').textContent;
-  h.fields['opt-microphone'].checked=true;h.fields['opt-mirror'].checked=true;h.render();
-  assert.equal(h.nodes.get('[data-es-total]').textContent,base);assert.equal(h.url().searchParams.has('requests'),false);
-  const pricing=readFileSync(new URL('../pricing.html',import.meta.url),'utf8');assert(pricing.includes('name="opt-microphone"'));assert(!pricing.includes('opt-speaker'));assert(pricing.includes('마이크 대여(무료)'));
+  const pricing=readFileSync(new URL('../pricing.html',import.meta.url),'utf8');
+  assert(!/opt-(?:microphone|mirror|speaker)|마이크 대여|전신거울/.test(pricing));
 });
 
 test('half-hour estimates match the server rate calculation across noon, midnight, weekends and holidays',()=>{
@@ -57,14 +49,14 @@ test('half-hour estimates match the server rate calculation across noon, midnigh
 
 test('half-hour estimates display exact times and duration, preserve selected options and pass exact minutes without a trusted amount',()=>{
   const h=estimate();h.fields.date.value='2026-11-06';h.fields.start.value='11.5';h.fields.hours.value='2.5';
-  h.fields['opt-microphone'].checked=true;h.fields['opt-laptop'].value='2';h.render();
+  h.fields['opt-laptop'].value='2';h.render();
   assert.match(h.nodes.get('[data-when]').textContent,/11:30 ~ 14:00/);
   assert.match(h.nodes.get('[data-when]').textContent,/2시간 30분/);
   assert.match(h.nodes.get('[data-es-lines]').innerHTML,/평일 오전·심야 시간당 10,000원 × 30분/);
   assert.match(h.nodes.get('[data-es-lines]').innerHTML,/평일 오후·저녁 시간당 15,000원 × 2시간/);
   assert.equal(h.nodes.get('[data-es-total]').textContent,'55,000원');
   assert.equal(h.url().searchParams.get('start_min'),'690');assert.equal(h.url().searchParams.get('end_min'),'840');
-  assert.deepEqual(h.url().searchParams.getAll('options'),['microphone']);
+  assert.deepEqual(h.url().searchParams.getAll('options'),[]);
   assert.match(h.url().searchParams.get('requests'),/노트북 대여 2대/);assert.equal(h.url().searchParams.has('amount'),false);
   h.fields.start.value='23.5';h.fields.hours.value='24';h.render();
   assert.match(h.nodes.get('[data-when]').textContent,/23:30 ~ 11월 7일\(토\) 23:30/);

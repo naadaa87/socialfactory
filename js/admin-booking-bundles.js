@@ -95,8 +95,6 @@
       end_min:Number(form.elements.end_min.value),
       people:Number(form.elements.people.value),
       laptop:form.elements.laptop.checked,
-      speaker:form.elements.speaker.checked,
-      mirror:form.elements.mirror.checked,
       cafe_amount:Number(form.elements.cafe_amount.value)
     };
   }
