@@ -3,6 +3,6 @@
    이 PC 에서 시험할 때(localhost)는 플러그인을 열어 준 로컬 서버 주소를 그대로 씁니다. */
 window.SF_PLUGIN = {
   apiBase: /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? location.origin : "https://socialfactory.co.kr",
-  build: "2026-12-07-recovery.1",
+  build: "2026-12-08-recovery.2",
   storeName: "소셜팩토리 건대"
 };

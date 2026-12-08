@@ -48,6 +48,8 @@ export async function onRequestPost({ request, env, waitUntil }) {
 
   const paid = await env.DB.prepare("SELECT * FROM pass_payments WHERE id = ?1").bind(pay.id).first();
   const { pass, created } = await issuePassForPayment(env, paid);
+  await env.DB.prepare("UPDATE kiosk_payment_reviews SET resolved_at = datetime('now', '+9 hours') WHERE payment_id = ?1 AND resolved_at IS NULL")
+    .bind(paid.id).run().catch(e => console.error("kiosk-review-resolve", e && e.message));
   const c = await env.DB.prepare("SELECT phone FROM customers WHERE id = ?1").bind(paid.customer_id).first();
 
   if (created) {

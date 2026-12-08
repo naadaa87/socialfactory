@@ -19,6 +19,7 @@ import { splitVat } from "../../_lib/kiosk-products.js";
 import { getKioskProducts, getKioskProduct, termsJson, termsForPayment } from "../../_lib/kiosk-catalog.js";
 import { issuePassForPayment, expiryNoticeStmts, upsertCustomer, validMobile, addDuration, nextStart, toMs, fromMs, cancelPass, queueRefundNotice } from "../../_lib/kiosk.js";
 import { deliveryEnabled } from "../../_lib/notify.js";
+import { canConfirmNoCharge } from "../../_lib/kiosk-review.js";
 
 const TS = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/;
 const normTs = (s) => { s = clean(s, 19).replace("T", " "); if (!TS.test(s)) return ""; s = s.length === 16 ? s + ":00" : s; return isNaN(toMs(s)) ? "" : fromMs(toMs(s)); };
@@ -34,13 +35,17 @@ export async function onRequestGet({ request, env }) {
     if (view === "payments") {
       const where = [], args = [];
       const st = clean(u.searchParams.get("status") || "", 12);
-      if (st) { args.push(st); where.push(`pp.status = ?${args.length}`); }
+      if (st === "review") where.push(`kr.resolved_at IS NULL AND (${canConfirmNoCharge})`);
+      else if (st) { args.push(st); where.push(`pp.status = ?${args.length}`); }
       if (q) { args.push("%" + q + "%", "%" + (qd || q) + "%"); where.push(`(pp.payment_key LIKE ?${args.length - 1} OR pp.product_name LIKE ?${args.length - 1} OR pp.approval_number LIKE ?${args.length - 1} OR c.phone LIKE ?${args.length} OR c.name LIKE ?${args.length - 1})`); }
       const { results } = await env.DB.prepare(
         `SELECT pp.id, pp.payment_key, pp.created_at, pp.status, pp.channel, pp.product_id, pp.product_name, pp.amount, pp.pay_method, pp.approval_number, pp.approved_ts, pp.tid, pp.card_issuer, pp.masked_card, pp.installment,
                 pp.paid_at, pp.fail_reason, pp.refund_amount, pp.refunded_at, pp.admin_memo, pp.test_mode, c.id AS customer_id, c.phone_fmt, c.name AS customer_name, d.name AS device_name,
-                (SELECT code FROM passes WHERE payment_id = pp.id) AS pass_code
-         FROM pass_payments pp JOIN customers c ON c.id = pp.customer_id LEFT JOIN kiosk_devices d ON d.id = pp.device_id`
+                (SELECT code FROM passes WHERE payment_id = pp.id) AS pass_code,
+                (kr.resolved_at IS NULL AND (${canConfirmNoCharge})) AS needs_payment_review,
+                kr.resolved_at AS payment_review_resolved_at, kr.resolution_note AS payment_review_note
+         FROM pass_payments pp JOIN customers c ON c.id = pp.customer_id LEFT JOIN kiosk_devices d ON d.id = pp.device_id
+         LEFT JOIN kiosk_payment_reviews kr ON kr.payment_id = pp.id`
         + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY pp.id DESC LIMIT 500").bind(...args).all();
       return json({ ok: true, results });
     }
@@ -125,6 +130,19 @@ export async function onRequestPatch({ request, env }) {
   try { b = await request.json(); } catch { return json({ ok: false, error: "bad-json" }, 400); }
   const action = clean(b && b.action, 20);
   try {
+    if (action === "confirm-no-charge") {
+      const id = Number(b.paymentId), note = clean(b.note, 200);
+      if (!Number.isSafeInteger(id) || id < 1 || b.confirmed !== true || !note) {
+        return json({ ok: false, error: "invalid", message: "미승인 또는 승인 취소를 확인하고 근거를 입력해 주세요." }, 400);
+      }
+      const ack = await env.DB.prepare(`INSERT INTO kiosk_payment_reviews (payment_id, resolved_at, resolution_note)
+        SELECT pp.id, datetime('now', '+9 hours'), ?2 FROM pass_payments pp LEFT JOIN kiosk_payment_reviews kr ON kr.payment_id = pp.id
+        WHERE pp.id = ?1 AND kr.resolved_at IS NULL AND (${canConfirmNoCharge})
+        ON CONFLICT(payment_id) DO UPDATE SET resolved_at = excluded.resolved_at, resolution_note = excluded.resolution_note
+        WHERE kiosk_payment_reviews.resolved_at IS NULL`).bind(id, note).run();
+      if (!ack.meta?.changes) return json({ ok: false, error: "review-changed", message: "처리할 수 없는 상태입니다. 결제 목록을 새로고침해 주세요." }, 409);
+      return json({ ok: true });
+    }
     if (action === "job-retry" || action === "job-cancel") {
       const id = parseInt(b.jobId, 10); if (!id) return json({ ok: false, error: "invalid" }, 400);
       if (action === "job-retry") await env.DB.prepare("UPDATE notification_jobs SET status = 'queued', send_after = datetime('now', '+9 hours'), attempts = 0, last_error = NULL, updated_at = datetime('now', '+9 hours') WHERE id = ?1 AND (status IN ('failed', 'logged') OR (status = 'cancelled' AND kind = 'purchase'))").bind(id).run(); // 바뀐 만료 시각 때문에 취소된 만료 알림은 되살리지 않습니다

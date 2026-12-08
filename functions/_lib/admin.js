@@ -71,8 +71,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS kiosk_products (id TEXT PRIMARY KEY, name TEXT NOT NULL, price INTEGER NOT NULL, list_price INTEGER, duration_unit TEXT NOT NULL, duration_value INTEGER NOT NULL, pass_group TEXT NOT NULL, image TEXT NOT NULL, short TEXT NOT NULL DEFAULT '', category TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')), updated_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS kiosk_product_images (product_id TEXT PRIMARY KEY, data_base64 TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')))`,
   `CREATE TABLE IF NOT EXISTS kiosk_payment_terms (payment_key TEXT PRIMARY KEY, terms TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS kiosk_payment_reviews (payment_id INTEGER PRIMARY KEY, deferred_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')), resolved_at TEXT, resolution_note TEXT)`,
   `CREATE TABLE IF NOT EXISTS kiosk_error_logs (event_id TEXT PRIMARY KEY, device_id INTEGER NOT NULL, payment_key TEXT NOT NULL, kind TEXT NOT NULL, code TEXT NOT NULL, http_status INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')))`,
-  `CREATE INDEX IF NOT EXISTS idx_kiosk_error_logs_time ON kiosk_error_logs (created_at DESC)`
+  `CREATE INDEX IF NOT EXISTS idx_kiosk_error_logs_time ON kiosk_error_logs (created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS idx_kiosk_error_logs_payment ON kiosk_error_logs (payment_key, device_id, kind)`
 ];
 // 예전에 만든 표에 나중에 추가한 칸 — 이미 있으면 오류가 나므로 하나씩 실행하고 오류는 무시합니다.
 const MIGRATIONS = ["ALTER TABLE inquiries ADD COLUMN member_id INTEGER", "ALTER TABLE customers ADD COLUMN notify_off INTEGER NOT NULL DEFAULT 0"];

@@ -26,7 +26,12 @@ async function fixture(opt={}) {
   vm.runInNewContext(ui+'\n'+source,{window,URL,AbortController,setTimeout,clearTimeout,console:{log(){},error(){}},location:{hostname:'fixture.invalid',href:'https://fixture.invalid/index.html'},fetch:async(url,opts)=>{
     const path=new URL(url).pathname,body=JSON.parse(opts?.body||'{}');requests.push({path,body});
     let data={ok:true},status=200;
-    if(path.endsWith('/recovery')){if(opt.recoveryWait)await opt.recoveryWait;data=opt.serverRecovery||{ok:true,settled:false}}
+    if(path.endsWith('/recovery')){
+      if(body.action==='defer'&&opt.deferDenied){data={ok:false,error:'previous-payment-review',message:'이 번호의 이전 결제 확인 필요'};status=409}
+      else if(body.action==='defer'&&opt.deferAllowed)data={ok:true,deferred:true};
+      else if(opts.method==='GET')data={ok:true,entries:opt.deferredEntries||[]};
+      else {if(opt.recoveryWait)await opt.recoveryWait;data=opt.serverRecovery||{ok:true,settled:false}}
+    }
     if(path.endsWith('/products'))data={ok:true,products:[{id:'seat-2h',name:'2시간권',price:4000,category:'day'}],layout:{categoryLayout:'list',productLayout:'list'}};
     if(path.endsWith('/result')&&opt.failReport){data={ok:false,error:'bad-response'};status=400}
     if(path.endsWith('/intents'))data={ok:true,paymentKey:'NEW-KEY',amount:4000,productName:'2시간권',payment:{tax:363,supplyValue:3637},preview:{endsText:'10월 28일 20:54'}};
@@ -143,4 +148,27 @@ test('서버 전액 환불·이용권 취소 확정이면 남은 취소 기록 �
   const h=await fixture({initial:{sf_kiosk_pending_cancel:'CANCEL-KEY'},serverRecovery:{ok:true,settled:true,status:'refunded'}});
   h.current.params.primaryButton.onClick();await tick();h.current.params.navbarButton.onClick();await h.current.params.onSubmit('1234');
   assert(!h.storage.has('sf_kiosk_pending_cancel'));assert.equal(h.current.params.options.length,0);assert.equal(h.cancels,0);
+});
+test('버전 14의 남은 거래는 보류가 서버에 저장된 뒤 새 번호 결제를 허용',async()=>{
+  const old=JSON.stringify({paymentKey:'OLD-KEY',at:1});
+  const h=await fixture({initial:{sf_kiosk_pending:old},recoveryError:new Error('lookup failed'),deferAllowed:true});
+  await h.toOrder();await h.submit();
+  const calls=h.requests.filter(r=>r.body.action==='defer');
+  assert.deepEqual(calls.map(r=>r.body),[{action:'defer',paymentKey:'OLD-KEY',nextPaymentKey:'NEW-KEY'}]);
+  assert.equal(h.payments,1);
+  assert.equal(h.requests.some(r=>r.path.endsWith('/result')&&r.body.paymentKey==='OLD-KEY'),false);
+});
+test('같은 번호 재결제 거절 시 카드창을 열지 않고 원거래를 보존',async()=>{
+  const old=JSON.stringify({paymentKey:'OLD-KEY',at:1});
+  const h=await fixture({initial:{sf_kiosk_pending:old},deferDenied:true});
+  await h.toOrder();await h.submit();
+  assert.equal(h.payments,0);assert.equal(h.storage.get('sf_kiosk_pending'),old);
+  assert.match(h.current.params.title,/이 번호/);
+});
+test('별도 보류 중이던 승인 결과가 돌아오면 원거래에만 보고',async()=>{
+  const response={paymentMethod:'CARD',card:{approvalNumber:'FIXTURE'}};
+  const h=await fixture({deferredEntries:[{paymentKey:'OLD-KEY'}],paymentRecovery:{type:'SUCCESS',response}});
+  await tick();
+  assert.equal(h.payments,0);
+  assert.deepEqual(h.requests.find(r=>r.path.endsWith('/result')).body,{paymentKey:'OLD-KEY',type:'SUCCESS',response});
 });

@@ -8,6 +8,7 @@ import { kstNow } from "../../_lib/admin.js";
 import { splitVat } from "../../_lib/kiosk-products.js";
 import { getKioskProduct, termsJson } from "../../_lib/kiosk-catalog.js";
 import { deviceGate, upsertCustomer, validMobile, maskPhone, makePaymentKey, nextStart, addDuration, kTime } from "../../_lib/kiosk.js";
+import { openKioskReview, kioskReviewMessage } from "../../_lib/kiosk-review.js";
 
 export async function onRequestPost({ request, env }) {
   const { deny, device } = await deviceGate(request, env); if (deny) return deny;
@@ -24,6 +25,9 @@ export async function onRequestPost({ request, env }) {
   if (recent && recent.n >= 30) return json({ ok: false, error: "too-many" }, 429);
 
   const customer = await upsertCustomer(env, phone, { privacy: true });
+  if (await env.DB.prepare(`SELECT 1 ${openKioskReview} LIMIT 1`).bind(customer.id).first()) {
+    return json({ ok: false, error: "previous-payment-review", message: kioskReviewMessage }, 409);
+  }
   const { tax, supplyValue } = splitVat(product.price);
   const paymentKey = makePaymentKey();
   await env.DB.batch([env.DB.prepare(
