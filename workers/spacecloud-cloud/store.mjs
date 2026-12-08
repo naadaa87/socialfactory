@@ -5,6 +5,9 @@ export const schema=[
   `INSERT OR IGNORE INTO cloud_calendar_lock(id) VALUES(1)`,
   `CREATE TABLE IF NOT EXISTS cloud_session (id TEXT PRIMARY KEY, cipher TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cloud_host_login_rejection (id INTEGER PRIMARY KEY CHECK(id=1), session_updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS cloud_host_watch (id INTEGER PRIMARY KEY CHECK(id=1), probe_version INTEGER,
+    probe_after INTEGER NOT NULL DEFAULT 0, browser_version INTEGER, reported_unavailable INTEGER)`,
+  `INSERT OR IGNORE INTO cloud_host_watch(id) VALUES(1)`,
   `CREATE TABLE IF NOT EXISTS cloud_budget (id INTEGER PRIMARY KEY CHECK(id=1), day TEXT NOT NULL DEFAULT '', month TEXT NOT NULL DEFAULT '',
     day_ms INTEGER NOT NULL DEFAULT 0, month_ms INTEGER NOT NULL DEFAULT 0,last_id TEXT)`,
   `INSERT OR IGNORE INTO cloud_budget(id) VALUES(1)`,
@@ -39,13 +42,15 @@ export async function rejectHostSession(env,version) {
    ON CONFLICT(id) DO UPDATE SET session_updated_at=excluded.session_updated_at`).bind(version).run();
 }
 
-export async function loadVersionedHostState(env){
- const row=await env.STATE_DB.prepare(`SELECT cipher FROM cloud_session WHERE ${usableHostSession}`).first();
- return row?{state:await decryptState(row.cipher,env.SESSION_ENCRYPTION_KEY),version:row.cipher}:null;
+export async function loadVersionedHostState(env,{includeRejected=false}={}){
+ const row=await env.STATE_DB.prepare(`SELECT cipher,updated_at,NOT (${usableHostSession}) AS rejected
+   FROM cloud_session WHERE id='spacecloud' AND (?1=1 OR (${usableHostSession}))`).bind(includeRejected?1:0).first();
+ return row?{state:await decryptState(row.cipher,env.SESSION_ENCRYPTION_KEY),version:row.cipher,updatedAt:row.updated_at,rejected:!!row.rejected}:null;
 }
-export async function saveRefreshedHostState(env,state,version,{guard=()=>{}}={}){
+export async function saveRefreshedHostState(env,state,version,{guard=()=>{},verifiedRecovery=false}={}){
  guard();const cipher=await encryptState(onlySpacecloudState(state),env.SESSION_ENCRYPTION_KEY);guard();
- const r=await env.STATE_DB.prepare(`UPDATE cloud_session SET cipher=?1,updated_at=MAX(?2,updated_at+1) WHERE ${usableHostSession} AND cipher=?3`).bind(cipher,Date.now(),version).run();
+ const r=await env.STATE_DB.prepare(`UPDATE cloud_session SET cipher=?1,updated_at=MAX(?2,updated_at+1)
+   WHERE id='spacecloud' AND cipher=?3 AND (?4=1 OR (${usableHostSession}))`).bind(cipher,Date.now(),version,verifiedRecovery?1:0).run();
  return !!r.meta?.changes;
 }
 const initialized=new WeakMap();

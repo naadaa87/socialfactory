@@ -1,7 +1,7 @@
 import { enrichBoardNames } from './board-names.mjs';
 import { isMeteredPlan, isMeteredBudget } from '../../functions/_lib/cloud-budget-policy.js';
 import { QueueClient } from '../../integrations/spacecloud-worker/queue.mjs';
-import { SpacecloudUI } from '../../integrations/spacecloud-worker/spacecloud-ui.mjs';
+import { ROOMS, SpacecloudUI } from '../../integrations/spacecloud-worker/spacecloud-ui.mjs';
 import { collectHostPayments, paymentRequest } from './payments.mjs';
 import { collectHostCalendar, collectHostCalendarAPI, calendarRequest } from './calendar.mjs';
 import { readCheckoutHold } from './checkout-read.mjs';
@@ -13,6 +13,8 @@ import { ensureStore,problem,lockCalendar,unlockCalendar,hostSessionStatus,rejec
 const HOME='https://partner.spacecloud.kr/reservation-calendar?product=140492&space=82026';
 const GUEST_HOME='https://www.spacecloud.kr/auth/login?source=detail-page';
 const LOGIN_MS=300000,CLEANUP_MS=60000;
+const HOST_CHECK_INTERVAL_MS=45000,HOST_REAUTH_RETRY_MS=5*60000,HOST_BROWSER_CHECK_MS=30000;
+const HOST_AUTH_ROOM='r1';
 const accountLabel=env=>env.SPACECLOUD_ACCOUNT_LABEL || '소셜팩토리 건대 (초특가)';
 const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
 function equal(a,b){if(typeof a!=='string' || typeof b!=='string')return false;let diff=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0;}
@@ -112,14 +114,14 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
         live();
         if(kind==='calendar'){
           const snapshots=await collectCalendar(context,calendar.plan,live);
-          await heartbeat();await saveState(env,await context.storageState({indexedDB:true}),{guard:live});
+          await heartbeat();await saveRefreshedHostState(env,await context.storageState({indexedDB:true}),hostVersion,{guard:live});
           await heartbeat();
           return requestCalendar(calendar.config,{action:'sync',complete:true,observed_at:calendar.plan.observed_at,snapshots,transport:'browser'});
         }
         if(kind==='sales'){
           const rows=await collectPayments(context,sales.plan,live);
           await heartbeat();
-          await saveState(env,await context.storageState({indexedDB:true}),{guard:live});
+          await saveRefreshedHostState(env,await context.storageState({indexedDB:true}),hostVersion,{guard:live});
           await heartbeat();
           return requestPayments(sales.config,{action:'sync',complete:true,observed_at:sales.plan.observed_at,rows});
         }
@@ -137,9 +139,15 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
           if(candidate)await promotePublicCandidate(env,candidate,state,{now:now(),guard:live});else await savePublicState(env,state,{guard:live});
           live();return {ok:true,purpose:'guest',saved:true,message:'새 클라우드 브라우저에서 고객 달력 로그인을 확인했습니다.'};
         }
+        if(kind==='hostcheck'){
+          await heartbeat();await driver.openRoom(HOST_AUTH_ROOM);live();await driver.hostMonth();
+          const state=await context.storageState({indexedDB:true});
+          await heartbeat();
+          return {restored:await saveRefreshedHostState(env,state,hostVersion,{verifiedRecovery:true,guard:live})};
+        }
         if(kind==='check'){
           const rooms=[];for(const room of ['r1','r2','r3','r4','r5']){await heartbeat();await driver.openRoom(room);live();await driver.hostMonth();rooms.push(room);}
-          live();await saveState(env,await context.storageState({indexedDB:true}));return {ok:true,read_only:true,rooms};
+          await saveRefreshedHostState(env,await context.storageState({indexedDB:true}),hostVersion,{guard:live});return {ok:true,read_only:true,rooms};
         }
         const result=await execute(job,driver,heartbeat);live();
         if(result.host_login_required)await rejectHostSession(env,hostVersion);
@@ -276,7 +284,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       const activeMs=120000;
       budget=await reserveBudget(env,activeMs+CLEANUP_MS,{now:now()});
       delegated=true;
-      return await runBrowser(env,{kind:'calendar',storageState,token,budget,activeMs,calendar:{plan,config}});
+      return await runBrowser(env,{kind:'calendar',storageState,hostVersion:saved.version,token,budget,activeMs,calendar:{plan,config}});
     } catch(error) {
       if(plan)try{await requestCalendar(config,{action:'error',observed_at:plan.observed_at,error:error.code||'collection-error',retry_after_ms:error.retry_after_ms});}catch{}
       throw error;
@@ -285,6 +293,94 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       await unlockCalendar(env,readToken);
     }
   }
+  async function reportHostWatchStatus(env) {
+    const unavailable=!(await hostSessionStatus(env));
+    const watch=await env.STATE_DB.prepare('SELECT reported_unavailable FROM cloud_host_watch WHERE id=1').first();
+    if(watch.reported_unavailable===Number(unavailable) || (watch.reported_unavailable===null && !unavailable))return;
+    const action=unavailable?'host-login-required':'host-login-restored';
+    const report=await new Queue(queueConfig(env)).request({action});
+    if(report.observed===true)
+      await env.STATE_DB.prepare('UPDATE cloud_host_watch SET reported_unavailable=?1 WHERE id=1').bind(Number(unavailable)).run();
+  }
+
+  async function restoreHostInBrowser(env,saved) {
+    const token=await lockRunner(env,{duration:HOST_BROWSER_CHECK_MS+CLEANUP_MS+30000,now:now()});
+    if(!token)return {busy:true};
+    let budget,delegated=false;
+    try {
+      // A confirmed manual reconnect wins over the last observed rejected session.
+      const current=await loadVersionedHostState(env,{includeRejected:true});
+      if(current?.version!==saved.version || !current.rejected)return {changed:true};
+      configured(env);
+      budget=await reserveBudget(env,HOST_BROWSER_CHECK_MS+CLEANUP_MS,{now:now()});
+      await env.STATE_DB.prepare('UPDATE cloud_host_watch SET browser_version=?1 WHERE id=1').bind(saved.updatedAt).run();
+      delegated=true;
+      return await runBrowser(env,{kind:'hostcheck',storageState:saved.state,hostVersion:saved.version,token,budget,
+        activeMs:HOST_BROWSER_CHECK_MS,publicAvailabilityMode:'public-api-v1'});
+    }finally{
+      if(!delegated){
+        if(budget)await settleBudget(env,budget,{closed:true,notStarted:true,now:now()});
+        await unlockRunner(env,token);
+      }
+    }
+  }
+
+  async function verifyHostSession(env) {
+    const saved=await loadVersionedHostState(env,{includeRejected:true});
+    if(!saved)return;
+    const watch=await env.STATE_DB.prepare('SELECT probe_version,probe_after,browser_version FROM cloud_host_watch WHERE id=1').first();
+    if(watch.probe_version===saved.updatedAt && watch.probe_after>now())return;
+    const defer=delay=>env.STATE_DB.prepare('UPDATE cloud_host_watch SET probe_version=?1,probe_after=?2 WHERE id=1')
+      .bind(saved.updatedAt,now()+delay).run();
+    await defer(HOST_CHECK_INTERVAL_MS);
+    const month=new Date(now()+9*3600000).toISOString().slice(0,7);
+    const scope={space:HOST_AUTH_ROOM,month,product_id:String(ROOMS[HOST_AUTH_ROOM].product)};
+    const deadline=now()+HOST_CHECK_INTERVAL_MS;
+    const live=()=>{if(now()>=deadline)throw problem('host-watch-deadline','호스트 인증 점검의 확인 시간이 지났습니다.');};
+    let proof;
+    try {proof=await collectCalendarAPI(saved.state,{scopes:[scope]},{live});live();}
+    catch(error){
+      if(error?.code!=='host-calendar-login'){
+        const delay=Math.min(86400000,Math.max(HOST_CHECK_INTERVAL_MS,Number(error?.retry_after_ms)||0,
+          saved.rejected?HOST_REAUTH_RETRY_MS:0));
+        await defer(delay);
+        console.info('spacecloud-host-watch','verification-deferred');
+        return;
+      }
+      proof=null;
+    }
+    if(proof?.snapshots?.length===1){
+      if(saved.rejected || proof.changed)
+        await saveRefreshedHostState(env,proof.state,saved.version,{verifiedRecovery:true,guard:live});
+      return;
+    }
+    if(proof!==null)return;
+    await rejectHostSession(env,saved.version);
+    if(watch.browser_version===saved.updatedAt){
+      await defer(HOST_REAUTH_RETRY_MS);
+      return;
+    }
+    try {
+      const recovery=await restoreHostInBrowser(env,saved);
+      if(!recovery.busy)await defer(HOST_REAUTH_RETRY_MS);
+    }catch{
+      await defer(HOST_REAUTH_RETRY_MS);
+      console.info('spacecloud-host-watch','browser-recovery-unavailable');
+    }
+  }
+
+  async function runHostWatchdog(env) {
+    if(env.SPACECLOUD_HOST_AUTH_WATCHDOG!=='true' || env.ENABLED!=='true' || env.ALLOW_WRITES!=='true')return;
+    await ensureStore(env);
+    const readToken=await lockCalendar(env,now());
+    if(readToken){
+      try {await verifyHostSession(env);}
+      catch {console.error('spacecloud-host-watch','verification-unavailable');}
+      finally {await unlockCalendar(env,readToken);}
+    }
+    await reportHostWatchStatus(env);
+  }
+
   async function revalidateGuest(env) {
     await ensureStore(env);await maintenance(env);configured(env);
     const candidate=await loadPublicCandidate(env,{now:now()}),state=candidate?.state || await loadPublicState(env);
@@ -473,7 +569,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       error:{name:String(error?.name || 'Error').slice(0,80),status:error?.status || error?.statusCode || null,code:String(error?.code || '').slice(0,80),message:String(error?.message || '').slice(0,200)}};}
   }
   return {
-    maintenance,runOne,runSource,runCalendar,startLogin,saveLogin,status,
+    maintenance,runOne,runSource,runCalendar,runHostWatchdog,startLogin,saveLogin,status,
     startGuestLogin:(env,options={})=>startLogin(env,{...options,guest:true}),
     saveGuestLogin:(env,id,options={})=>saveLogin(env,id,{...options,guest:true}),
     viewGuestLogin,revalidateGuest,
@@ -524,6 +620,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       catch(error){console.error('spacecloud-cloud','website-maintenance',error.code || 'operation-failed');}
       try {await maintenance(env);}
       catch(error){console.error('spacecloud-cloud','browser-maintenance',error.code || 'operation-failed');return;}
+      const hostWatch=runHostWatchdog(env).catch(()=>console.error('spacecloud-host-watch','notification-retry'));
       const bookingWork=(async()=>{
         if(env.ENABLED==='true' && env.ALLOW_WRITES==='true')try{await runOne(env);}catch(error){console.error('spacecloud-cloud',error.code||'operation-failed');}
         if(env.SPACECLOUD_CLOUD_SALES==='true' && new Date(scheduledTime).getUTCMinutes()%5===0)try{await runSales(env);}catch(error){console.error('spacecloud-cloud','sales',error.code||'operation-failed');}
@@ -540,7 +637,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
           if(env.SPACECLOUD_CLOUD_CALENDAR==='true')try{await runCalendar(env);}catch(error){console.error('spacecloud-cloud','calendar',error.code||'operation-failed');}
         }
       }})();
-      await Promise.all([bookingWork,calendarWork]);
+      await Promise.all([hostWatch,bookingWork,calendarWork]);
     }
   };
 }

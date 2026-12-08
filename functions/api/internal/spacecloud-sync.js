@@ -8,7 +8,7 @@ import { loadSpacecloud } from '../../_lib/spacecloud.js';
 import { refreshCalendarDisplay } from '../../_lib/spacecloud-display.js';
 
 import { scheduleBookingBundleConfirmations } from '../../_lib/booking-bundle-notify.js';
-import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
+import { scheduleBookingNotices,recordBookingHostLoginSignal } from '../../_lib/booking-notify.js';
 
 const gate = (request,env) => !workerAuthorized(request,env) ? json({ok:false,error:'unauthorized'},401)
   : !syncEnabled(env) ? json({ok:false,error:'sync-disabled'},503) : null;
@@ -40,6 +40,10 @@ export async function onRequestPost({request,env,waitUntil}) {
   let body;try {const text=await request.text();if(text.length>300000)return json({ok:false,error:'too-large'},413);body=JSON.parse(text);}catch{return json({ok:false,error:'bad-json'},400);}
   let noticeOptions,invoiceDeferred=false;
   try {
+    if(body?.action==='host-login-required' || body?.action==='host-login-restored') {
+      const observed=await recordBookingHostLoginSignal(env,waitUntil,{restored:body.action==='host-login-restored'});
+      return json({ok:true,observed});
+    }
     await prepareBookings(env);
     // This action deliberately never claims a job. Payment expiry must keep running
     // even when the browser is logged out, quarantined or out of usage allowance.

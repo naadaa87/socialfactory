@@ -4,7 +4,7 @@ import {guestSmsConfig,sendAligoSms} from './guest-sms.js';
 import {prepareBookings,kstTimestamp} from './booking.js';
 import {validPayappUrl} from './booking-payapp.js';
 import {bookingPaymentDeadline,bookingPaymentOpen} from './booking-checkout.js';
-import {assertCloudAdmission} from './booking-cloud-admission.js';
+import {assertCloudAdmission,HOST_LOGIN_REQUIRED} from './booking-cloud-admission.js';
 import {BOOKING_TEMPLATES} from './booking-templates.js';
 import {selectedBookingOptions} from './booking-options.js';
 import {formatBookingStaffSms} from './booking-staff-sms.js';
@@ -90,7 +90,8 @@ const bookingEvents = `
   )
 `;
 
-export async function ensureBookingNotifications(env) {
+const notificationSchemas=new WeakMap();
+async function prepareNotificationSchema(env) {
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS booking_notifications (
     code TEXT NOT NULL, kind TEXT NOT NULL, version INTEGER NOT NULL,
     recipient TEXT NOT NULL, last4 TEXT NOT NULL,
@@ -100,7 +101,21 @@ export async function ensureBookingNotifications(env) {
   await env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_booking_notice_queue ON booking_notifications(state,created_at)').run();
   await env.DB.prepare(`CREATE TABLE IF NOT EXISTS booking_integration_health (
     id INTEGER PRIMARY KEY CHECK(id=1), unavailable INTEGER NOT NULL,
-    incident_at INTEGER NOT NULL, checked_at INTEGER NOT NULL)`).run();
+    incident_at INTEGER NOT NULL, checked_at INTEGER NOT NULL, reason TEXT)`).run();
+  const {results}=await env.DB.prepare('PRAGMA table_info(booking_integration_health)').all();
+  if(!results.some(column=>column.name==='reason')) {
+    try {await env.DB.prepare('ALTER TABLE booking_integration_health ADD COLUMN reason TEXT').run();}
+    catch(error) {if(!/duplicate column/i.test(error.message))throw error;}
+  }
+}
+
+export function ensureBookingNotifications(env) {
+  if(!notificationSchemas.has(env.DB)) {
+    const schema=prepareNotificationSchema(env);
+    notificationSchemas.set(env.DB,schema);
+    schema.catch(()=>notificationSchemas.delete(env.DB));
+  }
+  return notificationSchemas.get(env.DB);
 }
 
 function config(env) {
@@ -141,21 +156,46 @@ export async function bookingNotificationSettings(env) {
   };
 }
 
-async function recordIntegrationHealth(env, unavailable, checkedAt) {
-  await env.DB.prepare(`INSERT INTO booking_integration_health(id,unavailable,incident_at,checked_at) VALUES(1,?1,?2,?2)
+async function recordIntegrationHealth(env,{unavailable,checkedAt,reason=null}) {
+  const result=await env.DB.prepare(`INSERT INTO booking_integration_health(id,unavailable,incident_at,checked_at,reason) VALUES(1,?1,?2,?2,?3)
     ON CONFLICT(id) DO UPDATE SET unavailable=excluded.unavailable,checked_at=excluded.checked_at,
+      reason=CASE WHEN excluded.unavailable=0 THEN NULL WHEN excluded.reason IS NOT NULL THEN excluded.reason
+        WHEN booking_integration_health.unavailable=1 THEN booking_integration_health.reason ELSE NULL END,
       incident_at=CASE WHEN booking_integration_health.unavailable=0 THEN MAX(excluded.incident_at,booking_integration_health.incident_at+1) ELSE booking_integration_health.incident_at END
-    WHERE excluded.checked_at>=booking_integration_health.checked_at`).bind(unavailable ? 1 : 0,checkedAt).run();
+    WHERE excluded.checked_at>=booking_integration_health.checked_at`).bind(unavailable ? 1 : 0,checkedAt,reason).run();
+  return !!Number(result.meta?.changes);
 }
 
-export async function scheduleBookingNotices(env, waitUntil, options = {}) {
-  if (!config(env).start) return;
-  const scope = options.integrationFailed ? {...options,code:systemCode} : options;
-  const task = runBookingNotifications(env,scope).catch(()=>console.error('booking-notifications: queue unavailable'));
+async function checkBookingIntegration(env) {
+  const checkedAt=Date.now();
+  try {await assertCloudAdmission(env);return {unavailable:false,checkedAt};}
+  catch(error) {return {unavailable:true,checkedAt,reason:error?.reason===HOST_LOGIN_REQUIRED ? HOST_LOGIN_REQUIRED : null};}
+}
+
+async function scheduleNoticeTask(env,waitUntil,work) {
+  if(!config(env).start)return;
+  const task=work().catch(()=>console.error('booking-notifications: queue unavailable'));
   if (typeof waitUntil === 'function') {
     try {waitUntil(task);return;}catch {}
   }
   await task;
+}
+
+export function scheduleBookingNotices(env,waitUntil,options={}) {
+  const scope=options.integrationFailed ? {...options,code:systemCode} : options;
+  return scheduleNoticeTask(env,waitUntil,()=>runBookingNotifications(env,scope));
+}
+
+export async function recordBookingHostLoginSignal(env,waitUntil,{restored=false}={}) {
+  if(!config(env).start)return false;
+  const health=await checkBookingIntegration(env);
+  // A delayed worker report must not open an incident after a reconnection.
+  // Only the authenticated current status can confirm the reported outcome.
+  if(restored ? health.unavailable : health.reason!==HOST_LOGIN_REQUIRED)return false;
+  await ensureBookingNotifications(env);
+  if(!await recordIntegrationHealth(env,health))return false;
+  if(!restored)await scheduleNoticeTask(env,waitUntil,()=>processBookingNotifications(env,{code:systemCode,staffOnly:true}));
+  return true;
 }
 
 function slotTime(minutes) {
@@ -179,7 +219,9 @@ function customerNotice(env, booking, kind, template) {
 }
 
 function staffBaseNotice(booking, kind) {
-  if(kind==='sync_outage')return {text:'[소셜팩토리] 대관 연동 장애. 관리자 예약 메뉴에서 클라우드 상태를 확인해 주세요.',long:true};
+  if(kind==='sync_outage')return {text:booking.integration_reason===HOST_LOGIN_REQUIRED
+    ? '[소셜팩토리] 대관 연동 장애. 스페이스클라우드 호스트 로그인 확인이 필요합니다. 어드민 예약 메뉴에서 호스트 로그인 다시 연결 후 저장해 주세요.'
+    : '[소셜팩토리] 대관 연동 장애. 관리자 예약 메뉴에서 클라우드 상태를 확인해 주세요.',long:true};
   if(kind==='paid_delay')return {text:`[소셜팩토리] 결제 후 예약 확정 지연 ${booking.code}. 예약 상태를 확인해 주세요.`,long:true};
   if(kind==='sync_issue')return {text:`[소셜팩토리] 대관 연동 확인 필요 ${booking.code}. 관리자 예약 메뉴를 확인해 주세요.`,long:true};
   if(kind==='review')return {text:`[소셜팩토리] 결제 확인필요 ${booking.code} ${won(booking.amount)}원`};
@@ -296,10 +338,8 @@ async function processBookingNotifications(env,{limit=15,code=null,checkIntegrat
   const targets=staffReady ? staff.map((phone,index)=>({key:'staff'+index,phone})) : [];
   if(customer && !staffOnly)targets.push({key:'customer'});
   if(staffReady && (integrationFailed || (checkIntegration && env.SPACECLOUD_SYNC_ENABLED==='true' && env.SPACECLOUD_BOOKING_OPEN!=='false'))) {
-    const checkedAt=Date.now();
-    let unavailable=integrationFailed;
-    if(!unavailable)try {await assertCloudAdmission(env);}catch {unavailable=true;}
-    await recordIntegrationHealth(env,unavailable,checkedAt);
+    const health=integrationFailed?{unavailable:true,checkedAt:Date.now()}:await checkBookingIntegration(env);
+    await recordIntegrationHealth(env,health);
   }
 
   if(staffOnly && recover && code) {
@@ -365,7 +405,9 @@ async function processBookingNotifications(env,{limit=15,code=null,checkIntegrat
       .bind(job.code,job.kind,job.version,job.recipient).run();
     if(!claim.meta.changes)return;
     const booking=await env.DB.prepare(`${bookingEvents}
-      SELECT b.*,e.checkout_token,e.pay_url,s.code AS sync_code FROM events e
+      SELECT b.*,e.checkout_token,e.pay_url,s.code AS sync_code,
+        CASE WHEN e.notice='sync_outage' THEN (SELECT reason FROM booking_integration_health WHERE id=1 AND incident_at=e.version) END AS integration_reason
+      FROM events e
       LEFT JOIN booking_requests b ON b.code=e.code LEFT JOIN spacecloud_blocks s ON s.code=e.code
       WHERE e.code=? AND e.notice=? AND e.version=?`).bind(job.code,job.kind,job.version).first();
     const isCustomer=job.recipient==='customer';

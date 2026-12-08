@@ -7,6 +7,8 @@ const rateLimit=response=>{
  const delay=raw && Number.isFinite(seconds)?seconds*1000:raw?Date.parse(raw)-Date.now():60000;
  return Object.assign(fail('host-calendar-rate-limit'),{retry_after_ms:Math.max(30000,Number.isFinite(delay)?delay:60000)});
 };
+const isLoginRejection=response=>(response.status===401 || response.status===403)
+ && response.headers.get('cf-mitigated')?.toLowerCase()!=='challenge';
 const iso=compact=>/^\d{8}$/.test(String(compact))?String(compact).replace(/^(\d{4})(\d{2})(\d{2})$/,'$1-$2-$3'):String(compact);
 const endDate=(date,endMin)=>endMin<1440?date:new Date(Date.parse(date+'T00:00:00Z')+86400000).toISOString().slice(0,10);
 export function hostKeys(value){
@@ -73,9 +75,9 @@ export async function collectHostCalendar(context,plan,live=()=>{}){
  const initial=page.waitForResponse(match,{timeout:25000});
  await page.goto(HOST+'/reservation-calendar?product=140492&space=82026',{waitUntil:'domcontentloaded',timeout:25000});
  const observed=await initial;live();
- if(observed.status()!==200)throw fail('host-calendar-login');
+ if(observed.status()!==200)throw fail('host-calendar-http');
  const header=observed.request().headers().authorization;
- if(typeof header!=='string'||!header)throw fail('host-calendar-login');
+ if(typeof header!=='string'||!header)throw fail('host-calendar-auth-shape');
  const result=new Array(plan.scopes.length);let cursor=0;
  await Promise.all(Array.from({length:Math.min(5,plan.scopes.length)},async()=>{
   while(cursor<plan.scopes.length){
@@ -109,10 +111,15 @@ export async function collectHostCalendarAPI(savedState,plan,{fetcher=fetch,live
  const check=()=>{live();if(failed)throw failed;};
  const refresh=()=>refreshTask||=(async()=>{
   check();const token=user.refreshToken||user.accessToken;
-  const r=await fetcher(API+'/partner/users/get_token',{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers:hostAPIHeaders(state,'/partner/users/get_token',token)});
+  const r=await fetcher(API+'/partner/users/get_token',{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers:hostAPIHeaders(state,'/partner/users/get_token',token)})
+   .catch(()=>{throw fail('host-calendar-network');});
   if(r.status===429)throw rateLimit(r);
-  if(r.status!==200){console.info('spacecloud-host-auth','refresh-unavailable',{status:r.status});throw fail('host-calendar-login');}const value=await r.json();check();
-  if(typeof value.token!=='string'||!value.token||value.token.length>16384)throw fail('host-calendar-login');
+  if(r.status!==200){
+   console.info('spacecloud-host-auth','refresh-unavailable',{status:r.status});
+   throw fail(isLoginRejection(r)?'host-calendar-login':'host-calendar-http');
+  }
+  const value=await r.json().catch(()=>{throw fail('host-calendar-auth-shape');});check();
+  if(typeof value?.token!=='string'||!value.token.trim()||value.token.length>16384)throw fail('host-calendar-auth-shape');
   user={...user,accessToken:value.token};entry.value=JSON.stringify(user);
  })();
  const snapshots=new Array(plan.scopes.length);let cursor=0;
@@ -122,9 +129,13 @@ export async function collectHostCalendarAPI(savedState,plan,{fetcher=fetch,live
    const url=new URL(API+'/partner/reservations/calendar');url.searchParams.set('year',s.month.slice(0,4));url.searchParams.set('month',s.month.slice(5));url.searchParams.set('product_id',s.product_id);
    const get=()=>fetcher(url.href,{method:'GET',redirect:'manual',signal:AbortSignal.timeout(15000),headers:hostAPIHeaders(state,url.href,user.accessToken)});
    let r=await get();check();
-   if(r.status===401){await refresh();r=await get();check();}
+   // An initial 403 can be room-specific or an edge response. Confirm only
+   // refusals from refresh or a calendar read using the refreshed credential.
+   if(r.status===401 && isLoginRejection(r)){
+    await refresh();r=await get();check();
+    if(isLoginRejection(r))throw fail('host-calendar-login');
+   }
    if(r.status===429)throw rateLimit(r);
-   if(r.status===401)throw fail('host-calendar-login');
    if(r.status!==200)throw fail('host-calendar-http');
    snapshots[index]=parseHostMonth(await r.json(),s,{checkoutMarker});check();
   }} catch(error){failed ||= error;throw error;}
