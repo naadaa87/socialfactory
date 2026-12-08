@@ -69,6 +69,42 @@ const purchase = (phone) => ({ productId: 'seat-2h', phone, agreePrivacy: true }
 const makeIntent = (f, phone, tok = f.token) => intent({request:f.req('kiosk/intents',tok,purchase(phone)),env:f.env});
 const makeOldTimeout = (f) => f.sqlite.prepare("UPDATE pass_payments SET status='timeout',created_at=datetime('now','+9 hours','-1 day'),fail_reason='결제 응답 확인 필요' WHERE payment_key=?").run(f.key);
 const defer = (f, nextPaymentKey, tok = f.token) => f.request(tok,{paymentKey:f.key,nextPaymentKey,action:'defer'});
+const report = (f, payload, tok = f.token) => result({request:f.req('kiosk/result',tok,{paymentKey:f.key,...payload}),env:f.env});
+
+test('결제 응답 유실을 즉시 한 번만 기록하고 같은 번호를 막되 단말기 보류 대기 시간은 유지', async t => {
+  const f = await fixture(t);
+  const timeout = {type:'TIMEOUT',message:'결제 응답 확인 필요'};
+  assert.equal((await report(f,timeout,f.other)).status,403);
+  assert.equal((await report(f,timeout)).status,200);
+  assert.equal((await report(f,timeout)).status,200);
+
+  const payment = f.sqlite.prepare('SELECT status, fail_reason FROM pass_payments WHERE id=1');
+  assert.deepEqual({...payment.get()},{status:'timeout',fail_reason:'토스 결제 SDK 호출 오류 · 승인 결과 미확인'});
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM kiosk_payment_reviews WHERE resolved_at IS NULL').get().n,1);
+  assert.equal((await makeIntent(f,'01000000000',f.other)).status,409);
+  const next = await makeIntent(f,'01000000001');
+  assert.equal(next.status,200);
+  const {paymentKey} = await next.json();
+  assert.equal((await (await defer(f,paymentKey)).json()).deferred,false);
+
+  f.sqlite.exec("UPDATE pass_payments SET updated_at=datetime('now','+9 hours','-3 minutes') WHERE id=1");
+  const reviews = await adminList({request:f.req('admin/passes?view=payments&status=review','admin-key'),env:f.env});
+  assert.deepEqual((await reviews.json()).results.map(row=>row.payment_key),[f.key]);
+  assert.equal((await (await defer(f,paymentKey)).json()).deferred,true);
+  assert.equal(payment.get().status,'timeout');
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM passes').get().n,0);
+});
+
+for (const type of ['CANCELED','FAILED']) test(`단말기 ${type} 결과가 온 거래를 정리하고 뒤늦은 시간 초과로 되돌리지 않음`, async t => {
+  const f = await fixture(t);
+  assert.equal((await report(f,{type:'TIMEOUT'})).status,200);
+  assert.equal((await (await f.request()).json()).settled,false);
+  assert.equal((await report(f,{type})).status,200);
+  assert.equal((await report(f,{type:'TIMEOUT'})).status,200);
+  assert.deepEqual(await (await f.request()).json(),{ok:true,settled:true,status:type.toLowerCase()});
+  assert.equal((await makeIntent(f,'01000000000')).status,200);
+  assert.equal(f.sqlite.prepare('SELECT COUNT(*) AS n FROM passes').get().n,0);
+});
 
 test('전날 시간 초과 거래는 그대로 두고 다른 번호는 결제 준비, 같은 번호는 다른 단말기에서도 차단',async t=>{
   const f=await fixture(t);makeOldTimeout(f);
@@ -97,10 +133,13 @@ test('진행 중이거나 다른 단말기의 새 거래에 대해 보류 허가
 });
 
 test('보류 거래 승인 응답이 늦게 도착해도 결제와 발급은 원거래에 한 번만 기록',async t=>{
-  const f=await fixture(t);makeOldTimeout(f);
+  const f=await fixture(t);assert.equal((await report(f,{type:'TIMEOUT'})).status,200);
+  f.sqlite.exec("UPDATE pass_payments SET updated_at=datetime('now','+9 hours','-3 minutes') WHERE id=1");
   const next=await (await makeIntent(f,'01000000001')).json();await defer(f,next.paymentKey);
-  const payload={paymentKey:f.key,type:'SUCCESS',response:{paymentMethod:'CARD',card:{approvalNumber:'FIXTURE',timestamp:1}}};
-  for(let i=0;i<2;i++)assert.equal((await result({request:f.req('kiosk/result',f.token,payload),env:f.env})).status,200);
+  const payload={type:'SUCCESS',response:{paymentMethod:'CARD',card:{approvalNumber:'FIXTURE',timestamp:1}}};
+  for(let i=0;i<2;i++)assert.equal((await report(f,payload)).status,200);
+  assert.equal((await report(f,{type:'TIMEOUT'})).status,200);
+  assert.deepEqual(await (await f.request()).json(),{ok:true,settled:true,status:'paid'});
   assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM passes WHERE payment_id=1').get().n,1);
   assert.equal((await makeIntent(f,'01000000000')).status,200);
   assert.deepEqual((await (await listDeferred({request:f.req('kiosk/recovery',f.token),env:f.env})).json()).entries,[]);
