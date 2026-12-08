@@ -140,14 +140,25 @@
   function reserveRecovery(key, value) {
     return sget(key, true).then(function (previous) {
       // 대기 화면에서 시작한 복구와 경쟁하지 않고 같은 복구 완료를 기다립니다.
-      return (previous && key === K_PENDING ? recoverPending(true) : Promise.resolve()).then(function () {
-        return sget(key, true);
-      }).then(function (remaining) {
+      return (previous && key === K_PENDING ? recoverPending(true) : Promise.resolve()).then(function (canDefer) {
+        return sget(key, true).then(function (remaining) { return { remaining: remaining, canDefer: canDefer }; });
+      }).then(function (state) {
+        var remaining = state.remaining;
         if (remaining) {
           var e = new Error("이전 거래를 확인하고 있어요.\n다시 결제하지 말고\n직원에게 문의해 주세요."); e.code = "RECOVERY_PENDING";
           if (key === K_PENDING) {
             var old; try { old = JSON.parse(remaining); } catch (_) {}
-            if (old && old.paymentKey) { logFailure("PAYMENT_RECOVERY_FAILED", old.paymentKey, e); }
+            if (old && old.paymentKey) {
+              if (state.canDefer) {
+                var next = JSON.parse(value);
+                // 서버에 원거래가 보존되고 새 구매 번호가 안전하다고 확인받은 뒤 교체합니다.
+                return api("/api/kiosk/recovery", { action: "defer", paymentKey: old.paymentKey, nextPaymentKey: next.paymentKey }, { timeoutMs: 3000 }).then(function (j) {
+                  if (j.deferred !== true && j.settled !== true) throw e;
+                  return sset(key, value, true);
+                });
+              }
+              logFailure("PAYMENT_RECOVERY_FAILED", old.paymentKey, e);
+            }
           }
           throw e;
         }
@@ -176,7 +187,9 @@
   // 장애 기록에는 전화번호·SDK 응답·PIN·토큰을 넣지 않습니다. paymentKey는 결제 대조를 위해 원문 보관합니다.
   var logSending = false;
   function errorCode(e) {
-    var code = String(e && e.code || (e && e.status ? "HTTP_" + e.status : "UNKNOWN")).toUpperCase();
+    var message = typeof e === "string" ? e : e && e.message;
+    var known = /\b(PAYMENT_NOT_FOUND|INVALID_PARAMS)\b/.exec(String(message || ""));
+    var code = String(e && e.code || (e && e.status ? "HTTP_" + e.status : known ? known[1] : "UNKNOWN")).toUpperCase();
     return /^[A-Z0-9_-]{1,40}$/.test(code) ? code : "SDK_ERROR";
   }
   function flushLogs() {
@@ -345,6 +358,7 @@
     return api("/api/kiosk/intents", { productId: p.id, phone: phone, agreePrivacy: true }).then(function (it) {
       if (version !== screenVersion) return;
       var discount = it.listPrice ? it.listPrice - it.amount : 0;
+      var used = false;
       render("renderOrderPage", {
         localeCode: "ko",
         order: {
@@ -357,12 +371,13 @@
             earned: { label: it.preview.extends ? "연장 후 종료" : "이용 종료", value: it.preview.endsText }
           }
         },
-        onClick: function () { pay(it); },
+        onClick: function () { if (used || paying) return; used = true; pay(it); },
         navbarButton: { label: "번호 수정", onClick: function () { askPhone(p); } },
         onBack: function () { askAgreement(p, phone); }
       });
     }).catch(function (e) {
       if (version !== screenVersion) return;
+      if (e.code === "previous-payment-review") { showPurchaseReview(e.message); return; }
       if (!onAuthError(e)) { toast(e.message && e.status === 400 ? e.message : "결제를 준비하지 못했어요. 다시 시도해 주세요.", "error"); askAgreement(p, phone); }
     });
   }
@@ -380,7 +395,7 @@
     reserveRecovery(K_PENDING, pending).then(function () {
       return Promise.resolve().then(function () { paymentStarted = true; return sdk.payment.requestPayment({
         paymentKey: it.paymentKey, tax: it.payment.tax, supplyValue: it.payment.supplyValue,
-        taxExemptValue: 0, tip: 0, localeCode: "ko",
+        taxExemptValue: 0, tip: 0, localeCode: "ko", timeoutMs: 60000,
         excludePaymentTypes: ["CASH"]          // 무인 매장이라 현금은 받지 않습니다
       }); }).catch(function (e) { logFailure("PAYMENT_RECOVERY_FAILED", it.paymentKey, e); return { type: "TIMEOUT", message: "결제 응답 확인 필요" }; });
     }).then(function (result) {
@@ -390,9 +405,17 @@
       // 고객 전화번호·카드번호는 저장하지 않습니다.
       return rememberPaymentResult(it, result).then(function () { return finishPayment(it, result); });
     }).catch(function (e) {
+      if (e.code === "previous-payment-review") { showPurchaseReview(e.message); return; }
       var recovery = e.code === "RECOVERY_PENDING";
       render("renderResultPage", { type: "image", status: "error", title: paymentStarted ? "거래 결과를 확인해 주세요" : "결제를 시작하지 않았어요", description: recovery || e.code === "STORAGE_UNAVAILABLE" ? e.message : "다시 결제하지 말고\n직원에게 문의해 주세요.", timerMs: 10000, onTimeout: renderIdle, localeCode: "ko", buttons: [{ label: recovery ? "이전 거래 다시 확인" : "처음으로", onClick: recovery ? retryRecovery : renderIdle, closeOnClick: true }] });
     }).finally(function () { paying = false; });
+  }
+  function showPurchaseReview(message) {
+    render("renderResultPage", {
+      type: "image", status: "error", title: "이 번호의 이전 결제를 확인해 주세요",
+      description: message, timerMs: 15000, onTimeout: renderIdle, localeCode: "ko",
+      buttons: [{ label: "처음으로", onClick: renderIdle, closeOnClick: true }]
+    });
   }
   function finishPayment(it, result) {
     if (result.type === "SUCCESS") {
@@ -444,6 +467,30 @@
 
   /* ---------- 응답 유실 복구 (대기 화면으로 돌아올 때마다) ---------- */
   var recoveryTask = null;
+  var nextDeferredLookup = 0;
+  function retrievePayment(key) {
+    var timer;
+    var deadline = new Promise(function (_, reject) {
+      timer = setTimeout(function () { var e = new Error("조회 응답 없음"); e.code = "RECOVERY_LOOKUP_TIMEOUT"; reject(e); }, 4000);
+    });
+    var lookup = Promise.resolve().then(function () { return sdk.payment.getPayment({ paymentKey: key }); });
+    return Promise.race([lookup, deadline]).finally(function () { clearTimeout(timer); });
+  }
+  function retryDeferredPayments() {
+    if (Date.now() < nextDeferredLookup) return;
+    nextDeferredLookup = Date.now() + 60000;
+    api("/api/kiosk/recovery", undefined, { timeoutMs: 3000 }).then(function (j) {
+      // 보류 건이 있어도 신규 결제 화면의 응답을 기다리게 하지 않습니다.
+      return (j.entries || []).reduce(function (chain, entry) {
+        return chain.then(function () {
+          if (paying || !token) return;
+          return retrievePayment(entry.paymentKey).then(function (res) {
+            if (res && res.type === "SUCCESS") return report(entry.paymentKey, res);
+          }).catch(function () { /* 확인은 어드민에 계속 남습니다. */ });
+        });
+      }, Promise.resolve());
+    }).catch(function () { /* 다음 대기 화면에서 다시 확인합니다. */ });
+  }
   function recoveryResult(result) {
     if (!result || ["SUCCESS", "CANCELED", "FAILED"].indexOf(result.type) < 0) return null;
     var saved = { type: result.type };
@@ -471,7 +518,7 @@
     if ((paying && !duringPayment) || !token) return Promise.resolve();
     var recoveryKey = "";
     recoveryTask = sget(K_PENDING, true).then(function (raw) {
-      if (!raw) return;
+      if (!raw) { if (!duringPayment) retryDeferredPayments(); return; }
       var p;
       try { p = JSON.parse(raw); } catch (_) { throw storageError(); }
       if (!p || !p.paymentKey) throw storageError();
@@ -481,13 +528,18 @@
         if (res && ["SUCCESS", "CANCELED", "FAILED"].indexOf(res.type) >= 0) {
           return report(p.paymentKey, res).then(clear);
         }
-        var e = new Error("승인 결과 확인 필요"); e.code = "RECOVERY_UNRESOLVED"; throw e;
+        var e = new Error("승인 결과 확인 필요"); e.code = "RECOVERY_UNRESOLVED";
+        logFailure("PAYMENT_RECOVERY_FAILED", p.paymentKey, e);
+        return !p.result;
       }
       // 이미 서버 보고·이용권 발급까지 끝났으면 SDK 캐시 만료/삭제 실패에도 안전하게 정리합니다.
       return api("/api/kiosk/recovery", { paymentKey: p.paymentKey }, { timeoutMs: 3000 }).catch(function () { return null; }).then(function (j) {
         if (j && j.settled === true) return clear();
         if (p.result) return recovered(p.result);
-        return Promise.resolve().then(function () { return sdk.payment.getPayment({ paymentKey: p.paymentKey }); }).then(recovered);
+        return retrievePayment(p.paymentKey).then(recovered, function (e) {
+          logFailure("PAYMENT_RECOVERY_FAILED", p.paymentKey, e);
+          return true;
+        });
       });
     }).catch(function (e) {
       // PAYMENT_NOT_FOUND는 미승인 확정이 아닙니다. 2분 경과·TIMEOUT·빈 응답만으로 기록을 지우지 않습니다.

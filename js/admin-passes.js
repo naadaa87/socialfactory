@@ -251,13 +251,31 @@
           + "<td>" + custCell(p) + "</td>"
           + "<td>" + esc(p.product_name) + "<small><b>" + won(p.amount) + "</b>" + (p.refund_amount ? " · 환불 " + won(p.refund_amount) : "") + "</small></td>"
           + "<td>" + esc(PAYM[p.pay_method] || p.pay_method || "-") + (p.card_issuer ? " · " + esc(p.card_issuer) : "") + (p.approval_number ? '<small class="mono">승인 ' + esc(p.approval_number) + "</small>" : "") + (p.masked_card ? '<small class="mono">' + esc(p.masked_card) + "</small>" : "") + "</td>"
-          + '<td class="mono">' + esc(p.pass_code || "-") + "</td></tr>";
+          + '<td class="mono">' + esc(p.pass_code || "-") + "</td></tr>"
+          + (p.needs_payment_review ? '<tr><td colspan="6"><details><summary class="small">이전 결제 확인 필요</summary>'
+            + '<form class="form" data-payment-review="' + esc(p.id) + '"><p class="small muted">VAN 원장에서 미승인 또는 승인 취소를 확인한 경우만 기록하세요. 결제·환불 상태는 그대로 보존됩니다.</p>'
+            + '<label class="chk"><input name="confirmed" type="checkbox" required> 미승인 또는 승인 취소를 확인했습니다</label>'
+            + '<label class="small">확인 근거 <input class="input" name="note" maxlength="200" placeholder="예: VAN 조회 시각과 확인 결과" required></label>'
+            + '<button class="btn btn-light btn-sm" type="submit">확인 기록 저장</button></form></details></td></tr>' : p.payment_review_note
+              ? '<tr><td colspan="6"><small>확인 기록 · ' + esc(p.payment_review_resolved_at) + ' · ' + esc(p.payment_review_note) + '</small></td></tr>' : '');
       }).join("") : '<tr><td colspan="6">' + emptyMsg("결제가 없습니다.") + "</td></tr>";
     }).catch(function (e) { if (!guard(e)) box.innerHTML = '<tr><td colspan="6">' + emptyMsg(e.message) + "</td></tr>"; });
   }
   $("#pp-status").addEventListener("change", loadPayments);
   $("#pp-reload").addEventListener("click", loadPayments);
   $("#pp-q").addEventListener("keydown", function (e) { if (e.key === "Enter") loadPayments(); });
+  $("#pp-rows").addEventListener("submit", function (e) {
+    var form = e.target.closest("form[data-payment-review]");
+    if (!form) return;
+    e.preventDefault();
+    var submit = form.querySelector("button[type=submit]");
+    submit.disabled = true;
+    api("/api/admin/passes", { method: "PATCH", body: {
+      action: "confirm-no-charge", paymentId: Number(form.dataset.paymentReview),
+      confirmed: form.elements.confirmed.checked, note: form.elements.note.value.trim()
+    } }).then(function () { toast("확인 기록을 저장했습니다."); loadPayments(); })
+      .catch(onErr).finally(function () { submit.disabled = false; });
+  });
   $("#pp-csv").addEventListener("click", function () {
     if (!PL.length) { toast("내려받을 결제가 없습니다."); return; }
     var cols = ["payment_key", "created_at", "paid_at", "status", "channel", "device_name", "phone_fmt", "customer_name", "product_name", "amount", "refund_amount", "pay_method", "card_issuer", "approval_number", "approved_ts", "masked_card", "pass_code", "test_mode", "fail_reason"];

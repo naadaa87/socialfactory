@@ -368,6 +368,14 @@ CREATE TABLE IF NOT EXISTS kiosk_product_images (
   version INTEGER NOT NULL DEFAULT 1,
   updated_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours'))
 );
+-- 프론트 미확인 거래 보류 및 확인 기록. 실제 결제 상태는 pass_payments에 유지합니다.
+CREATE TABLE IF NOT EXISTS kiosk_payment_reviews (
+  payment_id INTEGER PRIMARY KEY,
+  deferred_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')),
+  resolved_at TEXT,
+  resolution_note TEXT
+);
+
 -- 토스프론트 장애 진단: 결제 식별자만 저장하고 전화번호/응답 원문은 저장하지 않습니다.
 CREATE TABLE IF NOT EXISTS kiosk_error_logs (
   event_id TEXT PRIMARY KEY,
@@ -379,6 +387,7 @@ CREATE TABLE IF NOT EXISTS kiosk_error_logs (
   created_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours'))
 );
 CREATE INDEX IF NOT EXISTS idx_kiosk_error_logs_time ON kiosk_error_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_kiosk_error_logs_payment ON kiosk_error_logs (payment_key, device_id, kind);
 
 -- 프론트 화면 구성 (어드민에서 저장, 다음 구매 시작부터 적용)
 CREATE TABLE IF NOT EXISTS kiosk_ui_settings (

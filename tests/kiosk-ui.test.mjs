@@ -127,6 +127,7 @@ function pluginHarness(initial, gridSupported = true) {
   } } };
   const context = vm.createContext({ window, location: { hostname: 'mock.test', href: 'https://mock.test/plugin/index.html' }, URL, AbortController, setTimeout, clearTimeout, console,
     fetch: async (url, options) => {
+      if (new URL(url).pathname === '/api/kiosk/recovery') return Response.json({ ok: true, entries: [] });
       requests.push({ url, options });
       assert.equal(new URL(url).pathname, '/api/kiosk/products');
       return new Response(JSON.stringify({ ok: true, products: KIOSK_PRODUCTS, layout: remoteLayout }));
