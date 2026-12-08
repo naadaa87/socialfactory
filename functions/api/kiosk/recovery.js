@@ -38,6 +38,7 @@ export async function onRequestPost({ request, env }) {
     const nextKey = clean(b.nextPaymentKey, 64);
     if (!KEY.test(nextKey) || nextKey === key) return json({ ok: false, error: "invalid" }, 400);
     // 원거래를 삭제하거나 결제 결과를 바꾸지 않습니다. 새 거래는 같은 단말기에서 준비한 건만 사용합니다.
+    // 결과 수신 시점에 이미 확인 목록에 등록된 경우에도 같은 대기 시간을 적용합니다.
     const [, next] = await env.DB.batch([
       env.DB.prepare(`INSERT OR IGNORE INTO kiosk_payment_reviews (payment_id)
         SELECT id FROM pass_payments WHERE id = ?1 AND status IN ('pending', 'canceled', 'timeout', 'failed')
@@ -46,7 +47,11 @@ export async function onRequestPost({ request, env }) {
           AND NOT EXISTS (SELECT 1 FROM passes WHERE payment_id = ?1)
           AND EXISTS (SELECT 1 FROM pass_payments WHERE payment_key = ?2 AND device_id = ?3
             AND channel = 'toss_front' AND status = 'pending')`).bind(row.id, nextKey, device.id),
-      env.DB.prepare(`SELECT n.customer_id, EXISTS (SELECT 1 FROM kiosk_payment_reviews WHERE payment_id = ?3) AS deferred
+      env.DB.prepare(`SELECT n.customer_id, EXISTS (
+        SELECT 1 FROM kiosk_payment_reviews kr JOIN pass_payments pp ON pp.id = kr.payment_id
+        WHERE kr.payment_id = ?3 AND (kr.resolved_at IS NOT NULL
+          OR COALESCE(pp.updated_at, pp.created_at) <= datetime('now', '+9 hours', '-2 minutes'))
+      ) AS deferred
         FROM pass_payments n WHERE n.payment_key = ?1 AND n.device_id = ?2 AND n.channel = 'toss_front' AND n.status = 'pending'`).bind(nextKey, device.id, row.id)
     ]);
     const target = next.results?.[0];
