@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { ensureStore,encryptState,decryptState,saveState,loadState,savePublicState,loadPublicState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,reserveBudget,settleBudget,lockRunner,lockSourceRunner,unlockRunner,dailyLimit,monthlyLimit,rollingLimit } from '../store.mjs';
+import { ensureStore,encryptState,decryptState,saveState,loadState,loadVersionedHostState,rejectHostSession,savePublicState,loadPublicState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,reserveBudget,settleBudget,lockRunner,lockSourceRunner,unlockRunner,dailyLimit,monthlyLimit,rollingLimit } from '../store.mjs';
 import { createRunner } from '../runner.mjs';
 import { persistentConnector } from '../connection.mjs';
 import { QueueClient } from '../../../integrations/spacecloud-worker/queue.mjs';
@@ -21,7 +21,7 @@ function fixture(overrides={}) {
       const task=tail.then(async()=>{sqlite.exec('BEGIN');try{const result=[];for(const statement of statements)result.push(await statement.run());sqlite.exec('COMMIT');return result;}catch(error){sqlite.exec('ROLLBACK');throw error;}});
       tail=task.catch(()=>{});return task;
     }};
-  const counters={claims:0,maintenance:0,heartbeats:0,completions:[],launches:0,connects:0,acquires:0,closes:[],disconnects:0,driverInitializations:0,guestVerifications:0,rooms:[],restored:[],contexts:[],storageReads:[],drivers:[],navigations:[],liveViews:[],liveViewTargets:[],popupClicks:0};
+  const counters={claims:0,maintenance:0,heartbeats:0,completions:[],queueRequests:[],launches:0,connects:0,acquires:0,closes:[],disconnects:0,driverInitializations:0,guestVerifications:0,rooms:[],restored:[],contexts:[],storageReads:[],drivers:[],navigations:[],liveViews:[],liveViewTargets:[],popupClicks:0};
   const sessions=new Map();
   let nextSession=0,clock=CLOCK,closeFails=false,knownMissing404=false,launchFails=false,currentJob=job,popupURL='https://accounts.kakao.com/login',callbackIncomplete=false;
   function context(savedState=PRIVATE_STATE){let currentState=structuredClone(savedState);const pages=[],pageWaiters=[];
@@ -41,7 +41,7 @@ function fixture(overrides={}) {
   const BROWSER={async acquire(){counters.acquires++;const id='session-'+(++nextSession);sessions.set(id,{context:context()});return {sessionId:id};},
     async closeSession(id){counters.closes.push(id);if(closeFails)throw new Error('remote closure was not acknowledged');sessions.delete(id);return {status:'closed'};},
     async getSession(id){if(!sessions.has(id) && knownMissing404)throw Object.assign(new Error('no such session'),{status:404});return sessions.has(id)?{sessionId:id,status:'active'}:null;}};
-  class Queue {async claim(){counters.claims++;return currentJob;}async maintenance(){counters.maintenance++;return {ok:true,maintenance:true};}async heartbeat(){counters.heartbeats++;}async complete(claim,result){counters.completions.push({claim,result});return {ok:true};}}
+  class Queue {async request(body){counters.queueRequests.push(body);return {ok:true,observed:true};}async claim(){counters.claims++;return currentJob;}async maintenance(){counters.maintenance++;return {ok:true,maintenance:true};}async heartbeat(){counters.heartbeats++;}async complete(claim,result){counters.completions.push({claim,result});return {ok:true};}}
   class Driver {constructor(ctx,config){this.context=ctx;this.config=config;counters.drivers.push(this);}async initialize(){counters.driverInitializations++;}async openRoom(room){counters.rooms.push(room);}async hostMonth(){return '2026.11';}async verifyGuestLogin(){counters.guestVerifications++;return {guest_ready:true};}}
   const deps={Queue,Driver,now:()=>clock,
     async launch(){counters.launches++;if(launchFails)throw new Error('unknown acquisition result');const {sessionId}=await BROWSER.acquire();return browserFor(sessionId);},
@@ -849,7 +849,7 @@ test('fast server polling rechecks during the minute without a browser or monopo
 });
 
 test('calendar API reads continue while a booking browser owns the runner lock and preserve newer login state',async()=>{
- const {loadVersionedHostState,saveRefreshedHostState}=await import('../store.mjs');
+ const {saveRefreshedHostState}=await import('../store.mjs');
  const f=await ready(fixture({SPACECLOUD_CLOUD_CALENDAR:'true'})),browserToken=await lockRunner(f.env,{now:CLOCK}),calls=[];
  const old=await loadVersionedHostState(f.env),newState={cookies:[{name:'new',value:'NEW_PRIVATE_LOGIN',domain:'partner.spacecloud.kr',path:'/'}],origins:[]};
  await saveState(f.env,newState);
@@ -859,6 +859,149 @@ test('calendar API reads continue while a booking browser owns the runner lock a
  await runner.runCalendar(f.env);
  assert.deepEqual(calls.map(b=>b.action),['begin','sync']);assert.equal(lock(f).token,browserToken);assert.equal(f.counters.launches,0);
  assert.equal(f.sqlite.prepare('SELECT token FROM cloud_calendar_lock WHERE id=1').get().token,null);
+});
+
+const HOST_WATCHDOG={SPACECLOUD_HOST_AUTH_WATCHDOG:'true',PUBLIC_AVAILABILITY_MODE:'public-api-v1'};
+const NEW_HOST_STATE={cookies:[{...PRIVATE_STATE.cookies[0],value:'NEW-PRIVATE-HOST-COOKIE'}],origins:PRIVATE_STATE.origins};
+const NEXT_PROBE_WINDOW=24*60*60000;
+const hostCalendarRejects=()=>{throw Object.assign(new Error('host calendar requires its saved login again'),{code:'host-calendar-login'});};
+const hostNoticeActions=f=>f.counters.queueRequests.map(request=>request.action);
+
+test('the scheduled host watchdog refreshes an idle encrypted profile through one native room scope without a browser',async t=>{
+ const f=await ready(fixture(HOST_WATCHDOG));t.after(()=>f.sqlite.close());
+ f.setJob(null);let probes=0;
+ const runner=createRunner({...f.deps,async collectCalendarAPI(state,plan){
+  probes++;
+  assert.deepEqual(state,PRIVATE_STATE);
+  assert.equal(plan.scopes.length,1);
+  const [scope]=plan.scopes;
+  assert.equal(scope.space,'r1');assert.equal(scope.month,'2026-11');assert.equal(String(scope.product_id),'140236');
+  return {state:NEW_HOST_STATE,snapshots:[{...scope,events:[]}],changed:true};
+ }});
+ await runner.scheduled(f.env,CLOCK);
+ assert.equal(probes,1);
+ assert.deepEqual(await loadState(f.env),NEW_HOST_STATE);
+ assert.deepEqual(await loadPublicState(f.env),PUBLIC_STATE);
+ assert.equal(f.counters.acquires,0);assert.equal(f.counters.launches,0);
+ assert.deepEqual(hostNoticeActions(f),[]);assert.deepEqual(f.counters.completions,[]);
+});
+
+test('a missing host profile opens one outage, a proved login restores it and a later outage opens again',async t=>{
+ const f=fixture(HOST_WATCHDOG);t.after(()=>f.sqlite.close());
+ await ensureStore(f.env);await savePublicState(f.env,PUBLIC_STATE);
+ let probes=0;
+ const runner=createRunner({...f.deps,async collectCalendarAPI(state,plan){
+  probes++;assert.deepEqual(state,PRIVATE_STATE);
+  return {state,snapshots:[{...plan.scopes[0],events:[]}],changed:false};
+ }});
+ await runner.runHostWatchdog(f.env);
+ f.advance(NEXT_PROBE_WINDOW);await runner.runHostWatchdog(f.env);
+ assert.deepEqual(hostNoticeActions(f),['host-login-required']);assert.equal(probes,0);
+ await saveState(f.env,PRIVATE_STATE);
+ f.advance(NEXT_PROBE_WINDOW);await runner.runHostWatchdog(f.env);
+ assert.deepEqual(hostNoticeActions(f),['host-login-required','host-login-restored']);assert.equal(probes,1);
+ f.sqlite.prepare("DELETE FROM cloud_session WHERE id='spacecloud'").run();
+ f.advance(NEXT_PROBE_WINDOW);await runner.runHostWatchdog(f.env);
+ f.advance(NEXT_PROBE_WINDOW);await runner.runHostWatchdog(f.env);
+ assert.deepEqual(hostNoticeActions(f),['host-login-required','host-login-restored','host-login-required']);
+ assert.equal(f.counters.acquires,0);assert.equal(f.counters.launches,0);assert.equal(f.counters.claims,0);
+ assert.deepEqual(await loadPublicState(f.env),PUBLIC_STATE);
+});
+
+test('the host watchdog retries an outage signal until the website acknowledges observing it',async t=>{
+ const f=fixture(HOST_WATCHDOG);t.after(()=>f.sqlite.close());
+ let attempts=0;
+ class ObservingQueue extends f.deps.Queue {
+  async request(body){await super.request(body);return {ok:true,observed:++attempts>1};}
+ }
+ const runner=createRunner({...f.deps,Queue:ObservingQueue});
+ for(let check=0;check<3;check++)await runner.runHostWatchdog(f.env);
+ assert.equal(attempts,2);
+ assert.deepEqual(f.counters.queueRequests,[{action:'host-login-required'},{action:'host-login-required'}]);
+ assert.equal(f.counters.launches,0);assert.equal(f.counters.claims,0);
+});
+
+test('a definitive host rejection with no browser budget alerts once and retains the encrypted profile for recovery',async t=>{
+ const f=await ready(fixture({...HOST_WATCHDOG,DAILY_BROWSER_BUDGET_MS:'0'}));t.after(()=>f.sqlite.close());
+ const original=await loadVersionedHostState(f.env);
+ const runner=createRunner({...f.deps,collectCalendarAPI:hostCalendarRejects});
+ await runner.runHostWatchdog(f.env);
+ f.advance(NEXT_PROBE_WINDOW);await runner.runHostWatchdog(f.env);
+ assert.deepEqual(hostNoticeActions(f),['host-login-required']);
+ assert.equal(await loadState(f.env),null);
+ const retained=await loadVersionedHostState(f.env,{includeRejected:true});
+ assert.equal(retained.rejected,true);assert.equal(retained.version,original.version);assert.deepEqual(retained.state,PRIVATE_STATE);
+ assert.equal(f.counters.acquires,0);assert.equal(f.counters.launches,0);assert.equal(f.counters.claims,0);
+});
+
+test('a transient native host check preserves the accepted profile and leaves the browser closed',async t=>{
+ for(const code of ['host-calendar-network','host-calendar-rate-limit']){
+  const f=await ready(fixture(HOST_WATCHDOG));t.after(()=>f.sqlite.close());
+  const original=await loadVersionedHostState(f.env);
+  const runner=createRunner({...f.deps,async collectCalendarAPI(){throw Object.assign(new Error('temporary provider failure'),{code,retry_after_ms:60000});}});
+  await runner.runHostWatchdog(f.env);
+  assert.deepEqual(await loadVersionedHostState(f.env),original);
+  assert.deepEqual(hostNoticeActions(f),[]);
+  assert.equal(f.counters.acquires,0);assert.equal(f.counters.launches,0);assert.equal(f.counters.claims,0);
+ }
+});
+
+test('a new native proof restores only the matching previously rejected encrypted host profile',async t=>{
+ const f=await ready(fixture(HOST_WATCHDOG));t.after(()=>f.sqlite.close());
+ const original=await loadVersionedHostState(f.env);
+ await rejectHostSession(f.env,original.version);
+ assert.equal(await loadState(f.env),null);
+ let probes=0;
+ const runner=createRunner({...f.deps,async collectCalendarAPI(state,plan){
+  probes++;assert.deepEqual(state,PRIVATE_STATE);
+  return {state,snapshots:[{...plan.scopes[0],events:[]}],changed:false};
+ }});
+ await runner.runHostWatchdog(f.env);
+ assert.equal(probes,1);assert.deepEqual(await loadState(f.env),PRIVATE_STATE);
+ const restored=await loadVersionedHostState(f.env);
+ assert.equal(restored.rejected,false);assert.notEqual(restored.version,original.version);
+ assert(!hostNoticeActions(f).includes('host-login-required'));
+ assert.equal(f.counters.acquires,0);assert.equal(f.counters.launches,0);assert.equal(f.counters.claims,0);
+});
+
+test('a native proof of an older rejected host profile cannot overwrite a concurrently saved login',async t=>{
+ const f=await ready(fixture(HOST_WATCHDOG));t.after(()=>f.sqlite.close());
+ await rejectHostSession(f.env,(await loadVersionedHostState(f.env)).version);
+ let latest;
+ const runner=createRunner({...f.deps,async collectCalendarAPI(state,plan){
+  assert.deepEqual(state,PRIVATE_STATE);
+  await saveState(f.env,NEW_HOST_STATE);latest=await loadVersionedHostState(f.env);
+  return {state,snapshots:[{...plan.scopes[0],events:[]}],changed:false};
+ }});
+ await runner.runHostWatchdog(f.env);
+ assert(latest);assert.deepEqual(await loadVersionedHostState(f.env),latest);
+ assert(!hostNoticeActions(f).includes('host-login-required'));assert.equal(f.counters.launches,0);
+});
+
+test('the host watchdog browser fallback verifies the host month with writes disabled',async t=>{
+ const f=await ready(fixture(HOST_WATCHDOG));t.after(()=>f.sqlite.close());
+ let monthChecks=0;
+ class ReadOnlyHost extends f.deps.Driver {
+  async openRoom(room){assert.equal(this.config.allowWrites,false);await super.openRoom(room);}
+  async hostMonth(){monthChecks++;this.context.setStorageState(NEW_HOST_STATE);return super.hostMonth();}
+ }
+ const runner=createRunner({...f.deps,Driver:ReadOnlyHost,collectCalendarAPI:hostCalendarRejects});
+ await runner.runHostWatchdog(f.env);
+ assert.deepEqual(f.counters.rooms,['r1']);assert.equal(monthChecks,1);
+ assert.deepEqual(await loadState(f.env),NEW_HOST_STATE);
+ assert.equal(f.counters.launches,1);assert.equal(f.counters.closes.length,1);
+ assert.equal(f.counters.claims,0);assert.deepEqual(f.counters.completions,[]);
+ assert(!hostNoticeActions(f).includes('host-login-required'));
+ assert.equal(lock(f).token,null);assert.equal(reservation(f).state,'closed');
+});
+
+test('the host watchdog does no verification or reporting unless explicitly enabled',async t=>{
+ const f=await ready(fixture({PUBLIC_AVAILABILITY_MODE:'public-api-v1'}));t.after(()=>f.sqlite.close());
+ let probes=0;
+ const runner=createRunner({...f.deps,async collectCalendarAPI(){probes++;hostCalendarRejects();}});
+ await runner.runHostWatchdog(f.env);
+ assert.equal(probes,0);assert.deepEqual(await loadState(f.env),PRIVATE_STATE);
+ assert.deepEqual(hostNoticeActions(f),[]);assert.equal(f.counters.launches,0);
 });
 
 test('host reconnect uses a shorter session inside the existing rolling allowance without raising caps',async()=>{

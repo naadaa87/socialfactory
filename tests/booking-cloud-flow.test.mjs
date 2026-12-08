@@ -77,7 +77,7 @@ async function notify(env,code,state,extra={}) {
 }
 const requestCheckout=(env,code,t)=>checkout({request:post('/api/booking/payment-status',{code,t,consent:true}),env});
 const readyCloudStatus=()=>({ok:true,enabled:true,allow_writes:true,login_saved:true,public_login_saved:true,runner:{busy:false,review:false},budget:{utc_day:new Date().toISOString().slice(0,10),utc_month:new Date().toISOString().slice(0,7),daily_limit_ms:2700000,daily_reserved_ms:0,monthly_limit_ms:7200000,monthly_reserved_ms:0,rolling_32d_limit_ms:7200000,rolling_32d_reserved_ms:0}});
-async function withProvider(run,{mode='success',cloudStatus,sms,alimtalk,unapproved=false,checkoutRead,onPayCancel}={}) {
+async function withProvider(run,{mode='success',cloudStatus,sms,alimtalk,unapproved=false,checkoutRead,onPayCancel,onSms}={}) {
   const previous=globalThis.fetch,calls=[];
   globalThis.fetch=async(url,options)=>{
     if(String(url)==='https://runner.example.workers.dev/status'){
@@ -105,6 +105,7 @@ async function withProvider(run,{mode='success',cloudStatus,sms,alimtalk,unappro
     }
     if(sms && String(url)==='https://apis.aligo.in/send/') {
       sms.push(new URLSearchParams(options.body));
+      if(onSms)await onSms();
       return Response.json({result_code:1,msg_id:sms.length,success_cnt:1,error_cnt:0});
     }
     assert.equal(url,'https://api.payapp.kr/oapi/v2');const form=new URLSearchParams(options.body);calls.push(form);
@@ -693,6 +694,105 @@ test('cloud readiness failures produce one staff incident notice until health re
     assert.equal(sms.length,4);
     assert.equal(env.sqlite.prepare("SELECT COUNT(*) n FROM booking_notifications WHERE kind='sync_outage' AND state='accepted'").get().n,4);
   },{sms,cloudStatus(data){data.login_saved=cloudReady;}});
+});
+
+test('authenticated host login signals notify only staff, reject a stale signal, and rearm only on verified health',async()=>{
+  const sms=[],alimtalk=[];
+  let hostSaved=true;
+  await withProvider(async calls=>{
+    const env=enableLifecycleNotices(fixture());
+    await ensureBookingNotifications(env);
+    env.sqlite.exec(`INSERT INTO booking_notifications(code,kind,version,recipient,last4)
+      VALUES('B-UNRELATED','received',0,'customer','5678')`);
+    const signal=(action,token=env.SPACECLOUD_WORKER_TOKEN)=>completeWorker({
+      env,request:post('/api/internal/spacecloud-sync',{action},token)
+    });
+    const health=()=>env.sqlite.prepare('SELECT * FROM booking_integration_health').get();
+    assert.equal((await signal('host-login-required','wrong-token')).status,401);
+    assert.deepEqual(await (await signal('host-login-required')).json(),{ok:true,observed:false});
+    assert.equal(sms.length,0);
+    assert.equal(health(),undefined);
+
+    hostSaved=false;
+    const reports=await Promise.all([signal('host-login-required'),signal('host-login-required')]);
+    assert(reports.every(report=>report.status===200));
+    assert((await Promise.all(reports.map(report=>report.json()))).some(result=>result.observed===true));
+    assert.equal(sms.length,2);
+    assert(sms.every(form=>/호스트 로그인 확인이 필요합니다/.test(form.get('msg'))));
+    assert.equal(health().reason,'host-login-required');
+    const originalIncident=health().incident_at;
+    assert.deepEqual(await (await signal('host-login-restored')).json(),{ok:true,observed:false});
+    assert.equal(health().unavailable,1);
+    assert.equal(health().incident_at,originalIncident);
+
+    hostSaved=true;
+    assert.deepEqual(await (await signal('host-login-restored')).json(),{ok:true,observed:true});
+    assert.equal(health().unavailable,0);
+    assert.equal(health().reason,null);
+    await signal('host-login-required');
+    assert.equal(sms.length,2);
+    assert.equal(health().unavailable,0);
+
+    hostSaved=false;
+    await signal('host-login-required');
+    assert.equal(sms.length,4);
+    assert(health().incident_at>originalIncident);
+    assert.deepEqual(calls,[]);
+    assert.equal(alimtalk.length,0);
+    assert.equal(env.sqlite.prepare("SELECT state FROM booking_notifications WHERE code='B-UNRELATED'").get().state,'queued');
+  },{sms,alimtalk,cloudStatus(data){data.login_saved=hostSaved;}});
+});
+
+test('a previously sent generic incident remains deduplicated as the host cause becomes known',async()=>{
+  const sms=[];
+  let hostSaved=true,lockInReview=true;
+  await withProvider(async()=>{
+    const env=enableLifecycleNotices(fixture());
+    // Production may already have the table from before outage reasons were stored.
+    env.sqlite.exec(`CREATE TABLE booking_integration_health (
+      id INTEGER PRIMARY KEY CHECK(id=1), unavailable INTEGER NOT NULL,
+      incident_at INTEGER NOT NULL, checked_at INTEGER NOT NULL)`);
+    await runBookingNotifications(env,{checkIntegration:true});
+    assert.equal(sms.length,2);
+    assert(sms.every(form=>!form.get('msg').includes('호스트')));
+    const prior=env.sqlite.prepare('SELECT * FROM booking_integration_health').get();
+
+    hostSaved=false;
+    await completeWorker({env,request:post('/api/internal/spacecloud-sync',{action:'host-login-required'},env.SPACECLOUD_WORKER_TOKEN)});
+    const classified=env.sqlite.prepare('SELECT * FROM booking_integration_health').get();
+    assert.equal(classified.reason,'host-login-required');
+    assert.equal(classified.incident_at,prior.incident_at);
+    assert.equal(sms.length,2);
+
+    hostSaved=true;lockInReview=false;
+    await runBookingNotifications(env,{checkIntegration:true});
+    hostSaved=false;
+    await runBookingNotifications(env,{checkIntegration:true});
+    assert.equal(sms.length,4);
+    assert(sms.slice(2).every(form=>/호스트 로그인 확인이 필요합니다/.test(form.get('msg'))));
+  },{sms,cloudStatus(data){data.login_saved=hostSaved;data.runner.review=lockInReview;}});
+});
+
+test('the host login outage response confirms durable recording while SMS delivery runs in the background',async()=>{
+  const sms=[],background=[];
+  let releaseSms;
+  const smsCanFinish=new Promise(resolve=>{releaseSms=resolve;});
+  await withProvider(async()=>{
+    const env=enableLifecycleNotices(fixture());
+    try {
+      const response=await completeWorker({env,waitUntil:task=>background.push(task),
+        request:post('/api/internal/spacecloud-sync',{action:'host-login-required'},env.SPACECLOUD_WORKER_TOKEN)});
+      assert.deepEqual(await response.json(),{ok:true,observed:true});
+      const health=env.sqlite.prepare('SELECT unavailable,reason FROM booking_integration_health').get();
+      assert.equal(health.unavailable,1);
+      assert.equal(health.reason,'host-login-required');
+      assert.equal(background.length,1);
+    }finally{
+      releaseSms();
+      await Promise.all(background);
+    }
+    assert.equal(sms.length,2);
+  },{sms,onSms:()=>smsCanFinish,cloudStatus(data){data.login_saved=false;}});
 });
 
 test('unapproved customer templates remain queued without sending an SMS',async()=>{

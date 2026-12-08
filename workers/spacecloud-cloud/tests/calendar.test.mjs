@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseHostMonth,collectHostCalendar} from '../calendar.mjs';
+import {parseHostMonth,collectHostCalendar,collectHostCalendarAPI} from '../calendar.mjs';
 import {readCheckoutHold} from '../checkout-read.mjs';
 const scope={space:'r2',month:'2026-11',product_id:'140235'};
 const grid=()=>Array.from({length:35},()=>({reservations:[],external_schedules:[]}));
@@ -34,7 +34,6 @@ test('legacy API uppercase field names are normalized just as in the official ho
 });
 
 test('normal calendar reads use the saved server profile directly, refresh expired tokens once, and never send credentials outside the official API',async()=>{
- const {collectHostCalendarAPI}=await import('../calendar.mjs');
  const saved={cookies:[{name:'host_auth',value:'PRIVATE_COOKIE',domain:'.spacecloud.kr',path:'/',expires:-1}],origins:[{origin:'https://partner.spacecloud.kr',localStorage:[{name:'spacecloud__userInfo',value:JSON.stringify({accessToken:'EXPIRED_PRIVATE',refreshToken:'REFRESH_PRIVATE',name:'PRIVATE_PROFILE'})}]}]};
  const scopes=[scope,{...scope,space:'r1',product_id:'140236'}],calls=[];
  const result=await collectHostCalendarAPI(saved,{scopes},{fetcher:async(url,options)=>{
@@ -47,6 +46,60 @@ test('normal calendar reads use the saved server profile directly, refresh expir
  assert.equal(JSON.parse(saved.origins[0].localStorage[0].value).accessToken,'EXPIRED_PRIVATE');
  assert(!JSON.stringify(result.snapshots).includes('PRIVATE'));
  assert.equal(await collectHostCalendarAPI({origins:[]},{scopes}),null);
+});
+
+test('the browser calendar probe reports an unproved login separately from a session rejection',async t=>{
+ for(const [name,status,authorization,code] of [
+  ['an initial server error',503,'PRIVATE_AUTH','host-calendar-http'],
+  ['an initial authentication response during the app restore',401,'PRIVATE_AUTH','host-calendar-http'],
+  ['an unexpected auth header shape',200,undefined,'host-calendar-auth-shape']
+ ])await t.test(name,async()=>{
+  const context={newPage:async()=>({
+   setDefaultTimeout(){},async goto(){},
+   async waitForResponse(){return {status:()=>status,request:()=>({headers:()=>({authorization})})};}
+  })};
+  await assert.rejects(()=>collectHostCalendar(context,{scopes:[scope]}),{code});
+ });
+});
+
+test('only a confirmed rejection of the official host refresh or refreshed credential is a login failure',async t=>{
+ const state={origins:[{origin:'https://partner.spacecloud.kr',localStorage:[{name:'spacecloud__userInfo',value:JSON.stringify({accessToken:'EXPIRED',refreshToken:'REFRESH'})}]}]};
+ const status=(code,headers)=>()=>new Response('',{status:code,headers});
+ const unauthorized=status(401),forbidden=status(403),edgeChallenge=status(403,{'cf-mitigated':'challenge'});
+ const refreshed=()=>Response.json({token:'ROTATED'});
+ const cases=[
+  ['initial 403', [forbidden], 'host-calendar-http', 0],
+  ['initial challenge', [edgeChallenge], 'host-calendar-http', 0],
+  ['refresh 401', [unauthorized,unauthorized], 'host-calendar-login', 1],
+  ['refresh 403', [unauthorized,forbidden], 'host-calendar-login', 1],
+  ['refresh WAF challenge', [unauthorized,edgeChallenge], 'host-calendar-http', 1],
+  ['refresh 502', [unauthorized,status(502)], 'host-calendar-http', 1],
+  ['refresh redirect', [unauthorized,status(302)], 'host-calendar-http', 1],
+  ['refresh rate limit', [unauthorized,status(429,{'Retry-After':'120'})], 'host-calendar-rate-limit', 1],
+  ['refresh network failure', [unauthorized,()=>{throw new TypeError('fetch failed');}], 'host-calendar-network', 1],
+  ['refresh response is not JSON', [unauthorized,()=>new Response('<html>')], 'host-calendar-auth-shape', 1],
+  ['refresh response is JSON null', [unauthorized,()=>Response.json(null)], 'host-calendar-auth-shape', 1],
+  ['refresh response lacks a token', [unauthorized,()=>Response.json({})], 'host-calendar-auth-shape', 1],
+  ['refresh response has a blank token', [unauthorized,()=>Response.json({token:'  '})], 'host-calendar-auth-shape', 1],
+  ['401 after refresh', [unauthorized,refreshed,unauthorized], 'host-calendar-login', 1],
+  ['403 after refresh', [unauthorized,refreshed,forbidden], 'host-calendar-login', 1],
+  ['403 challenge after refresh', [unauthorized,refreshed,edgeChallenge], 'host-calendar-http', 1],
+  ['503 after refresh', [unauthorized,refreshed,status(503)], 'host-calendar-http', 1],
+  ['invalid calendar shape after refresh', [unauthorized,refreshed,()=>Response.json({})], 'host-calendar-shape', 1]
+ ];
+ for(const [name,responses,code,refreshes] of cases)await t.test(name,async()=>{
+  const paths=[];
+  const fetcher=async url=>{
+   const response=responses[paths.length];
+   assert(response,'unexpected extra request');
+   paths.push(new URL(url).pathname);
+   return response();
+  };
+  await assert.rejects(()=>collectHostCalendarAPI(state,{scopes:[scope]},{fetcher}),err=>err.code===code &&
+   (code!=='host-calendar-rate-limit' || err.retry_after_ms===120000));
+  assert.equal(paths.length,responses.length);
+  assert.equal(paths.filter(path=>path==='/partner/users/get_token').length,refreshes);
+ });
 });
 
 test('normal paid reservations use host status and ID so cancelled copies cannot survive stale iCal',()=>{
@@ -62,7 +115,6 @@ test('normal paid reservations use host status and ID so cancelled copies cannot
 });
 
 test('rate limits retain the provider retry delay instead of initiating browser restoration',async()=>{
- const {collectHostCalendarAPI}=await import('../calendar.mjs');
  const state={origins:[{origin:'https://partner.spacecloud.kr',localStorage:[{name:'spacecloud__userInfo',value:JSON.stringify({accessToken:'private'})}]}]};
  await assert.rejects(()=>collectHostCalendarAPI(state,{scopes:[scope]},{fetcher:async()=>new Response('',{status:429,headers:{'Retry-After':'120'}})}),e=>e.code==='host-calendar-rate-limit'&&e.retry_after_ms===120000);
 });
