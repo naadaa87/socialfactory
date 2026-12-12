@@ -39,6 +39,52 @@ test('정상·입차 대기는 문자를 새로 보내지 않고 서버 예외�
  await runSocialfactory({...base,run:async()=>{throw Error('private credential');}});assert.equal(f.sends.length,1);assert(!f.sends[0].get('msg').includes('private credential'));assert.equal(f.data['socialfactory-last-run'].ok,false);
  f.data.credentials=null;await runSocialfactory(base);assert.equal(f.sends.length,1);
 });
+test('차량번호 정정과 입차 확인 지연은 기존 관리자 문자 경로로 주문별 한 번만 전달한다',async t=>{
+ const f=fixture(t),correction='SF261106120000ABCD',late='SF261106120000EFGH';
+ let items=[{oid:correction,reason:'correction'},{oid:late,reason:'arrival'},{oid:'invalid',reason:'arrival'}];
+ t.mock.method(globalThis,'fetch',f.upstream);
+ const options={env:f.env,store:f.store,clientFactory:()=>({}),run:async()=>({ok:true,issues:[]}),site:async action=>{
+  assert.equal(action,'review-alerts');return {items};
+ }};
+ await runSocialfactory(options);
+ items=[{oid:correction,reason:'arrival'},{oid:late,reason:'arrival'}];
+ await runSocialfactory(options);
+ assert.equal(f.sends.length,2);
+ assert.match(f.sends[0].get('msg'),/차량번호 정정/);
+ assert.match(f.sends[1].get('msg'),/10분/);
+ assert(f.sends.every(message=>message.get('receiver')==='01011112222'));
+});
+test('번호가 정정되면 이전 자동 등록의 실패 알림을 버리고 새 번호를 조회한다',async t=>{
+ const f=fixture(t),oid='SF261106120000ABCD';
+ let revision=0,claims=[];
+ t.mock.method(globalThis,'fetch',f.upstream);
+ const site=async(action,args)=>{
+  if(action==='orders')return {items:[{oid,plate_revision:revision}]};
+  if(action==='order')return {order:{plate_revision:revision}};
+  if(action==='review-alerts')return {items:[]};
+  if(action==='claim')claims.push(args.data.plate_revision);
+  if(args.data.plate_revision!==revision)throw Error('번호 정정');
+  return {ok:true};
+ };
+ const options={env:f.env,store:f.store,clientFactory:()=>({}),site};
+ const before=await runSocialfactory({...options,run:async({site,store})=>{
+  await site('orders');
+  store.save('operations',{[oid]:{phase:'claim_requested'}});
+  revision=4;
+  await assert.rejects(()=>site('claim',{oid,data:{}}));
+  await assert.rejects(()=>site('issue',{oid,data:{memo:'이전 번호로 조회'}}));
+  return {ok:true,issues:[{oid,message:'이전 번호로 조회'}]};
+ }});
+ assert.deepEqual(before.issues,[]);
+ assert.equal(f.sends.length,0);
+ await runSocialfactory({...options,run:async({site,store})=>{
+  await site('orders');
+  assert.deepEqual(store.read('operations'),{});
+  await site('claim',{oid,data:{}});
+  return {ok:true,issues:[]};
+ }});
+ assert.deepEqual(claims,[0,4]);
+});
 test('문자 설정·발송 오류는 정상 등록 결과를 바꾸지 않고 상태 화면에서 확인 가능',async t=>{
  const f=fixture(t);f.env.SOCIALFACTORY_PARKING_ADMIN_RECEIVERS='01099998888';let network=0;t.mock.method(globalThis,'fetch',async()=>{network++;throw Error('forbidden');});const r=await runSocialfactory({env:f.env,store:f.store,clientFactory:()=>({}),run:async()=>({ok:true,processed:1,issues:[]})});assert.equal(r.processed,1);assert.equal(network,0);assert.equal(f.data['socialfactory-alert-status'].ok,false);
  const body=JSON.stringify({action:'status',time:Date.now()}),response=await socialfactoryControl(new Request('http://localhost/v1/socialfactory-amano',{method:'POST',headers:{'X-Socialfactory-Signature':createHmac('sha256',f.env.SOCIALFACTORY_RELAY_SECRET).update(body).digest('hex')},body}),f.env,f.store,()=>({})),status=await response.json();assert.equal(status.error_alerts_enabled,false);assert.deepEqual(status.error_alert_receivers,[]);assert(!JSON.stringify(status).includes('01099998888'));

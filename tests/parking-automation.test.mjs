@@ -6,11 +6,64 @@ import {onRequestGet as receipt} from '../functions/api/orders/status.js';
 import {runParkingQueue} from '../functions/_lib/parking-notify.js';
 import {runCycle} from '../deploy/amano-server/worker.mjs';import {DISCOUNTS} from '../deploy/amano-server/client.mjs';
 import {onRequestGet as publicConfig} from '../functions/api/parking/config.js';
+import {onRequestGet as adminList} from '../functions/api/admin/parking.js';
 async function setup(t){const f=await fixture(t);f.env.ALIGO_RELAY_SECRET='local-socialfactory-secret-for-tests-43-characters';f.env.ALIGO_RELAY_URL='https://relay.naranhistory.com/socialfactory/aligo/send';await ensureAutomation(f.env);f.db.exec('UPDATE parking_automation_settings SET enabled=1 WHERE id=1');
  const call=async(action,extra={},secret=f.env.ALIGO_RELAY_SECRET)=>{const body=JSON.stringify({time:Date.now(),action,...extra}),r=await automaticParking({env:f.env,request:new Request('https://socialfactory.test/api/parking/automation/server',{method:'POST',headers:{'X-Socialfactory-Signature':await automationSign(secret,body)},body})});return {status:r.status,body:await r.json()};};
  const multi=()=>f.body({vehicles:[{ticket:'1h',plate:'123가4567',plateConfirm:'123가4567'},{ticket:'2h',plate:'45나6789',plateConfirm:'45나6789'}]});
  const items=o=>f.db.prepare('SELECT * FROM parking_orders WHERE payment_oid=? ORDER BY rowid').all(o.oid);
  return {...f,call,multi,items};}
+test('주차권 결제 상태와 등록 상태를 구분하고 입차 요청 10분 또는 차량번호 정정 요청만 알린다',async t=>{
+ const f=await setup(t),o=await f.purchase();
+ const admin=async()=>{
+  const r=await adminList({env:f.env,request:f.req('/api/admin/parking?q='+o.oid,undefined,{authorization:'Bearer '+f.env.ADMIN_KEY})});
+  assert.equal(r.status,200);return (await r.json()).results[0];
+ };
+ assert.equal((await admin()).registrationLabel,'등록 대상 아님');
+ await f.cb(o);
+ assert.equal((await admin()).registrationLabel,'아마노 입차 확인 대기');
+ f.now(Date.parse('2026-11-04T11:30:00+09:00'));
+ assert.deepEqual((await f.call('review-alerts')).body.items,[]);
+ assert.equal((await f.act(o,'arrival')).status,200);
+ f.now(Date.parse('2026-11-04T11:39:59+09:00'));
+ assert.deepEqual((await f.call('review-alerts')).body.items,[]);
+ f.now(Date.parse('2026-11-04T11:40:00+09:00'));
+ assert.deepEqual((await f.call('review-alerts')).body.items,[{oid:o.oid,reason:'arrival'}]);
+ assert.match((await admin()).registrationLabel,/확인 필요/);
+ assert.equal((await f.act(o,'request',{reason:'취소 문의'})).status,200);
+ assert.deepEqual((await f.call('review-alerts')).body.items,[]);
+ assert.equal((await f.operator(o,'review',{memo:'확인'})).status,200);
+ assert.equal((await f.act(o,'correction-request',{reason:'실제 번호 240보1348'})).status,200);
+ assert.deepEqual((await f.call('review-alerts',{payment_oid:o.oid})).body.items,[{oid:o.oid,reason:'correction'}]);
+ assert.equal((await f.call('review-alerts',{},'bad')).status,403);
+});
+
+test('번호 정정은 검증된 미적용 주문만 변경하고 회차가 바뀐 아마노 작업을 거절한다',async t=>{
+ const f=await setup(t),o=await f.purchase(f.multi()),[a,b]=f.items(o),target={oid:a.oid,token:o.token};
+ const correct={newPlate:'240보1348',newPlateConfirm:'240보1348',correctionReason:'고객 확인',confirmCorrection:true};
+ assert.equal((await f.operator(target,'correct-plate',correct)).status,409);
+ await f.cb(o);
+ assert.equal((await f.operator(target,'memo',{memo:'고객 확인 중'})).status,200);
+ assert.equal(f.items(o)[0].status,'waiting');
+ assert.equal((await f.act(target,'request',{reason:'취소 문의'})).status,200);
+ assert.equal((await f.operator(target,'correct-plate',correct)).status,409);
+ assert.equal((await f.operator(target,'review',{memo:'고객 확인 중'})).status,200);
+ assert.equal((await f.act(target,'correction-request',{reason:'실제 번호 확인'})).status,200);
+ assert.equal((await f.operator(target,'correct-plate',{...correct,newPlate:b.plate,newPlateConfirm:b.plate})).status,409);
+ const before=f.db.prepare('SELECT * FROM orders WHERE oid=?').get(o.oid);
+ assert.equal((await f.operator(target,'correct-plate',correct)).status,200);
+ const [changed,unrelated]=f.items(o);
+ assert.equal(changed.plate,correct.newPlate);
+ assert.equal(changed.memo,'고객 확인 중');
+ assert.ok(changed.reviewed_at);
+ assert.deepEqual(unrelated,b);
+ assert.deepEqual(f.db.prepare('SELECT * FROM orders WHERE oid=?').get(o.oid),before);
+ assert.match(f.db.prepare("SELECT note FROM parking_history WHERE oid=? AND action='correct-plate'").get(a.oid).note,/123가4567 → 240보1348/);
+ const claim={entry_id:'AMANO-NEW',entry_at:'2026-11-04T10:55',plate_confirm:correct.newPlate,confirm_entry:true,free_used:false,confirm_no_free:true};
+ assert.equal((await f.call('claim',{oid:a.oid,data:{...claim,plate_revision:0}})).status,409);
+ assert.equal((await f.call('issue',{oid:a.oid,data:{memo:'이전 번호로 확인',plate_revision:0}})).status,409);
+ assert.equal((await f.call('claim',{oid:a.oid,data:{...claim,plate_revision:changed.version}})).status,200);
+ assert.equal((await f.operator(target,'correct-plate',{...correct,newPlate:'111가2233',newPlateConfirm:'111가2233'})).status,409);
+});
 for(const at of ['2026-11-07T01:30:00+09:00','2026-11-08T03:00:00+09:00','2026-12-25T22:30:00+09:00','2026-11-09T00:00:00+09:00'])test('주말·공휴일·심야 통합 구매부터 차량별 자동 등록·완료 알림까지: '+at,async t=>{
  const f=await setup(t),date=at.slice(0,10);f.now(Date.parse(at));Object.assign(f.settings,{start_min:600,end_min:1080,cutoff_min:1070,holidays:[date]});f.save();
  const cfg=await(await publicConfig({env:f.env})).json();assert.equal(cfg.ready,true);assert.equal(cfg.automationEnabled,true);assert.match(cfg.operation,/매일 24시간/);assert.deepEqual(cfg.holidays,[]);assert.doesNotMatch(cfg.dailyDetails,/야간·운영시간 외|운영자의 등록/);
