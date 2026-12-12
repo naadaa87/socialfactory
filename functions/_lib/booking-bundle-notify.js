@@ -32,13 +32,15 @@ const localMatches=(bundle,rows,code)=>rows.length===bundle.sessions.length && b
   && row.start_min===bundle.start_min && row.end_min===bundle.end_min && row.status==='confirmed'
   && row.amount===session.amount && row.session_amount===session.amount && row.pay_status==='paid'
   && row.refund_amount===0 && row.inquiry_ref===code));
-export async function renameBookingBundle(env,{code,name:input}) {
+export async function renameBookingBundle(env,{code,name:input,expectedCount}) {
   const name=clean(input,40);
   if(!name)throw paymentError('INVALID_BOOKER_NAME','예약자 이름을 입력해 주세요.',400);
   const row=await read(env,code);
   const incomplete=()=>paymentError('BUNDLE_SESSION_REVIEW','결제 상태와 전체 회차의 예약 확정을 먼저 확인해 주세요.');
   if(!paid(row) || row.confirmation_state!=='confirmed')throw incomplete();
   const bundle=details(row),sessions=await sessionRows(env,code);
+  if(expectedCount!==undefined && expectedCount!==sessions.length)
+    throw paymentError('BUNDLE_SESSION_COUNT','회차 수가 변경되었습니다. 예약 상세를 다시 열어 주세요.');
   if(!localMatches(bundle,sessions,code))throw incomplete();
 
   // Check the paid state and every linked row again inside the same D1 transaction.

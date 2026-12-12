@@ -8,14 +8,14 @@ import { ensureSpacecloudSales, attachCalendarPayments, calendarReservationId } 
  * GET    ?from=2026-10-01&to=2026-10-31&status=&space=&pay=&pstatus=&q=   예약 목록 (이용일 순, 최대 3000건)
  * POST   { space, date, start_min, end_min, customer_name, phone, people, purpose, channel,
  *          amount, list_amount, amount_note, pay_method, pay_status, paid_at, memo, inquiry_ref, force }
- * PATCH  { code, action: "update" | "pay" | "unpay" | "cancel" | "restore", ... }
+ * PATCH  { code, action: "update" | "rename" | "pay" | "unpay" | "cancel" | "restore", ... }
  * DELETE { code }   잘못 등록한 예약을 지웁니다 (매출에서도 빠짐)
  *
  * 시간은 이용일 0시부터 센 분(30분 단위)입니다. 14:00 = 840, 다음 날 01:00 = 1500. 한 예약은 최대 24시간.
  * 1~5번룸은 같은 룸 · 같은 시간에 예약이 겹치면 409(conflict)로 알려 주고, force: true 면 그래도 저장합니다.
  * 매출: 결제 완료 · 환불 건의 (금액 − 환불 금액). 결제 전 건은 미수금으로 따로 셉니다.
  */
-import { json, clean, formatPhone } from "../../_lib/auth.js";
+import { json, clean, formatPhone, sameOrigin } from "../../_lib/auth.js";
 import { adminGate, PAY_METHODS, SPACES, ROOM_KEYS, CHANNELS, kstToday, isIsoDate, addDaysIso, dayIndex, makeResCode, hm } from "../../_lib/admin.js";
 
 import { loadSpacecloud, websiteHoldCalendarCodes, filterExternal, mergeCalendarRows } from "../../_lib/spacecloud.js";
@@ -23,17 +23,47 @@ import { isCalendarLinked } from "../../_lib/spacecloud-links.js";
 import { loadCalendarDisplay, refreshCalendarDisplay } from '../../_lib/spacecloud-display.js';
 import { ensureBookingSchema } from '../../_lib/booking-schema.js';
 import { attachSourceSync,guardImportedScheduleChange,guardSourcePaymentRegistration } from '../../_lib/spacecloud-source-sync.js';
+import { renameBookingBundle } from '../../_lib/booking-bundle-notify.js';
 
 const COLS = "id, code, created_at, updated_at, status, space, space_note, date, start_min, end_min, customer_name, phone, people, purpose, channel, amount, list_amount, amount_note, pay_method, pay_status, paid_at, refund_amount, refunded_at, cancel_reason, cancelled_at, inquiry_ref, memo";
 const int = (v) => { const n = typeof v === "number" ? v : parseInt(String(v == null ? "" : v).replace(/[^0-9-]/g, ""), 10); return Number.isFinite(n) ? Math.round(n) : null; };
 const bad = (field, msg) => json({ ok: false, error: "invalid", field, message: msg }, 400);
 async function bookingLinked(env,code) {
   const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_requests'").first();
-  if(exists && await env.DB.prepare('SELECT code FROM booking_requests WHERE code=?1').bind(code).first())return true;
+  if(exists && await env.DB.prepare('SELECT code FROM booking_requests WHERE code=?1').bind(code).first())return {kind:'single',count:1};
   const bundles=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_bundle_sessions'").first();
-  return bundles && await env.DB.prepare('SELECT bundle_code FROM booking_bundle_sessions WHERE reservation_code=?1').bind(code).first();
+  if(!bundles)return null;
+  const bundle=await env.DB.prepare(`SELECT s.bundle_code,
+    (SELECT COUNT(*) FROM booking_bundle_sessions WHERE bundle_code=s.bundle_code) AS count
+    FROM booking_bundle_sessions s WHERE s.reservation_code=?1`).bind(code).first();
+  return bundle && {...bundle,kind:'bundle'};
 }
 const bookingProtection=()=>json({ok:false,error:'booking-payment-linked',message:'홈페이지 결제 예약입니다. 예약 신청·페이앱 화면에서 결제·시간 해제를 함께 처리해 주세요.'},409);
+
+async function renameLinkedReservation(env,code,body) {
+  const name=clean(body.customer_name,40);
+  if(!name)return bad('customer_name','예약자 이름을 입력해 주세요.');
+  try {
+    const link=await bookingLinked(env,code);
+    if(!link || body.expected_count!==link.count)return json({ok:false,error:'booking-link-changed',message:'예약 연결이나 회차 수가 변경되었습니다. 예약 상세를 다시 열어 주세요.'},409);
+    if(link.kind==='bundle') {
+      await renameBookingBundle(env,{code:link.bundle_code,name,expectedCount:link.count});
+    } else {
+      const results=await env.DB.batch([
+        env.DB.prepare(`UPDATE booking_requests SET customer_name=?2,updated_at=datetime('now','+9 hours')
+          WHERE code=?1 AND EXISTS(SELECT 1 FROM reservations WHERE code=?1)`).bind(code,name),
+        env.DB.prepare(`UPDATE reservations SET customer_name=?2,updated_at=datetime('now','+9 hours')
+          WHERE code=?1 AND EXISTS(SELECT 1 FROM booking_requests WHERE code=?1)`).bind(code,name)
+      ]);
+      if(results.some(result=>Number(result.meta?.changes)!==1))return json({ok:false,error:'not-found',message:'연결된 예약을 찾을 수 없습니다.'},404);
+    }
+    return json({ok:true,count:link.count});
+  } catch(error) {
+    if(error.status)return json({ok:false,error:error.code,message:error.message},error.status);
+    console.error('admin-reservation-rename',error?.code || 'db-error');
+    return json({ok:false,error:'db-error',message:'예약자명을 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.'},500);
+  }
+}
 
 async function savedReservation(env,row) {
   if (isCalendarLinked(row)) {
@@ -139,6 +169,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
     const sourceRows = external?.results || [];
     const payments = await attachCalendarPayments(env,rows,{adminSourceRows:sourceRows,sourceRows});
     const linked = await attachSourceSync(env,await adminReservationSyncStatus(env,payments),sourceRows);
+    if(code && linked[0] && !linked[0].external)linked[0]={...linked[0],booking_link:await bookingLinked(env,code)};
     return json({ ok: true, today: kstToday(), results: linked, spacecloud: external && external.info });
   } catch (e) { console.error("res-get", e && e.message); return json({ ok: false, error: "db-error" }, 500); }
 }
@@ -215,14 +246,18 @@ export async function onRequestPost({ request, env }) {
 
 export async function onRequestPatch({ request, env }) {
   const deny = await adminGate(request, env); if (deny) return deny;
-  if(syncEnabled(env))await prepareBookings(env);
   let b; try { b = await request.json(); } catch { return json({ ok: false, error: "bad-json" }, 400); }
   const code = clean(b && b.code, 20);
+  const action = clean(b?.action || "update", 12);
+  if(action==='rename') {
+    if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
+    return renameLinkedReservation(env,code,b);
+  }
+  if(syncEnabled(env))await prepareBookings(env);
   const prev = code && await env.DB.prepare(`SELECT ${COLS} FROM reservations WHERE code = ?1`).bind(code).first();
   if (!prev) return json({ ok: false, error: "not-found" }, 404);
   if (await bookingLinked(env,code)) return bookingProtection();
   await ensureSpacecloudSales(env);
-  const action = clean(b.action || "update", 12);
   const importedLink = await env.DB.prepare("SELECT reservation_id FROM spacecloud_sales WHERE linked_code = ?1").bind(code).first();
   if (importedLink && action !== 'update')
     return bad('amount', '정산 엑셀과 연결된 예약입니다. 결제/환불 변경은 가져오기 기록과 함께 확인해야 합니다.');

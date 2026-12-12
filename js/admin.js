@@ -559,13 +559,14 @@
     DT.code = code; var r = RES[code];
     if (r && r.external) { renderExternalDetail(r); openDrawer("#dr-detail"); return; }
     $("#dt-title").textContent = "예약 " + code;
-    if (r) renderDetail(r); else $("#dt-body").innerHTML = emptyMsg("불러오는 중…");
+    var renderCached = r && r.channel !== "web";
+    if (renderCached) renderDetail(r); else $("#dt-body").innerHTML = emptyMsg("불러오는 중…");
     openDrawer("#dr-detail");
     api("/api/admin/reservations?code=" + encodeURIComponent(code)).then(function (j) {
       var it = (j.results || [])[0];
       if (!it) { if (DT.code === code) $("#dt-body").innerHTML = emptyMsg("예약을 찾을 수 없습니다. 이미 지웠을 수 있습니다."); return; }
       RES[code] = it; if (DT.code === code && !$("#dr-detail").hidden) renderDetail(it);
-    }).catch(function (e) { if (!guard(e) && !r) $("#dt-body").innerHTML = emptyMsg(e.message); });
+    }).catch(function (e) { if (!guard(e) && !renderCached && DT.code === code) $("#dt-body").innerHTML = emptyMsg(e.message); });
   }
   function refundRule(r) {
     var created = Date.parse(String(r.created_at || "").replace(" ", "T") + "+09:00");
@@ -656,12 +657,19 @@
   function renderDetail(r) {
     var tel = String(r.phone || "").replace(/[^0-9+]/g, ""), room = ROOMS[r.space], c = ROOM_KEYS.indexOf(r.space) >= 0 ? calcPrice(r.space, r.date, r.start_min, r.end_min) : null;
     var rule = refundRule(r), sug = r.pay_status === "unpaid" ? 0 : Math.round(r.amount * rule.rate / 100 / 100) * 100;
+    var bookingLink = r.booking_link;
     var h = '<div class="dt-top">' + resStTag(r) + pstTag(r) + '<span class="mono small muted">' + esc(r.code) + "</span></div>"
       + '<div class="dt-when">' + esc(kdateY(r.date)) + " " + esc(timeText(r)) + "<small>" + esc(spaceName(r)) + (room ? " · 최대 " + room.max + "명" : "") + " · " + esc(dur(r.end_min - r.start_min)) + (r.end_min > 1440 ? " · " + esc(kdate(addDays(r.date, 1))) + "까지" : "") + "</small></div>"
       + spacecloudDetailStatus(r) + optionBadges(r) + requestNote(r)
       + (r.spacecloud_sync ? '<div class="alert '+(r.spacecloud_sync.state==='review'?'bad':'')+'">'+esc(r.spacecloud_sync.message)+'</div>' : '')
-      + '<div class="dt-acts"><button class="btn btn-primary btn-sm" type="button" id="dt-edit">수정</button><button class="btn btn-light btn-sm" type="button" id="dt-copy">고객 안내문 복사</button>'
+      + '<div class="dt-acts"><button class="btn btn-primary btn-sm" type="button" id="dt-edit"'
+      + (bookingLink ? ' aria-expanded="false" aria-controls="dt-rename">예약자명 수정' : '>수정')
+      + '</button><button class="btn btn-light btn-sm" type="button" id="dt-copy">고객 안내문 복사</button>'
       + (tel ? '<a class="btn btn-light btn-sm" href="tel:' + esc(tel) + '">전화</a><a class="btn btn-light btn-sm" href="sms:' + esc(tel) + '">문자</a>' : "") + "</div>"
+      + (bookingLink ? '<form id="dt-rename" class="sub-form" hidden><label class="f" for="dt-name">예약자 이름 · 단체'
+        + '<input class="input" id="dt-name" required maxlength="40" value="' + esc(r.customer_name) + '"></label>'
+        + (bookingLink.count > 1 ? '<p class="small muted">이 결제로 예약한 전체 ' + bookingLink.count + '회차의 예약자명이 함께 바뀝니다.</p>' : '')
+        + '<button class="btn btn-primary btn-sm" type="submit">예약자명 저장</button><p class="small" id="dt-rename-status" role="status"></p></form>' : '')
       + '<div class="sec"><h3>예약자</h3>' + kv("이름 · 단체", esc(bookerLabel(r))) + kv("연락처", esc(r.phone || "")) + kv("인원", r.people != null ? esc(r.people + "명") + (room && r.people > room.max ? ' <span class="st bad">최대 ' + room.max + "명 초과</span>" : "") : "")
       + kv("모임 목적", esc(r.purpose || "")) + kv("예약 경로", esc(CHL[r.channel] || "")) + kv("연결 문의", esc(r.inquiry_ref || "")) + "</div>"
       + '<div class="sec"><h3>결제</h3>' + kv("결제 금액", "<b>" + won(r.amount) + "</b>" + (r.list_amount != null && r.list_amount !== r.amount ? ' <small class="muted">요금표 ' + won(r.list_amount) + "</small>" : ""))
@@ -696,7 +704,30 @@
       return api("/api/admin/reservations", { method: "PATCH", body: body }).then(function (j) { RES[r.code] = j.item; renderDetail(j.item); toast(ok); reloadCurrent(); });
     };
     var onErr = function (e) { if (guard(e)) return; if (e.code === "conflict") { if (confirm("같은 시간에 다른 예약이 있습니다: " + (e.data.conflicts || []).map(function (c) { return c.name + " " + c.time; }).join(", ") + "\n그래도 복원할까요?")) act({ action: "restore", force: true }, "예약을 복원했습니다.").catch(onErr); return; } toast(e.message); };
-    $("#dt-edit").addEventListener("click", function () { closeDrawer($("#dr-detail")); openForm(null, r); });
+    $("#dt-edit").addEventListener("click", function () {
+      if (!bookingLink) { closeDrawer($("#dr-detail")); openForm(null, r); return; }
+      var form = $("#dt-rename");
+      form.hidden = !form.hidden;
+      this.setAttribute("aria-expanded", String(!form.hidden));
+      if (!form.hidden) $("#dt-name").focus();
+    });
+    if (bookingLink) $("#dt-rename").addEventListener("submit", function (event) {
+      event.preventDefault();
+      var name = $("#dt-name").value.trim(), status = $("#dt-rename-status"), button = $("button[type=submit]", this);
+      if (!name) { status.textContent = "예약자 이름을 입력해 주세요."; return; }
+      status.textContent = "";
+      button.disabled = true;
+      api("/api/admin/reservations", { method: "PATCH", body: {
+        action: "rename", code: r.code, customer_name: name, expected_count: bookingLink.count
+      } }).then(function (result) {
+        toast(result.count > 1 ? result.count + "회차의 예약자명을 변경했습니다." : "예약자명을 변경했습니다.");
+        reloadCurrent();
+        if (DT.code === r.code && !$("#dr-detail").hidden) openDetail(r.code);
+      }).catch(function (error) {
+        button.disabled = false;
+        if (!guard(error)) status.textContent = error.message;
+      });
+    });
     $("#dt-copy").addEventListener("click", function () { copyText(guideText(r)).then(function () { toast("고객 안내문을 복사했습니다. 카카오톡 · 문자에 붙여 넣으세요."); }, function () { toast("복사하지 못했습니다."); }); });
     var pay = $("#dt-pay"); if (pay) pay.addEventListener("click", function () { pay.disabled = true; act({ action: "pay", pay_method: $("#dt-pm").value, paid_at: $("#dt-pdate").value }, "결제 완료로 바꿨습니다.").catch(function (e) { pay.disabled = false; onErr(e); }); });
     var unpay = $("#dt-unpay"); if (unpay) unpay.addEventListener("click", function () { if (confirm("결제 전(입금 대기)으로 되돌릴까요? 매출에서 빠지고 미수금으로 셉니다.")) act({ action: "unpay" }, "결제 전으로 바꿨습니다.").catch(onErr); });
