@@ -41,16 +41,69 @@ export async function socialfactoryControl(request,env,store,clientFactory,busy=
  }
  return json({ok:false},400);
 }
+function registrationContext(store,site){
+ const revisions=new Map(),staleIssues=new Set();
+ // The site offers only orders without a recorded Amano entry. A corrected plate
+ // starts a new attempt while the shared runner keeps using the same order ID.
+ const scopedSite=async(action,args={})=>{
+  if(action==='orders'){
+   const feed=await site(action,args),ledger=store.read('operations')||{};
+   let changed=false;
+   for(const order of feed.items||[]){
+    if(!Number.isInteger(order.plate_revision))continue;
+    revisions.set(order.oid,order.plate_revision);
+    if(ledger[order.oid]&&order.plate_revision>Number(ledger[order.oid].plate_revision||0)){
+     delete ledger[order.oid];changed=true;
+    }
+   }
+   if(changed)store.save('operations',ledger);
+   return feed;
+  }
+  if(action!=='claim'&&action!=='issue')return site(action,args);
+  const revision=revisions.get(args.oid)??store.read('operations')?.[args.oid]?.plate_revision??0;
+  try{return await site(action,{...args,data:{...args.data,plate_revision:revision}});}
+  catch(error){
+   if(action==='issue'){
+    const current=await site('order',{oid:args.oid}).catch(()=>null);
+    if(current?.order?.plate_revision>revision)staleIssues.add(args.oid);
+   }
+   throw error;
+  }
+ };
+ const scopedStore={read:store.read,save(key,value){
+  if(key==='operations')for(const [oid,entry] of Object.entries(value)){
+   if(revisions.has(oid)&&entry.plate_revision===undefined)entry.plate_revision=revisions.get(oid);
+  }
+  store.save(key,value);
+ }};
+ return {site:scopedSite,store:scopedStore,staleIssues};
+}
 export async function runSocialfactory({env,store,clientFactory,run=runCycle,site,paymentOid}){
  const sf=socialfactoryStore(store);
  const callSite=site||((action,data)=>socialfactorySite(env.SOCIALFACTORY_RELAY_SECRET,action,
-  action==='orders'&&paymentOid?{...data,payment_oid:paymentOid}:data));
+  ['orders','review-alerts'].includes(action)&&paymentOid?{...data,payment_oid:paymentOid}:data));
  const paidTask=runPaidAlerts({env,store,site:callSite,oid:paymentOid});
- if(!sf.read('settings')?.enabled){await paidTask;return {ok:true,enabled:false,processed:0};}
- let result;
- try{if(String(env.SOCIALFACTORY_RELAY_SECRET||'').length<32||!store.read('credentials'))throw Error();result=await run({site:callSite,client:clientFactory(store.read('credentials')),store:sf,isEnabled:()=>sf.read('settings')?.enabled===true});}
- catch{result={ok:false,error:'소셜팩토리 아마노 자동 등록 확인 필요',finished_at:new Date().toISOString(),processed:0};sf.save('last-run',result);}
- await notifySocialfactoryProblems(env,store,result.ok===false?[...(result.issues||[]),{kind:'system',message:result.error||'소셜팩토리 자동 등록 처리 결과 확인 필요'}]:result.issues||[]);
+ const context=registrationContext(sf,callSite);
+ let result={ok:true,enabled:false,processed:0};
+ if(sf.read('settings')?.enabled){
+  try{if(String(env.SOCIALFACTORY_RELAY_SECRET||'').length<32||!store.read('credentials'))throw Error();result=await run({site:context.site,client:clientFactory(store.read('credentials')),store:context.store,isEnabled:()=>sf.read('settings')?.enabled===true});}
+  catch{result={ok:false,error:'소셜팩토리 아마노 자동 등록 확인 필요',finished_at:new Date().toISOString(),processed:0};sf.save('last-run',result);}
+ }
+ const issues=(result.issues||[]).filter(issue=>!context.staleIssues.has(issue.oid));
+ if(result.issues&&issues.length!==result.issues.length){
+  result={...result,issues:[...issues]};sf.save('last-run',result);
+ }
+ if(result.ok===false)issues.push({kind:'system',message:result.error||'소셜팩토리 자동 등록 처리 결과 확인 필요'});
+ if(socialfactoryAlertReceivers(env).length){
+  try{
+   const {items=[]}=await callSite('review-alerts');
+   for(const {oid,reason} of items){
+    if(!/^SF[A-Z0-9]{16}$/.test(oid)||!['correction','arrival'].includes(reason))continue;
+    issues.push({oid,kind:'registration',message:reason==='correction'?'고객이 차량번호 정정을 요청했습니다.':'고객 입차 요청 후 10분이 지났지만 아마노 입차 기록을 확인하지 못했습니다.'});
+   }
+  }catch{ /* The next scheduled cycle retries the review feed. */ }
+ }
+ await notifySocialfactoryProblems(env,store,issues);
  await paidTask;
  return result;
 }
