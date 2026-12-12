@@ -1,0 +1,197 @@
+/* 커뮤니티 리더 모집 (/leaders) — style.css 의 색 · 서체 · 카드 · 폼을 그대로 쓰고 이 페이지에 필요한 것만 더합니다. */
+
+/* ---------- 히어로 ---------- */
+.ld-hero { background: linear-gradient(180deg, #fff 0%, var(--bg) 100%); padding-bottom: 56px; }
+.ld-hero::after { content: ""; position: absolute; right: -120px; top: -140px; width: 460px; height: 460px; border-radius: 50%; background: radial-gradient(circle, var(--blue-25) 0%, rgba(238, 243, 255, 0) 70%); pointer-events: none; }
+.ld-hero-in { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 56px; align-items: center; position: relative; z-index: 1; }
+.ld-hero h1 { font-size: clamp(32px, 4.4vw, 52px); line-height: 1.18; letter-spacing: -0.02em; }
+.ld-hero-sub { margin-top: 18px; font-size: clamp(18px, 2vw, 22px); font-weight: 700; color: var(--blue); line-height: 1.5; }
+.ld-hero .lead { margin-top: 16px; max-width: 620px; }
+.ld-hero .actions { margin-top: 28px; }
+
+.ld-status { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 26px 26px 22px; }
+.ld-status-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ld-badge { display: inline-flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 13px; font-weight: 800; }
+.ld-badge::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, .28); }
+.ld-badge.is-closed { background: var(--grey); color: var(--navy); }
+.ld-badge.is-closed::before { background: var(--navy-80); box-shadow: none; }
+.ld-cohort { padding: 6px 12px; border-radius: 999px; background: var(--blue-25); color: var(--blue-dark); font-size: 13px; font-weight: 700; }
+.ld-status-title { margin-top: 18px; font-size: 13px; font-weight: 800; color: var(--muted); letter-spacing: .02em; }
+.ld-status-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 2px; }
+.ld-status-list li { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px dashed var(--line); font-size: 14.5px; }
+.ld-status-list li:last-child { border-bottom: 0; }
+.ld-status-list b { color: var(--navy); }
+.ld-status-list span { color: var(--muted); }
+.ld-status-meta { margin: 14px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ld-status-meta div { min-width: 0; }
+.ld-status-meta dt { font-size: 12px; color: var(--muted); font-weight: 700; }
+.ld-status-meta dd { margin: 3px 0 0; font-size: 13.5px; font-weight: 700; color: var(--navy); line-height: 1.4; }
+.ld-notice { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--blue-25); color: var(--blue-dark); font-size: 13.5px; font-weight: 600; }
+
+/* ---------- 왜 소셜팩토리 ---------- */
+.ld-why { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border-top: 2px solid var(--navy); }
+.ld-why-item { padding: 28px 24px 8px 0; border-right: 1px solid var(--line); }
+.ld-why-item + .ld-why-item { padding-left: 24px; }
+.ld-why-item:last-child { border-right: 0; }
+.ld-num { display: block; font-family: var(--font-en); font-weight: 800; font-size: 28px; color: var(--blue); letter-spacing: -0.01em; }
+.ld-why-item h3 { font-size: 18px; margin-top: 10px; }
+.ld-why-item p { margin-top: 8px; color: var(--muted); font-size: 14.5px; }
+
+/* ---------- 리더 유형 ---------- */
+.ld-tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.ld-track { display: grid; grid-template-columns: 42% minmax(0, 1fr); background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.ld-track-media { display: block; height: 100%; min-height: 220px; border-radius: 0; }
+.ld-track-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ld-track-body { padding: 24px 24px 22px; }
+.ld-tag { display: inline-block; font-family: var(--font-en); font-size: 11px; font-weight: 800; letter-spacing: .2em; color: var(--blue); }
+.ld-track h3 { font-size: 21px; margin-top: 6px; }
+.ld-track-lead { margin-top: 6px; color: var(--navy-80); font-size: 15px; font-weight: 600; }
+.ld-track dl { margin: 14px 0 0; display: grid; gap: 8px; }
+.ld-track dl div { display: grid; grid-template-columns: 54px minmax(0, 1fr); gap: 8px; font-size: 14px; }
+.ld-track dt { color: var(--muted); font-weight: 700; }
+.ld-track dd { margin: 0; color: var(--navy-80); }
+
+/* ---------- 혜택 ---------- */
+.ld-benefits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.ld-benefit { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 24px; }
+.ld-ic { width: 46px; height: 46px; border-radius: 13px; background: var(--blue-25); color: var(--blue); display: inline-flex; align-items: center; justify-content: center; }
+.ld-ic svg { width: 23px; height: 23px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ld-benefit h3 { font-size: 18px; margin-top: 16px; }
+.ld-benefit p { margin-top: 8px; color: var(--muted); font-size: 14.5px; }
+.ld-benefit p a { color: var(--blue); font-weight: 600; }
+.ld-rate-line { margin-top: 12px !important; padding: 9px 12px; border-radius: 10px; background: var(--blue-25); color: var(--blue-dark) !important; font-weight: 700; font-size: 13.5px !important; }
+
+/* ---------- 성장 단계 ---------- */
+.ld-path { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; counter-reset: none; }
+.ld-stage { position: relative; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 26px 24px 18px; }
+.ld-stage:not(:last-child)::after { content: ""; position: absolute; right: -14px; top: 40px; width: 10px; height: 10px; border-top: 2px solid var(--grey); border-right: 2px solid var(--grey); transform: rotate(45deg); }
+.ld-stage.is-top { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-25); }
+.ld-step-no { font-family: var(--font-en); font-size: 12px; font-weight: 800; letter-spacing: .16em; color: var(--blue); }
+.ld-stage h3 { font-size: 21px; margin-top: 6px; }
+.ld-when { margin-top: 4px; font-size: 13.5px; color: var(--muted); font-weight: 600; }
+.ld-rate { margin: 16px 0 16px; padding: 10px 12px; border-radius: 10px; background: var(--bg); color: var(--navy-80); font-size: 14px; font-weight: 700; }
+.ld-rate.is-set { background: var(--blue); color: #fff; }
+.ld-stage .checks li { font-size: 14.5px; }
+
+/* ---------- 역할 ---------- */
+.ld-role { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; }
+.ld-role-col { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 28px 28px 18px; }
+.ld-role-col h3 { font-size: 19px; margin-bottom: 16px; }
+.ld-role-list { list-style: none; margin: 0; padding: 0; counter-reset: role; display: grid; gap: 14px; }
+.ld-role-list li { counter-increment: role; display: grid; grid-template-columns: 34px minmax(0, 1fr); column-gap: 12px; }
+.ld-role-list li::before { content: counter(role); grid-row: span 2; width: 30px; height: 30px; border-radius: 50%; background: var(--navy); color: #fff; font-family: var(--font-en); font-weight: 800; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.ld-role-list b { font-size: 15.5px; color: var(--navy); }
+.ld-role-list span { color: var(--muted); font-size: 14.5px; margin-top: 2px; }
+.ld-promise { background: var(--bg); }
+.ld-promise .checks li { font-size: 14.5px; }
+.ld-promise a { color: var(--blue); font-weight: 600; }
+
+/* ---------- 모임 아이디어 ---------- */
+.ld-ideas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.ld-idea { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 22px 22px 18px; }
+.ld-idea-key { font-family: var(--font-en); font-weight: 800; font-size: 20px; letter-spacing: .06em; color: var(--navy); }
+.ld-idea-key::after { content: "."; color: var(--blue); }
+.ld-idea ul { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ld-idea li { padding: 6px 11px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 13.5px; font-weight: 600; color: var(--navy-80); }
+
+/* ---------- 지금 열리는 모임 ---------- */
+.ld-groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
+.ld-group { display: block; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; color: inherit; transition: box-shadow .2s ease, transform .2s ease; }
+.ld-group:hover { box-shadow: var(--shadow); transform: translateY(-2px); color: inherit; }
+.ld-group-media { aspect-ratio: 16 / 9; background: var(--blue-25); }
+.ld-group-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ld-group-body { padding: 18px 20px 20px; }
+.ld-group-cat { font-size: 12.5px; font-weight: 700; color: var(--blue); }
+.ld-group h3 { font-size: 17px; margin-top: 4px; }
+.ld-group p { margin-top: 6px; color: var(--muted); font-size: 14px; }
+.ld-group small { display: block; margin-top: 10px; font-size: 13px; color: var(--navy-80); font-weight: 600; }
+
+/* ---------- 지원 절차 ---------- */
+.ld-process { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14px; }
+.ld-process li { position: relative; padding: 22px 18px 20px; border-radius: var(--radius); background: var(--bg); }
+.ld-process li span { font-family: var(--font-en); font-weight: 800; font-size: 13px; letter-spacing: .12em; color: var(--blue); }
+.ld-process h3 { font-size: 17px; margin-top: 8px; }
+.ld-process p { margin-top: 6px; font-size: 14px; color: var(--muted); }
+
+/* ---------- 지원서 ---------- */
+.ld-apply { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 48px; align-items: start; }
+.ld-apply-side { position: sticky; top: calc(var(--nav-h) + 24px); }
+.ld-apply-side .checks li { font-size: 14.5px; }
+.ld-form-wrap { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 32px; box-shadow: var(--shadow); }
+.ld-form { display: block; }
+.ld-fs { border: 0; margin: 0 0 30px; padding: 0 0 26px; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; min-width: 0; }
+.ld-fs:last-of-type { border-bottom: 0; padding-bottom: 0; margin-bottom: 24px; }
+.ld-fs legend { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 800; color: var(--navy); margin-bottom: 18px; padding: 0; }
+.ld-fs legend span { width: 28px; height: 28px; border-radius: 50%; background: var(--blue); color: #fff; font-family: var(--font-en); font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.ld-label { display: block; font-weight: 700; font-size: 14px; margin-bottom: 8px; color: var(--navy); }
+.ld-label .req { color: var(--blue); margin-left: 2px; }
+.ld-label small { font-weight: 500; color: var(--muted); margin-left: 6px; font-size: 12.5px; }
+.field textarea.ld-short { min-height: 96px; }
+
+.ld-choices { display: grid; gap: 8px; }
+.ld-choices-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.ld-choice, .ld-chip { position: relative; cursor: pointer; }
+.field .ld-choice input, .field .ld-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; margin: 0; border: 0; }
+.ld-choice > span { display: block; height: 100%; padding: 13px 14px; border: 1.5px solid var(--line); border-radius: 12px; background: #fff; transition: border-color .15s ease, background .15s ease; }
+.ld-choice b { display: block; font-size: 15px; color: var(--navy); }
+.ld-choice small { display: block; margin-top: 2px; color: var(--muted); font-size: 12.5px; }
+.ld-choice input:checked + span { border-color: var(--blue); background: var(--blue-25); box-shadow: inset 0 0 0 1px var(--blue); }
+.ld-choice input:focus-visible + span, .ld-chip input:focus-visible + span { outline: 3px solid var(--blue-50); outline-offset: 2px; }
+.ld-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ld-chip > span { display: inline-flex; align-items: center; min-height: 42px; padding: 0 16px; border: 1.5px solid var(--line); border-radius: 999px; background: #fff; font-size: 14px; font-weight: 600; color: var(--navy-80); transition: all .15s ease; }
+.ld-chips-days .ld-chip > span { min-width: 46px; justify-content: center; padding: 0 12px; }
+.ld-chip input:checked + span { border-color: var(--blue); background: var(--blue); color: #fff; }
+.ld-submit { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.ld-submit .btn[disabled] { opacity: .6; cursor: progress; }
+.ld-closed { padding: 18px 20px; border-radius: 12px; background: var(--bg); border: 1px solid var(--line); margin-bottom: 20px; }
+.ld-closed h3 { font-size: 17px; }
+.ld-closed p { margin-top: 6px; color: var(--muted); font-size: 14.5px; }
+.ld-form.is-closed { opacity: .45; pointer-events: none; }
+.ld-done { text-align: center; padding: 24px 8px 8px; }
+.ld-done:focus { outline: none; }
+.ld-done-ic { width: 64px; height: 64px; border-radius: 50%; background: var(--blue-25); color: var(--blue); display: inline-flex; align-items: center; justify-content: center; }
+.ld-done-ic svg { width: 34px; height: 34px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ld-done h3 { font-size: 22px; margin-top: 16px; }
+.ld-done p { margin-top: 8px; color: var(--muted); }
+.ld-done p b { color: var(--navy); font-family: var(--font-en); letter-spacing: .04em; }
+.ld-done .actions { justify-content: center; margin-top: 20px; }
+
+/* ---------- FAQ · 마지막 ---------- */
+.ld-faq-wrap { max-width: 880px; }
+.ld-final-box { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; justify-content: space-between; padding: 36px 40px; border-radius: var(--radius); background: var(--blue); color: #fff; }
+.ld-final-box .eyebrow { color: rgba(255, 255, 255, .8); }
+.ld-final-box .h2 { color: #fff; }
+.ld-final-box p { margin-top: 10px; color: rgba(255, 255, 255, .85); }
+.ld-final-box .btn-primary { background: #fff; color: var(--blue); border-color: #fff; }
+.ld-final-box .btn-primary:hover { background: var(--blue-25); color: var(--blue-dark); }
+
+/* ---------- 반응형 ---------- */
+@media (max-width: 1080px) {
+  .ld-hero-in { grid-template-columns: minmax(0, 1fr) 340px; gap: 36px; }
+  .ld-process { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ld-ideas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ld-track { grid-template-columns: 1fr; }
+  .ld-track-media { min-height: 0; aspect-ratio: 16 / 8; }
+  .ld-apply { grid-template-columns: 1fr; gap: 28px; }
+  .ld-apply-side { position: static; }
+}
+@media (max-width: 900px) {
+  .ld-hero-in { grid-template-columns: 1fr; }
+  .ld-why { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ld-why-item, .ld-why-item + .ld-why-item { padding: 22px 16px 12px 0; border-right: 0; border-bottom: 1px solid var(--line); }
+  .ld-benefits, .ld-path, .ld-groups { grid-template-columns: 1fr; }
+  .ld-stage:not(:last-child)::after { right: auto; left: 50%; top: auto; bottom: -14px; transform: rotate(135deg); }
+  .ld-role { grid-template-columns: 1fr; }
+  .ld-choices-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 600px) {
+  .ld-tracks { grid-template-columns: 1fr; }
+  .ld-why { grid-template-columns: 1fr; }
+  .ld-process { grid-template-columns: 1fr; }
+  .ld-ideas { grid-template-columns: 1fr; }
+  .ld-fs { grid-template-columns: 1fr; }
+  .ld-form-wrap { padding: 22px 18px; }
+  .ld-status { padding: 22px 20px 18px; }
+  .ld-status-meta { grid-template-columns: 1fr 1fr; }
+  .ld-final-box { padding: 28px 22px; }
+}

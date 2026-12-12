@@ -47,6 +47,7 @@
 - [모임 도구 · 게임](https://socialfactory.co.kr/play): 타이머, 팀 나누기, 대화 카드 등 가입 없이 쓰는 진행 도구
 - [매거진](https://socialfactory.co.kr/magazine): 공간 고르는 법과 모임 진행 노하우 (RSS: https://socialfactory.co.kr/rss.xml)
 - [커뮤니티](https://socialfactory.co.kr/community): 소셜팩토리를 이용하는 모임 소개와 자유게시판
+- [커뮤니티 리더 모집](https://socialfactory.co.kr/leaders): 소셜팩토리에서 정기 모임 · 원데이 모임 · 클래스를 여는 리더(모임장) 모집. 리더 유형 4가지, 단계별 혜택, 지원서
 - [브랜드 스토리](https://socialfactory.co.kr/story) · [대표 이야기](https://socialfactory.co.kr/founder) · [지난 기록 2015–2021](https://socialfactory.co.kr/history)
 
 ## 알아 둘 점

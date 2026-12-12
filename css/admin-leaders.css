@@ -1,0 +1,27 @@
+/* 관리자 — 리더 지원 (#view-leaders). 기존 관리자 화면 스타일(admin.css · admin-community.css)을 그대로 쓰고 필요한 것만 더합니다. */
+#view-leaders .ld-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#view-leaders .ld-tabs { margin-bottom: 14px; }
+#view-leaders .ld-row { cursor: pointer; }
+#view-leaders .ld-row:hover td { background: var(--blue-25); }
+#view-leaders .ld-row td b, #view-leaders .ld-row td small { display: block; }
+#view-leaders .ld-row td small { color: var(--muted); }
+#view-leaders .ld-acts { white-space: nowrap; }
+.ld-set-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; margin: 6px 0 18px; }
+.ld-set-grid .full { grid-column: 1 / -1; }
+.ld-set-h { font-size: 15px; margin: 8px 0 4px; }
+.ld-head { display: grid; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.ld-head h3 { font-size: 19px; margin: 0; }
+.ld-head p { margin: 0; }
+.ld-dl { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px 14px; margin: 0 0 16px; font-size: 13.5px; }
+.ld-dl dt { color: var(--muted); font-weight: 700; }
+.ld-dl dd { margin: 0; word-break: break-word; }
+.ld-intro { white-space: pre-wrap; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r); padding: 12px 14px; font-size: 14px; line-height: 1.65; margin: 0 0 16px; }
+.ld-sub { font-size: 14px; margin: 18px 0 8px; }
+.ld-status-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ld-status-btns .btn.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.ld-stage-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ld-stage-btns .btn.on { background: var(--blue); color: #fff; border-color: var(--blue); }
+.ld-others { margin: 0; padding-left: 18px; font-size: 13px; }
+.btn.ld-bad { color: var(--red); }
+@media (max-width: 1180px) { #view-leaders .ld-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .ld-set-grid { grid-template-columns: 1fr; } .ld-dl { grid-template-columns: 1fr; } #view-leaders .ld-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

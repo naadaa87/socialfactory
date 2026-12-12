@@ -46,7 +46,7 @@ export const CATEGORIES = {
 
 /* 본문 안에서 쓸 수 있는 내부 주소 — 이 목록에 없는 / 주소는 검사에서 오류로 잡습니다 */
 const ROUTES = ['/', '/space', '/pricing', '/booking', '/guide', '/contact', '/about', '/story', '/founder', '/history',
-  '/family', '/shop', '/program', '/parking', '/tour', '/magazine', '/guest-orders', '/terms', '/privacy', '/play', '/community', ...LANDING_ROUTES];
+  '/family', '/shop', '/program', '/leaders', '/parking', '/tour', '/magazine', '/guest-orders', '/terms', '/privacy', '/play', '/community', ...LANDING_ROUTES];
 
 /* AI 같은 말투나 과장 표현 — 검사에서 경고(일부는 오류)로 알려 줍니다 */
 const BANNED = [
@@ -378,8 +378,8 @@ function ctaBlock(kind) {
       `<a class="btn btn-primary" href="/booking">방과 일정 골라 예약 신청</a><a class="btn btn-outline" href="/pricing#estimate">예상 금액 계산</a>${kk('카카오톡 문의')}`],
     work: ['혼자 일하거나 공부할 자리를 찾고 있다면', '코워킹은 현장 무인 키오스크에서 이용권을 골라 바로 쓰고, 독립사무실은 월 단위로 상담 후 이용합니다.',
       `<a class="btn btn-primary" href="/coworking">코워킹 안내</a><a class="btn btn-outline" href="/office">독립사무실 안내</a>${kk('카카오톡 문의')}`],
-    host: ['소셜팩토리에서 모임이나 클래스를 열고 싶다면', '강사, 호스트, 모임장과 함께 공간과 시간, 운영 방식을 맞춰 갑니다. 정기 클래스나 제휴는 따로 조건을 안내해 드립니다.',
-      `<a class="btn btn-primary" href="/program#host">함께하는 방법 보기</a><a class="btn btn-outline" href="/contact?purpose=partner#inquiry">제휴 · 협업 문의</a>${kk('카카오톡으로 미팅 요청')}`],
+    host: ['소셜팩토리에서 모임이나 클래스를 열고 싶다면', '좋아하는 주제로 모임을 여는 커뮤니티 리더를 찾고 있습니다. 선정된 리더는 리더 요율로 룸을 쓰고, 모임 홍보와 운영 도구를 함께 지원받습니다.',
+      `<a class="btn btn-primary" href="/leaders">커뮤니티 리더 지원하기</a><a class="btn btn-outline" href="/program#host">강의 · 제휴 안내</a>${kk('카카오톡으로 물어보기')}`],
     story: ['소셜팩토리 건대에서 이어지는 이야기', '2015년 홍대에서 시작한 소셜팩토리는 지금 건대입구역 근처 한아름건물 4층 한 층 전체를 운영합니다. 공간과 이용 방법을 먼저 둘러보세요.',
       `<a class="btn btn-primary" href="/space">공간 안내 보기</a><a class="btn btn-outline" href="/story">브랜드 스토리</a>${kk('카카오톡 문의')}`]
   };
