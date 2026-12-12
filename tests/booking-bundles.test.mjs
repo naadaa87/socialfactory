@@ -6,6 +6,7 @@ import { sha256Hex } from '../functions/_lib/auth.js';
 import { ensurePayappSales, payappOnlySummary } from '../functions/_lib/payapp-sales.js';
 import { onRequestGet as readSales } from '../functions/api/admin/sales.js';
 import { onRequestGet as readAdmin, onRequestPost as admin } from '../functions/api/admin/booking-bundles.js';
+import { onRequestGet as readReservation, onRequestPatch as editReservation } from '../functions/api/admin/reservations.js';
 import { onRequestGet as read, onRequestPost as checkout } from '../functions/api/booking/payment-status.js';
 import { onRequestPost as feedback } from '../functions/api/booking/payapp-feedback.js';
 
@@ -17,6 +18,17 @@ const post = (path,body,authorized) => new Request(origin+path,{method:'POST',he
   origin,'Content-Type':'application/json',...(authorized ? { authorization:'Bearer test-admin' } : {})
 },body:JSON.stringify(body)});
 const adminPath = '/api/admin/booking-bundles', checkoutPath = '/api/booking/payment-status';
+const reservationsPath = '/api/admin/reservations';
+function reservationEdit(env,body,{authorized=true,requestOrigin=origin}={}) {
+  const headers={'Content-Type':'application/json',origin:requestOrigin};
+  if(authorized)headers.authorization='Bearer test-admin';
+  return editReservation({env,request:new Request(origin+reservationsPath,{method:'PATCH',headers,body:JSON.stringify(body)})});
+}
+function reservationDetail(env,code) {
+  return readReservation({env,request:new Request(origin+reservationsPath+'?code='+encodeURIComponent(code),{
+    headers:{authorization:'Bearer test-admin'}
+  })});
+}
 
 function fixture(t) {
   t.mock.method(Date,'now',()=>now);
@@ -345,10 +357,51 @@ test('an administrator can correct the name on every reservation linked to one c
   assert.deepEqual(payment(),paidBefore);
   assert.equal(sends.length,1);
 
+  const detail=await reservationDetail(f.env,before[0].code);
+  assert.equal(detail.status,200);
+  assert.equal((await detail.json()).results[0].booking_link.count,9);
+  const rename={action:'rename',code:before[0].code,customer_name:'일자별 예약에서 변경',expected_count:9};
+  assert.equal((await reservationEdit(f.env,{...rename,expected_count:1})).status,409);
+  assert(sessions().every(row=>row.customer_name==='새 예약자'));
+  assert.equal((await reservationEdit(f.env,rename)).status,200);
+  assert(sessions().every(row=>row.customer_name===rename.customer_name));
+  assert.equal(f.db.prepare('SELECT booker_name FROM booking_bundles WHERE code=?').get(invoice.code).booker_name,rename.customer_name);
+  assert.deepEqual(unchanged(sessions()),before);
+  assert.deepEqual(payment(),paidBefore);
+  assert.equal(sends.length,1);
+
   f.db.prepare("UPDATE reservations SET status='cancelled' WHERE code=?").run(before[0].code);
   assert.equal((await f.adminCall({...body,name:'변경 금지'})).status,409);
-  assert(sessions().every(row=>row.customer_name==='새 예약자'));
-  assert.equal(f.db.prepare('SELECT booker_name FROM booking_bundles WHERE code=?').get(invoice.code).booker_name,'새 예약자');
+  assert.equal((await reservationEdit(f.env,{...rename,customer_name:'변경 금지'})).status,409);
+  assert(sessions().every(row=>row.customer_name===rename.customer_name));
+  assert.equal(f.db.prepare('SELECT booker_name FROM booking_bundles WHERE code=?').get(invoice.code).booker_name,rename.customer_name);
+});
+
+test('the reservation detail can rename a single paid website booking without changing payment or schedule',async t=>{
+  const f=fixture(t),code='B-NAME-TEST';
+  f.db.prepare(`INSERT INTO booking_requests(code,submission_id,fingerprint,status,room,date,start_min,end_min,people,
+    customer_name,phone,purpose,amount,consent,notice_version,payment_status,payment_id,paid_at)
+    VALUES(?,?,?,'confirmed','r3',?,600,780,4,'기존 이름','01012345678','모임',60000,1,'test','paid','1234','2026-12-02 11:00:00')`)
+    .run(code,code,code,dates[0]);
+  f.db.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,inquiry_ref,channel,amount,pay_method,pay_status)
+    VALUES(?,'confirmed','r3',?,600,780,'기존 이름',?,'web',60000,'card_online','paid')`).run(code,dates[0],code);
+  const detail=await reservationDetail(f.env,code);
+  assert.equal(detail.status,200);
+  assert.deepEqual((await detail.json()).results[0].booking_link,{kind:'single',count:1});
+  const booking=()=>f.db.prepare('SELECT * FROM booking_requests WHERE code=?').get(code);
+  const reservation=()=>f.db.prepare('SELECT * FROM reservations WHERE code=?').get(code);
+  const otherFields=({customer_name,updated_at,...row})=>row;
+  const before=[otherFields(booking()),otherFields(reservation())];
+  const body={action:'rename',code,customer_name:'새 예약자',expected_count:1,amount:1,date:dates[1]};
+  assert.equal((await reservationEdit(f.env,body,{authorized:false})).status,401);
+  assert.equal((await reservationEdit(f.env,body,{requestOrigin:'https://other.test'})).status,403);
+  assert.equal((await reservationEdit(f.env,{...body,customer_name:'   '})).status,400);
+  assert.equal((await reservationEdit(f.env,{...body,action:'update'})).status,409);
+  assert.equal((await reservationEdit(f.env,body)).status,200);
+  assert.equal(booking().customer_name,body.customer_name);
+  assert.equal(reservation().customer_name,body.customer_name);
+  assert.deepEqual([otherFields(booking()),otherFields(reservation())],before);
+  assert.equal(f.provider.length,0);
 });
 
 test('a legacy paid invoice accepts only its PG-verified missing phone and never replaces a pinned payer',async t=>{
