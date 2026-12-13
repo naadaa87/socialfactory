@@ -153,23 +153,28 @@ export async function parkingAction(env,p,b,admin=false){
    plate,now,version,now,p.oid,p.version,plate);
  }else if(admin&&action==='manual-complete'){
   if(!parkingCanManualComplete(p,now))return {error:'결제나 문의 상태를 확인하고, 자동 등록이 진행 중이면 결과를 기다려 주세요.',status:409};
-  const plate=plateOf(b.plateConfirm),entry=clean(b.entryId,80),memo=clean(b.memo,500);
-  const stamp=/^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(String(b.entryAt||''));
+  if(b.confirmApplied!==true)return {error:'아마노에서 할인 적용을 확인해 주세요.',status:400};
+  const enteredPlate=clean(b.plateConfirm,20),entry=clean(b.entryId,80),enteredAt=clean(b.entryAt,25),memo=clean(b.memo,500);
+  const plate=enteredPlate?plateOf(enteredPlate):p.plate;
+  const stamp=/^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(enteredAt);
   const at=stamp&&`${stamp[1]} ${stamp[2]}:${stamp[3]}:00`;
-  if(!plate||!entry||!stamp||stamp[1]!==p.visit_date||!validDate(stamp[1])||at>now||b.confirmApplied!==true)
-   return {error:'아마노에서 확인한 차량번호·입차번호·입차시각과 할인 적용 여부를 입력해 주세요.',status:400};
-  if((p.entry_id&&p.entry_id!==entry)||(p.entry_at&&p.entry_at.slice(0,16)!==at.slice(0,16))||(plate!==p.plate&&(p.entry_id||p.entry_at)))
+  if(!plate||(enteredAt&&(!stamp||stamp[1]!==p.visit_date||!validDate(stamp[1])||at>now)))
+   return {error:'추가로 입력한 차량번호나 입차시각을 확인해 주세요.',status:400};
+  if((p.entry_id&&entry&&p.entry_id!==entry)||(p.entry_at&&at&&p.entry_at.slice(0,16)!==at.slice(0,16))||(plate!==p.plate&&(p.entry_id||p.entry_at)))
    return {error:'이미 연결된 아마노 입차 기록과 일치해야 합니다.',status:409};
   const correction=plate!==p.plate;
-  const completedEntryAt=p.entry_at||at;
-  note=[correction?`${p.plate} → ${plate}`:plate,`아마노 입차 ${entry} · ${completedEntryAt}`,memo].filter(Boolean).join(' · ');
+  const completedEntryId=p.entry_id||entry||null,completedEntryAt=p.entry_at||at;
+  const requestedNotice=b.notifyCustomer===true&&parkingRegistrationDateOpen(p,now);
+  if(requestedNotice&&p.ticket==='24h'&&!completedEntryAt)
+   return {error:'24시간권 완료 알림톡에 종료 시각을 표시하려면 입차시각을 적어 주세요.',status:400};
+  note=[correction?`${p.plate} → ${plate}`:plate,completedEntryId&&`입차번호 ${completedEntryId}`,completedEntryAt,memo].filter(Boolean).join(' · ');
   update=sql(`UPDATE parking_orders SET plate=?,status='applied',entry_id=?,entry_at=?,arrival_at=COALESCE(arrival_at,?),applied_at=?,
    reviewed_at=CASE WHEN request_at IS NOT NULL AND reviewed_at IS NULL THEN ? ELSE reviewed_at END,
    memo=COALESCE(NULLIF(?,''),memo),version=?,updated_at=?
    WHERE oid=? AND version=? AND applied_at IS NULL AND ${verifiedPaid}${correction?' AND '+plateAvailable:''}`,
-   plate,entry,completedEntryAt,completedEntryAt,now,now,memo,version,now,p.oid,p.version,...(correction?[plate]:[]));
-  const expired24h=p.ticket==='24h'&&Date.parse(completedEntryAt.replace(' ','T')+'+09:00')+864e5<=Date.now();
-  if(b.notifyCustomer===true&&parkingRegistrationDateOpen(p,now)&&!expired24h)event='applied';
+   plate,completedEntryId,completedEntryAt,completedEntryAt,now,now,memo,version,now,p.oid,p.version,...(correction?[plate]:[]));
+  const expired24h=p.ticket==='24h'&&completedEntryAt&&Date.parse(completedEntryAt.replace(' ','T')+'+09:00')+864e5<=Date.now();
+  if(requestedNotice&&!expired24h)event='applied';
  }else if(admin&&action==='memo'){
   note=clean(b.memo,500);
   update=sql('UPDATE parking_orders SET memo=?,version=?,updated_at=? WHERE oid=? AND version=?',note,version,now,p.oid,p.version);

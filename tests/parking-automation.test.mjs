@@ -90,6 +90,21 @@ test('직접 할인한 지난 주문은 입차 요청 없이 수동 완료로 �
  const list=await adminList({env:f.env,request:f.req('/api/admin/parking?filter=applied&q='+o.oid,undefined,{authorization:'Bearer '+f.env.ADMIN_KEY})});
  assert.equal((await list.json()).results[0].registrationLabel,'할인 적용 완료 · 수동');
 });
+test('실제 할인을 확인하면 운영 메모만으로 수동 완료하고 입차 기록을 임의로 채우지 않는다',async t=>{
+ const f=await setup(t),o=await f.purchase(f.body({ticket:'24h'}));
+ await f.cb(o);
+ const fields={memo:'아마노에서 직접 할인 적용 확인',confirmApplied:true};
+ assert.equal((await f.operator(o,'manual-complete',{...fields,notifyCustomer:true})).status,400);
+ assert.equal(f.items(o)[0].status,'waiting');
+ assert.equal((await f.operator(o,'manual-complete',fields)).status,200);
+ const [p]=f.items(o);
+ assert.equal(p.status,'applied');
+ assert.equal(p.plate,o.b.plate);
+ assert.equal(p.entry_id,null);assert.equal(p.entry_at,null);assert.equal(p.arrival_at,null);
+ assert.equal(p.memo,fields.memo);
+ assert.equal(f.db.prepare("SELECT COUNT(*) n FROM parking_events WHERE oid=? AND kind='applied'").get(o.oid).n,0);
+ assert.equal((await f.call('orders')).body.items.length,0);
+});
 test('자동 등록 작업이 끝나기 전에는 수동 완료를 막고 오류 후 일치하는 할인 기록만 받는다',async t=>{
  const f=await setup(t),o=await f.purchase();
  await f.cb(o);
