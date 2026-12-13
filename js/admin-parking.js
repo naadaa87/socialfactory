@@ -39,27 +39,42 @@ function correctionFields(p){
   +'<button class="btn btn-primary mt-16" type="submit">정정 저장 · 아마노 재확인</button>'
   +'</form></details>';
 }
+function entryFields(p,required=''){
+ return '<div class="pk-admin-grid mt-16">'
+  +'<label class="f">아마노 입차번호<input class="input" name="entryId" maxlength="80" value="'+esc(p.entryId||'')+'"'+required+'></label>'
+  +'<label class="f">아마노 입차시각 (한국 시간)<input class="input" name="entryAt" type="datetime-local" value="'+esc((p.entryAt||'').replace(' ','T').slice(0,16))+'"'+required+'></label></div>';
+}
+function manualCompletionFields(p){
+ if(!p.canManualComplete)return '';
+ return '<details class="mt-16"><summary>수동 처리 완료</summary><form id="pk-manual-complete-form" class="mt-16">'
+  +'<p class="small muted">아마노에서 적용한 할인을 주문에 기록합니다. 기존 입차 기록이 없고 차량번호가 다르면 확인한 번호로 함께 정정합니다.</p>'
+  +entryFields(p,' required')
+  +'<label class="f">아마노에서 확인한 차량번호<input class="input" name="plateConfirm" maxlength="20" autocomplete="off" required placeholder="'+esc(p.plate)+'"></label>'
+  +'<label class="f">처리 메모 <small>선택</small><textarea class="input" name="memo" maxlength="500" rows="2"></textarea></label>'
+  +'<label class="chk mt-16"><input type="checkbox" name="confirmApplied" required> 차량번호와 이용일을 대조해 이 주문의 주차 할인이 실제로 적용된 것을 확인했습니다.</label>'
+  +(p.registrationDateOpen?'<label class="chk"><input type="checkbox" name="notifyCustomer"> 고객에게 할인 적용 완료 알림톡 보내기</label>':'')
+  +'<button class="btn btn-primary mt-16" type="submit">수동 처리 완료 저장</button></form></details>';
+}
 function editor(p,message=''){
  editing=p;
  const paid=p.paymentStatus==='paid'&&!p.paymentRefundedAmount,box=$('#pk-admin-editor');
+ const canStart=paid&&p.registrationDateOpen&&p.canManualComplete&&!p.entryId&&!p.entryAt&&['requested','issue'].includes(p.status);
  box.hidden=false;
  box.innerHTML='<h2>'+esc(p.plate)+' · '+esc(p.ticketLabel)+'</h2><p>'+esc(p.oid)+' · '+esc(p.date)+'</p>'
   +'<p><b>결제</b> '+esc(paymentLabel(p))+' · <b>아마노</b> '+esc(registrationLabel(p))+'</p>'
   +(p.requestReason?'<p class="note mt-16">취소·정정 문의: '+esc(p.requestReason)+'</p>':'')
   +(p.lastCorrection?'<p class="note mt-16">최근 차량번호 정정: '+esc(p.lastCorrection)+'</p>':'')
+  +(p.manualCompletionNote?'<p class="note mt-16">수동 완료 기록: '+esc(p.manualCompletionNote)+'</p>':'')
+  +manualCompletionFields(p)
   +correctionFields(p)
   +'<p id="pk-action-message" role="status" aria-live="polite">'+esc(message)+'</p>'
   +'<form id="pk-admin-action-form"><label class="f">운영 메모<textarea class="input" name="memo" maxlength="500">'+esc(p.memo||'')+'</textarea></label>'
   +'<button class="btn btn-light btn-sm" type="button" data-pk-action="memo">메모 저장</button>'
-  +'<div class="pk-admin-grid mt-16">'
-  +'<label class="f">아마노 입차번호<input class="input" name="entryId" maxlength="80" value="'+esc(p.entryId||'')+'"></label>'
-  +'<label class="f">아마노 입차시각 (한국 시간)<input class="input" name="entryAt" type="datetime-local" value="'+esc((p.entryAt||'').replace(' ','T').slice(0,16))+'"></label>'
-  +'<label class="f">차량번호 다시 확인<input class="input" name="plateConfirm" placeholder="'+esc(p.plate)+'"></label></div>'
-  +'<label class="chk mt-16"><input name="confirmEntry" type="checkbox"> 아마노 입차 기록과 차량번호·이용일을 확인했습니다.</label>'
-  +'<label class="chk mt-16"><input name="confirmApplied" type="checkbox"> 아마노에서 실제 할인 적용 완료를 확인했습니다.</label>'
+  +(canStart?'<details class="mt-16"><summary>수동 등록 처리 시작</summary>'+entryFields(p)
+   +'<label class="f">차량번호 다시 확인<input class="input" name="plateConfirm" placeholder="'+esc(p.plate)+'"></label>'
+   +'<label class="chk mt-16"><input name="confirmEntry" type="checkbox"> 아마노 입차 기록과 차량번호·이용일을 확인했습니다.</label>'
+   +'<button class="btn btn-light btn-sm mt-16" type="button" data-pk-action="claim">등록 처리 시작</button></details>':'')
   +'<div class="toolbar mt-24">'
-  +(paid&&(p.arrivalAt||p.status==='issue')&&['requested','issue'].includes(p.status)?'<button class="btn btn-primary" type="button" data-pk-action="claim">등록 처리 시작</button>':'')
-  +(paid&&p.status==='processing'?'<button class="btn btn-primary" type="button" data-pk-action="complete">할인 적용 완료</button>':'')
   +(paid&&p.status!=='applied'?'<button class="btn btn-light" type="button" data-pk-action="issue">확인 필요로 표시</button>':'')
   +(p.requestedAt&&!p.reviewedAt?'<button class="btn btn-light" type="button" data-pk-action="review">문의 확인 완료</button>':'')
   +'<a class="btn btn-light" href="https://seller.payapp.kr/" target="_blank" rel="noopener">페이앱에서 취소 처리</a>'
@@ -75,7 +90,8 @@ async function saveAction(action,fields){
  buttons.forEach(button=>button.disabled=true);
  try{
   const result=await api('/api/admin/parking',{method:'POST',body:{action,oid:target.oid,expectedVersion:target.version,...fields}});
-  const message=result.recheck?'차량번호를 정정했습니다. 아마노 입차 재확인을 요청했습니다.':action==='correct-plate'?'차량번호를 정정했습니다.':action==='memo'?'운영 메모를 저장했습니다.':'처리를 저장했습니다.';
+  const messages={'correct-plate':'차량번호를 정정했습니다.',memo:'운영 메모를 저장했습니다.','manual-complete':'아마노에서 적용한 할인을 수동 완료로 기록했습니다.'};
+  const message=result.recheck?'차량번호를 정정했습니다. 아마노 입차 재확인을 요청했습니다.':messages[action]||'처리를 저장했습니다.';
   await load();
   const updated=data.results.find(p=>p.oid===target.oid);
   if(editing!==target)return;
@@ -95,14 +111,18 @@ editorBox.addEventListener('click',e=>{
  if(e.target.closest('[data-pk-close]')){editorBox.hidden=true;editing=null;return;}
  const button=e.target.closest('[data-pk-action]');if(!button)return;
  const f=$('#pk-admin-action-form').elements;
- saveAction(button.dataset.pkAction,{memo:f.memo.value,entryId:f.entryId.value,entryAt:f.entryAt.value,plateConfirm:f.plateConfirm.value,
-  confirmEntry:f.confirmEntry.checked,confirmApplied:f.confirmApplied.checked});
+ const fields={memo:f.memo.value};
+ if(button.dataset.pkAction==='claim')Object.assign(fields,{entryId:f.entryId.value,entryAt:f.entryAt.value,
+  plateConfirm:f.plateConfirm.value,confirmEntry:f.confirmEntry.checked});
+ saveAction(button.dataset.pkAction,fields);
 });
 editorBox.addEventListener('submit',e=>{
- e.preventDefault();if(e.target.id!=='pk-correction-form')return;
+ e.preventDefault();
  const f=e.target.elements;
- saveAction('correct-plate',{newPlate:f.newPlate.value,newPlateConfirm:f.newPlateConfirm.value,correctionReason:f.correctionReason.value,
-  confirmCorrection:f.confirmCorrection.checked});
+ if(e.target.id==='pk-correction-form')saveAction('correct-plate',{newPlate:f.newPlate.value,newPlateConfirm:f.newPlateConfirm.value,
+  correctionReason:f.correctionReason.value,confirmCorrection:f.confirmCorrection.checked});
+ if(e.target.id==='pk-manual-complete-form')saveAction('manual-complete',{entryId:f.entryId.value,entryAt:f.entryAt.value,
+  plateConfirm:f.plateConfirm.value,confirmApplied:f.confirmApplied.checked,memo:f.memo.value,notifyCustomer:!!f.notifyCustomer?.checked});
 });
 $('#pk-admin-reload').addEventListener('click',load);$('#pk-admin-search').addEventListener('click',load);$('#pk-admin-filter').addEventListener('change',load);$('#pk-admin-q').addEventListener('keydown',e=>{if(e.key==='Enter')load();});['#pk-admin-start','#pk-admin-end','#pk-admin-date-basis'].forEach(id=>$(id).addEventListener('change',load));$('#pk-admin-period-reset').addEventListener('click',()=>{$('#pk-admin-start').value='';$('#pk-admin-end').value='';load();});A.LOAD.parking=load;
 })();
