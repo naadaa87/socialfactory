@@ -4,7 +4,15 @@ import {kstNow} from './admin.js';
 import {orderToken} from './shop.js';
 import {getGuest,ownsGuestOrder} from './guest-orders.js';
 export const PARKING_POLICY='sf-parking-20261116-24h-v4';
-export const TICKETS={'1h':{label:'1시간권',price:4000,hours:1},'2h':{label:'2시간권',price:8000,hours:2},'3h':{label:'3시간권',price:12000,hours:3},daily:{label:'당일권 (자정 종료)',price:30000,hours:null,description:'선택한 이용일 23:59까지 적용됩니다. 입차 후 24시간권이 아닙니다.'},'24h':{label:'24시간권 (입차 후 24시간)',price:40000,hours:24,description:'실제 입차 시각부터 24시간 적용됩니다. 자정을 넘어 다음 날까지 이어집니다.'}};
+export const MAX_HOURLY_PARKING_HOURS=6;
+export const TICKETS={
+ ...Object.fromEntries(Array.from({length:MAX_HOURLY_PARKING_HOURS},(_,i)=>{
+  const hours=i+1;
+  return [hours+'h',{label:hours+'시간권',price:hours*4000,hours}];
+ })),
+ daily:{label:'당일권 (자정 종료)',price:30000,hours:null,description:'선택한 이용일 23:59까지 적용됩니다. 입차 후 24시간권이 아닙니다.'},
+ '24h':{label:'24시간권 (입차 후 24시간)',price:40000,hours:24,description:'실제 입차 시각부터 24시간 적용됩니다. 자정을 넘어 다음 날까지 이어집니다.'}
+};
 export const PARKING_SCHEMA=[
  `CREATE TABLE IF NOT EXISTS parking_settings(id INTEGER PRIMARY KEY CHECK(id=1),value TEXT NOT NULL)`,
  `CREATE TABLE IF NOT EXISTS parking_orders(oid TEXT PRIMARY KEY,payment_oid TEXT NOT NULL REFERENCES orders(oid),vehicle_price INTEGER NOT NULL CHECK(vehicle_price>0),ticket TEXT NOT NULL,plate TEXT NOT NULL,visit_date TEXT NOT NULL,terms TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'waiting',version INTEGER NOT NULL DEFAULT 0,operation_key TEXT,arrival_at TEXT,entry_id TEXT,entry_at TEXT,applied_at TEXT,request_at TEXT,request_reason TEXT,reviewed_at TEXT,memo TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT(datetime('now','+9 hours')),updated_at TEXT)`,

@@ -1,20 +1,25 @@
 import {DISCOUNTS,plateParts} from './client.mjs';
 import {recordVerification} from './verification.mjs';
-const codes=n=>({1:'6',2:'7',3:'8'})[n];
+const HOURLY_CODES=[[],['6'],['7'],['8'],['8','6'],['8','7'],['8','7','6']];
 function assertEntry(d,p,e){if(d.entry.id!==e.id||!plateParts(d.entry.plate).includes(p.plate)||d.entry.entryAt.slice(0,10)!==p.visit_date||d.entry.entryAt.slice(0,16)!==e.entryAt.slice(0,16)||d.entry.cardType!==e.cardType||d.entry.out||e.out)throw Error('입차ID·전체 차량번호·입차시각 대조 필요');}
 export function freeCount(d){
  let count=0;for(const h of d.discounts){if(h.code==='1'){if(h.name!=='1시간할인'||h.price!==0||h.minutes!==60||h.entryId!==d.entry.id)throw Error('무료 1시간 이력 확인 필요');count++;}else if(h.price===0)throw Error('다른 무료 할인 이력 확인 필요');}
  if(count>1)throw Error('무료 1시간 중복 이력 확인 필요');return count;
 }
 export function plan(d,p){
- const free=freeCount(d)===0,paid=['daily','24h'].includes(p.ticket)?null:Number(p.hours)-(free?1:0),code=['daily','24h'].includes(p.ticket)?'10':paid?codes(paid):null;
- if(!['daily','24h'].includes(p.ticket)&&(![1,2,3].includes(Number(p.hours))||paid<0||paid>3)||code===undefined)throw Error('주차권 등록 구성 확인 필요');
- for(const id of ['1',...(code?[code]:[])]){const expected=DISCOUNTS[id],t=d.types.find(t=>t.id===id);if(!t||t.name!==expected.name||t.price!==expected.price||t.minutes!==expected.minutes)throw Error('할인 코드·가격·시간 변경 확인 필요');}
- const cost=code?DISCOUNTS[code].price:0,cap=['daily','24h'].includes(p.ticket)?20000:Number(p.hours)*3000;
+ const free=freeCount(d)===0,fullDay=['daily','24h'].includes(p.ticket);
+ const hours=Number(p.hours),paid=fullDay?null:hours-Number(free);
+ if(!fullDay&&(!Number.isInteger(hours)||hours<1||hours>6||p.ticket!==hours+'h'))throw Error('주차권 등록 구성 확인 필요');
+ const codes=fullDay?['10']:HOURLY_CODES[paid];
+ for(const id of ['1',...codes]){
+  const expected=DISCOUNTS[id],type=d.types.find(t=>t.id===id);
+  if(!type||type.name!==expected.name||type.price!==expected.price||type.minutes!==expected.minutes)throw Error('할인 코드·가격·시간 변경 확인 필요');
+ }
+ const cost=codes.reduce((sum,code)=>sum+DISCOUNTS[code].price,0),cap=fullDay?20000:hours*3000;
  if(cost>cap||cost>p.price)throw Error('승인 원가 한도 확인 필요');
  if(d.balance<cost)throw Error('아마노 잔액 부족: 필요 '+cost+'원, 현재 '+d.balance+'원');
  if(d.discounts.some(h=>h.memo===p.oid))throw Error('같은 주문의 아마노 할인 이력 존재 · 중복 방지 확인 필요');
- return {free,paid,code,cost};
+ return {free,paid,codes,cost};
 }
 function sameHistory(a,b){const ids=d=>d.discounts.map(x=>x.id).sort().join(',');return ids(a)===ids(b)&&a.balance===b.balance;}
 function paid(p){if(p.payment_status!=='paid'||p.refunded_amount||p.refund_pending||p.status!=='processing')throw Error('결제·환불·처리 상태 변경');}
@@ -50,17 +55,18 @@ export async function runCycle({site,client,store,maxOrders=10,now=()=>Date.now(
     await client.register(e,code,p.oid);
     const after=await client.detail(e,p.visit_date);assertEntry(after,p,e);
     const old=new Set(before.discounts.map(h=>h.id)),added=after.discounts.filter(h=>!old.has(h.id)),expected=DISCOUNTS[code];
-    if(added.length!==1||added[0].code!==code||added[0].memo!==p.oid||added[0].account!==client.credentials.username||added[0].entryId!==e.id||added[0].price!==expected.price||added[0].charged!==expected.price||before.balance-after.balance!==expected.price)throw Error('아마노 등록 결과·차감액 확인 필요 · 재등록 중지');
+    if(!before.discounts.every(h=>after.discounts.some(a=>a.id===h.id))||added.length!==1||added[0].code!==code||added[0].memo!==p.oid||added[0].account!==client.credentials.username||added[0].entryId!==e.id||added[0].price!==expected.price||added[0].charged!==expected.price||before.balance-after.balance!==expected.price)throw Error('아마노 등록 결과·차감액 확인 필요 · 재등록 중지');
     d=after;save(p.oid,'verified_'+code,{verified_history:after.discounts.map(h=>h.id),balance_after:after.balance});
    };
    if(wanted.free)await apply('1');
    if(freeCount(d)!==1)throw Error('무료 1시간 우선 등록 미확인');
-   if(wanted.code)await apply(wanted.code);
-   const steps=ledger[p.oid].steps,freeFirst=!wanted.free||(steps.findIndex(s=>s.phase==='verified_1')>=0&&(!wanted.code||steps.findIndex(s=>s.phase==='verified_1')<steps.findIndex(s=>s.phase==='request_'+wanted.code)));
+   for(const code of wanted.codes)await apply(code);
+   const steps=ledger[p.oid].steps,freeIndex=steps.findIndex(s=>s.phase==='verified_1');
+   const freeFirst=!wanted.free||(freeIndex>=0&&wanted.codes.every(code=>steps.findIndex(s=>s.phase==='request_'+code)>freeIndex));
    if(!freeFirst)throw Error('무료 1시간 선등록 순서 증빙 미확인');
    save(p.oid,'verified',{cost:wanted.cost});
    await site('complete',{oid:p.oid,data:{cost:wanted.cost,confirm_free_applied:true,confirm_paid_applied:true,memo:'아마노 입차ID '+e.id+' · 무료 1시간 선사용 확인 · 할인내역 '+d.discounts.map(h=>h.id).join(',')+' · 실제 차감 '+wanted.cost+'원'}});
-   const freeRecord=d.discounts.find(h=>h.code==='1'),paidRecord=wanted.code?d.discounts.find(h=>h.code===wanted.code&&h.memo===p.oid):null;
+   const freeRecord=d.discounts.find(h=>h.code==='1'),paidRecord=d.discounts.find(h=>h.code===wanted.codes.at(-1)&&h.memo===p.oid);
    const proof={date:p.visit_date,entry_id:e.id,free_confirmed:freeCount(d)===1,free_existing:!wanted.free,free_registered_at:freeRecord?.at||null,paid_registered_at:paidRecord?.at||null,free_first_verified:freeFirst,cost:wanted.cost,history_ids:d.discounts.map(h=>h.id),site_status:'applied',steps:ledger[p.oid].steps};
    save(p.oid,'completed',{verification:proof});recordVerification(store,p.oid,proof);summary.processed++;
   }catch(error){const message=String(error?.message||'서버 처리 확인 필요').slice(0,180);await issue(p.oid,(locked?'등록 처리 중 · ':'등록 전 확인 · ')+message);}

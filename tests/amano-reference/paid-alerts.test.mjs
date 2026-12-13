@@ -83,6 +83,12 @@ test('최대 10대 결제 문자는 LMS 한도 안에서 전체 차량을 표시
  assert(text.includes('차량 10대'));assert(text.includes('서울123가1009'));assert(text.includes('24시간권(입차 후 24시간)'));assert(text.length<=600);assert(Buffer.byteLength(text,'utf8')<=2000);
 });
 
+test('관리자 결제 문자는 추가된 4·5·6시간권 이름과 금액을 표시한다',()=>{
+ const hours=[4,5,6],vehicles=hours.map(h=>({plate:'123가'+String(1000+h),date:'2026-11-14',ticket:h+'h',price:h*4000}));
+ const text=paymentMessage({oid:'SF261114210001EFGH',amount:60000,paid_at:'2026-11-14 21:00:01',vehicles});
+ for(const h of hours)assert(text.includes(h+'시간권 · '+(h*4000).toLocaleString('ko-KR')+'원'));
+});
+
 test('동시에 들어온 결제 알림 요청은 하나의 발송 루틴만 진행',async t=>{
  const f=fixture(t);let release;const gate=new Promise(resolve=>release=resolve);
  const first=runPaidAlerts({...f,site:async(...args)=>{await gate;return f.site(...args);}});

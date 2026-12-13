@@ -1,14 +1,30 @@
 import {parkingPaidFeed} from './parking-paid.js';
 import {json,safeEqual} from './auth.js';
 import {kstNow} from './admin.js';
-import {ensureParking,parkingSettings,parkingRegistrationDateOpen,arrivalOpen,parkingOrder,parkingAction,PARKING_JOIN,TICKETS,plateOf,eventStmt,PARKING_REVIEW_DELAY_MINUTES} from './parking.js';
+import {ensureParking,parkingSettings,parkingRegistrationDateOpen,arrivalOpen,parkingOrder,parkingAction,PARKING_JOIN,TICKETS,plateOf,eventStmt,PARKING_REVIEW_DELAY_MINUTES,MAX_HOURLY_PARKING_HOURS} from './parking.js';
+const claimHoursCheck=`paid_hours BETWEEN 0 AND ${MAX_HOURLY_PARKING_HOURS}`;
+const claimsDefinition=`(oid TEXT PRIMARY KEY REFERENCES parking_orders(oid),free_hours INTEGER NOT NULL CHECK(free_hours IN (0,1)),paid_hours INTEGER NOT NULL CHECK(${claimHoursCheck}),cost INTEGER NOT NULL CHECK(cost>=0),created_at TEXT NOT NULL)`;
 export const AUTOMATION_SCHEMA=[
  `CREATE TABLE IF NOT EXISTS parking_automation_settings(id INTEGER PRIMARY KEY CHECK(id=1),enabled INTEGER NOT NULL DEFAULT 0,updated_at TEXT)`,
  `INSERT OR IGNORE INTO parking_automation_settings(id,enabled) VALUES(1,0)`,
- `CREATE TABLE IF NOT EXISTS parking_automation_claims(oid TEXT PRIMARY KEY REFERENCES parking_orders(oid),free_hours INTEGER NOT NULL CHECK(free_hours IN (0,1)),paid_hours INTEGER NOT NULL CHECK(paid_hours BETWEEN 0 AND 3),cost INTEGER NOT NULL CHECK(cost>=0),created_at TEXT NOT NULL)`
+ `CREATE TABLE IF NOT EXISTS parking_automation_claims${claimsDefinition}`
 ];
-export async function ensureAutomation(env){await ensureParking(env);await env.DB.batch(AUTOMATION_SCHEMA.map(q=>env.DB.prepare(q)));}
-export async function automationEnabled(env){await env.DB.batch(AUTOMATION_SCHEMA.map(q=>env.DB.prepare(q)));return !!(await env.DB.prepare('SELECT enabled FROM parking_automation_settings WHERE id=1').first())?.enabled;}
+async function ensureAutomationTables(env){
+ await env.DB.batch(AUTOMATION_SCHEMA.map(q=>env.DB.prepare(q)));
+ const table=await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='parking_automation_claims'").first();
+ if(table?.sql?.includes(claimHoursCheck))return;
+ // The replacement and copy are atomic even if two worker requests reach the old table.
+ await env.DB.batch([
+  env.DB.prepare(`CREATE TABLE parking_automation_claims_expanded${claimsDefinition}`),
+  env.DB.prepare(`INSERT INTO parking_automation_claims_expanded(oid,free_hours,paid_hours,cost,created_at)
+    SELECT oid,free_hours,paid_hours,cost,created_at FROM parking_automation_claims`),
+  env.DB.prepare('DROP TABLE parking_automation_claims'),
+  env.DB.prepare('ALTER TABLE parking_automation_claims_expanded RENAME TO parking_automation_claims')
+ ]);
+}
+async function readAutomationEnabled(env){return !!(await env.DB.prepare('SELECT enabled FROM parking_automation_settings WHERE id=1').first())?.enabled;}
+export async function ensureAutomation(env){await ensureParking(env);await ensureAutomationTables(env);}
+export async function automationEnabled(env){await ensureAutomationTables(env);return readAutomationEnabled(env);}
 export async function automationSign(secret,body){const e=new TextEncoder(),key=await crypto.subtle.importKey('raw',e.encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);return Array.from(new Uint8Array(await crypto.subtle.sign('HMAC',key,e.encode(body))),v=>v.toString(16).padStart(2,'0')).join('');}
 export function automationOpen(s,now=kstNow()){return arrivalOpen(s,now);}
 export async function automationRelay(env,action,data={}){
@@ -21,7 +37,7 @@ export async function automaticParking({request,env,waitUntil}){
  const secret=String(env.ALIGO_RELAY_SECRET||'');if(request.method!=='POST'||secret.length<32)return json({ok:false},403);
  const raw=await request.text();if(raw.length>8000)return json({ok:false},413);let b;try{b=JSON.parse(raw);}catch{return json({ok:false},400);}
  if(!b||!Number.isFinite(b.time)||Math.abs(Date.now()-b.time)>60000||!safeEqual(request.headers.get('X-Socialfactory-Signature')||'',await automationSign(secret,raw)))return json({ok:false},403);
- await ensureAutomation(env);if(['payments','payment'].includes(b.action))return parkingPaidFeed(env,b);const s=await parkingSettings(env),enabled=await automationEnabled(env),operating=enabled&&automationOpen(s),today=kstNow().slice(0,10);
+ await ensureAutomation(env);if(['payments','payment'].includes(b.action))return parkingPaidFeed(env,b);const s=await parkingSettings(env),enabled=await readAutomationEnabled(env),operating=enabled&&automationOpen(s),today=kstNow().slice(0,10);
  if(b.action==='review-alerts'){
   if(b.payment_oid!==undefined&&!/^SF[A-Z0-9]{16}$/.test(b.payment_oid))return json({ok:false},400);
   const correction=`p.request_at IS NOT NULL AND p.reviewed_at IS NULL AND
@@ -60,7 +76,7 @@ export async function automaticParking({request,env,waitUntil}){
   if(!['waiting','requested'].includes(p.status)||claim||plateOf(d.plate_confirm)!==p.plate||d.confirm_entry!==true||!entry||!/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:00$/.test(at)||at.slice(0,10)!==p.visit_date||Number(at.slice(11,13))>23||Number(at.slice(14,16))>59||at>now||d.free_used!==true&&d.confirm_no_free!==true||d.free_used===true&&d.confirm_no_free===true)return json({ok:false,error:'당일 입차·무료 할인 이력을 확인해 주세요.'},409);
   if(p.ticket==='24h'&&Date.parse(at.replace(' ','T')+'+09:00')+864e5<=Date.now())return json({ok:false,error:'입차 후 24시간이 지난 차량입니다. 등록 상태를 확인해 주세요.'},409);
   const free=d.free_used?0:1,hours=TICKETS[p.ticket].hours,fullDay=['daily','24h'].includes(p.ticket),paid=fullDay?0:hours-free,cost=fullDay?20000:paid*3000;
-  if(cost>p.amount||paid<0||paid>3)return json({ok:false},409);
+  if(cost>p.amount||paid<0||paid>MAX_HOURLY_PARKING_HOURS)return json({ok:false},409);
   const operation=crypto.randomUUID(),version=p.version+1;
   const result=await env.DB.batch([
    env.DB.prepare("UPDATE parking_orders SET status='processing',arrival_at=COALESCE(arrival_at,?),entry_id=?,entry_at=?,version=?,operation_key=?,memo='서버 자동 등록 · 입차와 무료 할인 이력 확인',updated_at=? WHERE oid=? AND version=? AND status IN ('waiting','requested') AND (request_at IS NULL OR reviewed_at IS NOT NULL) AND EXISTS(SELECT 1 FROM orders o JOIN payapp_payments pg ON pg.oid=o.oid WHERE o.oid=parking_orders.payment_oid AND o.status='paid' AND o.test_mode=0 AND o.paid_at IS NOT NULL AND o.tid=pg.mul_no AND pg.refunded_amount=0) AND EXISTS(SELECT 1 FROM parking_automation_settings WHERE id=1 AND enabled=1)").bind(now,entry,at,version,operation,now,p.oid,p.version),

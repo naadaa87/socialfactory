@@ -5,6 +5,7 @@ import {fixture} from './helpers/parking-fixture.mjs';
 import {automaticParking,ensureAutomation,automationSign} from '../functions/_lib/parking-automation.js';
 import {runCycle} from '../deploy/amano-server/worker.mjs';
 import {DISCOUNTS} from '../deploy/amano-server/client.mjs';
+import {onRequestGet as parkingConfig} from '../functions/api/parking/config.js';
 
 async function setup(t) {
  const f=await fixture(t);
@@ -19,6 +20,68 @@ async function setup(t) {
  };
  return {...f,call};
 }
+
+test('4·5·6시간권 통합 결제 후 차량마다 무료 할인부터 적용하고 고객별 원장에 실제 차감액을 남긴다',async t=>{
+ const f=await setup(t),plans=[
+  {ticket:'4h',plate:'123가4567',price:16000,paid:3,free:1,codes:['1','8']},
+  {ticket:'5h',plate:'45나6789',price:20000,paid:4,free:1,codes:['1','8','6']},
+  {ticket:'6h',plate:'234다5678',price:24000,paid:6,free:0,codes:['8','7','6']}
+ ];
+ const config=await (await parkingConfig({env:f.env})).json();
+ assert(config.ready);
+ for(const {ticket,price} of plans)assert.equal(config.tickets.find(p=>p.id===ticket).price,price);
+ const order=await f.purchase(f.body({vehicles:plans.map(({ticket,plate})=>({ticket,plate,plateConfirm:plate}))}));
+ assert.equal(order.amount,60000);
+ await f.cb(order);
+ const registrations=[],memory={};
+ let balance=90000;
+ const rides=new Map(plans.map(({plate,free},i)=>{
+  const entry={id:String(i+1),plate,cardType:'0',entryAt:'2026-11-04T10:00:00',out:false};
+  const discounts=free?[]:[{id:'already-free',code:'1',...DISCOUNTS['1'],entryId:entry.id}];
+  return [plate,{entry,types:Object.entries(DISCOUNTS).map(([id,v])=>({id,...v})),discounts}];
+ }));
+ const site=async(action,data)=>{
+  const response=await f.call(action,data);
+  assert.equal(response.status,200,JSON.stringify(response));
+  return response.body;
+ };
+ const client={credentials:{username:'mock-operator'},login:async()=>{},entries:async plate=>[rides.get(plate).entry],
+  detail:async entry=>({...structuredClone(rides.get(entry.plate)),balance}),
+  register:async(entry,code,oid)=>{
+   const value=DISCOUNTS[code];balance-=value.price;registrations.push({plate:entry.plate,code});
+   rides.get(entry.plate).discounts.push({id:String(registrations.length),code,...value,charged:value.price,
+    entryId:entry.id,memo:oid,account:'mock-operator'});
+  }};
+ const store={read:key=>memory[key]?structuredClone(memory[key]):null,save:(key,value)=>memory[key]=structuredClone(value)};
+ assert.equal((await runCycle({site,client,store})).processed,3);
+ for(const plan of plans){
+  const applied=f.db.prepare(`SELECT p.status,cost,paid_hours,free_hours FROM parking_orders p
+   JOIN parking_automation_claims a ON p.oid=a.oid WHERE p.plate=?`).get(plan.plate);
+  assert.equal(applied.status,'applied');
+  assert.equal(applied.paid_hours,plan.paid);assert.equal(applied.free_hours,plan.free);
+  assert.equal(applied.cost,plan.paid*3000);
+  assert.deepEqual(registrations.filter(p=>p.plate===plan.plate).map(p=>p.code),plan.codes);
+ }
+ assert.equal(f.db.prepare("SELECT COUNT(*) n FROM parking_events WHERE kind='applied'").get().n,3);
+ assert.equal((await runCycle({site,client,store})).processed,0);
+ assert.equal(registrations.length,8);
+});
+
+test('기존 아마노 등록 원장은 차감 기록을 보존하면서 유료 6시간까지 원자적으로 확장된다',async t=>{
+ const f=await setup(t),order=await f.purchase();
+ f.db.exec(`DROP TABLE parking_automation_claims;
+  CREATE TABLE parking_automation_claims(oid TEXT PRIMARY KEY REFERENCES parking_orders(oid),
+   free_hours INTEGER NOT NULL CHECK(free_hours IN (0,1)),paid_hours INTEGER NOT NULL CHECK(paid_hours BETWEEN 0 AND 3),
+   cost INTEGER NOT NULL CHECK(cost>=0),created_at TEXT NOT NULL)`);
+ f.db.prepare('INSERT INTO parking_automation_claims VALUES(?,?,?,?,?)').run(order.oid,1,1,3000,'2026-11-04 10:55:00');
+ const claim=()=>f.db.prepare('SELECT * FROM parking_automation_claims').get();
+ const previous=claim();
+ await Promise.all([ensureAutomation(f.env),ensureAutomation(f.env)]);
+ assert.deepEqual(claim(),previous);
+ f.db.exec('UPDATE parking_automation_claims SET paid_hours=6');
+ assert.equal(claim().paid_hours,6);
+ assert.throws(()=>f.db.exec('UPDATE parking_automation_claims SET paid_hours=7'),/CHECK constraint failed/);
+});
 
 test('결제 알림 조회는 결제일 기준으로 통합 결제 1건을 반환하고 환불·미결제·타 상품·과거 건을 제외',async t=>{
  const f=await setup(t),o=await f.purchase(f.body({date:'2026-11-05',vehicles:[
