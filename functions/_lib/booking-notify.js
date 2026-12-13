@@ -204,7 +204,7 @@ function slotTime(minutes) {
 
 const won = amount => Number(amount).toLocaleString('ko-KR');
 
-function customerNotice(env, booking, kind, template) {
+export function bookingCustomerNotice(env, booking, kind, template) {
   return renderAligoMessage(template,{
     예약번호:booking.code,
     조회키:booking.checkout_token,
@@ -316,7 +316,7 @@ export async function recoverBookingCustomerNotice(env,code) {
   }
   let sent;
   try {
-    sent=await sendAligo({...env,ALIGO_TEST_MODE:'N'},{phone},customerNotice(env,booking,'confirmed',template),template);
+    sent=await sendAligo({...env,ALIGO_TEST_MODE:'N'},{phone},bookingCustomerNotice(env,booking,'confirmed',template),template);
   }catch(error){
     await update(error.retryable===false?'unknown':'failed');
     return result();
@@ -422,7 +422,7 @@ async function processBookingNotifications(env,{limit=15,code=null,checkIntegrat
     try {
       if(isCustomer) {
         const template=BOOKING_TEMPLATES[job.kind];
-        const message=customerNotice(env,booking,job.kind,template);
+        const message=bookingCustomerNotice(env,booking,job.kind,template);
         result=isAlimtalk
           ? await sendAligo(sendEnv,{phone},message,template)
           : await sendAligoSms(env,phone,message.fallbackText

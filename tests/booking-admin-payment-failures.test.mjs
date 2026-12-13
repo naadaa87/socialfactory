@@ -173,7 +173,7 @@ test('admin failure markup escapes injected values and ignores unsupported failu
   await h.A.LOAD.booking();const markup=h.node('#booking-request-list').innerHTML;
   assert.match(markup,/&lt;img src=x onerror=alert\(1\)&gt;/);assert(!markup.includes('<img'));assert(!markup.includes('<script>'));assert(!markup.includes('<svg'));
   assert(!markup.includes('DO_NOT_RENDER'));
-  assert.match(read('admin.html'),/admin-bookings\.js\?v=paid-booking-shortening-20261205/);
+  assert.match(read('admin.html'),/admin-bookings\.js\?v=booking-payment-reminder-20261213/);
 });
 
 test('only the exact released system memo is corrected for display while original rows and customer requests remain unchanged',async()=>{
@@ -202,18 +202,18 @@ test('admin direct-link controls describe the unchanged charge, quiet delivery a
     {holdMinutes:60,onChange:(path,options)=>{changes.push({path,options});return {message:'전환 완료'};}});
   await h.A.LOAD.booking();const cards=h.node('#booking-request-list').innerHTML.split('<details class="card mt">').slice(1);
   assert.match(cards[0],/결제 링크만 전달 · 이용 시작 전까지/);assert.match(cards[0],/추가 청구 없이 현재 결제 링크/);
-  assert.match(cards[0],/신청 접수·결제 안내·미결제 만료 알림은 추가 발송하지 않습니다/);
+  assert.match(cards[0],/신청 접수·결제 안내·미결제 만료 알림은 자동으로 보내지 않습니다/);
   assert.match(cards[0],/data-expected-payment-id="123456"/);assert.match(cards[0],/data-expected-amount="220000"/);
   assert.match(cards[1],/직접 전달용 결제 링크/);assert.match(cards[1],/2099-12-22 10:00:00/);
   for(const card of cards.slice(1))assert(!card.includes('data-booking-action="direct-payment-link"'));
-  assert.match(cards[2],/이용 시작 전까지 결제 링크 재발급/);assert.match(cards[2],/추가 발송하지 않습니다/);
-  assert.match(h.node('#payapp-ready').textContent,/발급 후 60분간 유효/);
+  assert.match(cards[2],/이용 시작 전까지 결제 링크 재발급/);assert.match(cards[2],/자동으로 보내지 않습니다/);
+  assert.match(h.node('#payapp-ready').textContent,/발급 후 최대 60분간 유효/);
   const button={dataset:{bookingAction:'direct-payment-link',code:'B-ACTIVE',expectedPaymentId:'123456',expectedAmount:'220000'},disabled:false};
   h.node('#view-booking').listeners.click({target:{closest:selector=>selector==='[data-booking-action]'?button:null}});
   assert.equal(changes.length,1);assert.equal(changes[0].path,'/api/admin/booking-requests');
   assert.equal(changes[0].options.method,'PATCH');assert.equal(changes[0].options.body.action,'direct-payment-link');
   assert.equal(changes[0].options.body.expected_payment_id,'123456');assert.equal(changes[0].options.body.expected_amount,220000);
-  const overridden=uiHarness([],{holdMinutes:15});await overridden.A.LOAD.booking();assert.match(overridden.node('#payapp-ready').textContent,/발급 후 15분간 유효/);
+  const overridden=uiHarness([],{holdMinutes:15});await overridden.A.LOAD.booking();assert.match(overridden.node('#payapp-ready').textContent,/발급 후 최대 15분간 유효/);
   const manual=uiHarness([],{holdMinutes:60,automaticSync:false});await manual.A.LOAD.booking();assert(!manual.node('#payapp-ready').textContent.includes('60분'));
   assert.match(manual.node('#payapp-ready').textContent,/직접 전달용·만료 후 재발급 링크는 이용 시작 전까지/);
 });

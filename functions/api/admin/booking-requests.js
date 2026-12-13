@@ -10,6 +10,7 @@ import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 import { selectedBookingOptions } from '../../_lib/booking-options.js';
 import { bookingHoldMatchesSql } from '../../_lib/booking-hold-scope.js';
 import { bookingSyncOrphanPredicate,bookingSyncRecoveryCandidate } from '../../_lib/booking-sync-recovery.js';
+import { eligibleBookingPaymentReminders,sendBookingPaymentReminder } from '../../_lib/booking-payment-reminder.js';
 import { sendBookingRecoveryApology } from '../../_lib/booking-recovery-notice.js';
 import { eligiblePaidBookingShorteningCodes,paidBookingShorteningRows,queuePaidBookingShortening,retryPaidBookingShortening } from '../../_lib/booking-paid-resize.js';
 
@@ -48,6 +49,7 @@ export async function onRequestGet({request,env}) {
       WHERE kind='room' AND code IN (SELECT value FROM json_each(?))`).bind(codes).all();
     const paymentsByCode=new Map((payments || []).map(item=>[item.code,item]));
     await ensureBookingNotifications(env);
+    const reminderCodes=await eligibleBookingPaymentReminders(env,bookingCodes);
     const {results:notices}=await env.DB.prepare(`SELECT n.code,n.kind,n.recipient,n.last4,n.state,n.updated_at FROM booking_notifications n
       WHERE n.code IN (SELECT value FROM json_each(?)) AND n.version=(SELECT MAX(i.version) FROM booking_notifications i
         WHERE i.code=n.code AND i.kind=n.kind AND i.recipient=n.recipient)`).bind(codes).all();
@@ -79,7 +81,7 @@ export async function onRequestGet({request,env}) {
       const syncCoverage=sync && (sync.start_min!==item.start_min || sync.end_min!==item.end_min)
         ? {start_min:sync.start_min,end_min:sync.end_min} : null;
       return {...item,...paymentFailure(payment),selected_options:selectedBookingOptions(item),sync_state:sync?.state || null,sync_error:sync?.error || null,
-        sync_coverage:syncCoverage,shortening,can_shorten_time:canShorten,can_repair_sync:syncEnabled(env) && repairableCodes.has(item.code),notifications:byCode.get(item.code) || []};
+        sync_coverage:syncCoverage,shortening,can_send_payment_reminder:reminderCodes.has(item.code),can_shorten_time:canShorten,can_repair_sync:syncEnabled(env) && repairableCodes.has(item.code),notifications:byCode.get(item.code) || []};
     }));
     return json({ok:true,results:enriched,recentNotifications,notificationSettings:await bookingNotificationSettings(env),paymentPolicy:{holdMinutes:bookingPaymentHoldMinutes(env)},payapp:{ready:payappConfig(env).ready},sync:{enabled:syncEnabled(env),ready:syncEnabled(env) && String(env.SPACECLOUD_WORKER_TOKEN || '').length>=32}});
   } catch (error) {
@@ -112,6 +114,15 @@ export async function onRequestPatch({request,env,waitUntil}) {
         leased:'스페이스클라우드 일정을 확인 중입니다.',review:'시간 단축 확인이 필요합니다. 예약에서 다시 확인을 눌러 주세요.',
         succeeded:'예약 시간을 단축했습니다.'};
       return json({ok:true,shortening,message:messages[shortening.state]},shortening.state==='succeeded'?200:202);
+    }
+    if(action==='notify-payment') {
+      if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
+      const result=await sendBookingPaymentReminder(env,code,{expectedPaymentId:clean(body.expected_payment_id,64),expectedAmount:body.expected_amount});
+      const channel=result.channel==='alimtalk'?'알림톡':'장문문자';
+      const messages={accepted:'결제 안내 '+channel+' 발송사 접수를 확인했습니다.',failed:'결제 안내 '+channel+' 접수가 거절됐습니다. 공간대관 알림에서 확인해 주세요.',
+        sending:'결제 안내를 전송 중입니다. 중복으로 보내지 않습니다.',unknown:'결제 안내 전송 결과를 확인할 수 없습니다. 알리고 전송내역을 확인해 주세요.',
+        skipped:'예약 또는 결제 링크 상태가 변경되어 안내를 보내지 않았습니다.'};
+      return json({ok:true,result,message:messages[result.state]});
     }
     if(action==='notify-recovery') {
       if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
