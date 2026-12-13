@@ -178,7 +178,7 @@ test('recovery-message hook requires same-origin admin access and a bounded curr
   assert.deepEqual(f.row(),before);assert.deepEqual(f.calls,[]);
 });
 
-function uiHarness(rows,{ready=true,syncReady=true,enabled=true}={}) {
+function uiHarness(rows,{ready=true,syncReady=true,enabled=true,confirm=()=>true}={}) {
   const nodes=new Map(),calls=[];
   const node=key=>{if(!nodes.has(key))nodes.set(key,{innerHTML:'',textContent:'',value:'',disabled:false,listeners:{},
     addEventListener(name,fn){this.listeners[name]=fn;}});return nodes.get(key);};
@@ -187,7 +187,7 @@ function uiHarness(rows,{ready=true,syncReady=true,enabled=true}={}) {
     optionBadges:()=>'',requestNote:()=>'',
     api:async(path,options)=>{if(options){calls.push({path,options});return {message:'복구 요청 완료'};}
       return path==='/api/admin/booking-requests'?{results:rows,sync:{enabled,ready:syncReady}}:{ready,results:[],inquiries:[]};}};
-  vm.runInNewContext(read('js/admin-bookings.js'),{window:{SF_ADMIN:A},location:{origin},document:{querySelectorAll:()=>[]},navigator:{},URL,Date,console});
+  vm.runInNewContext(read('js/admin-bookings.js'),{window:{SF_ADMIN:A,confirm},location:{origin},document:{querySelectorAll:()=>[]},navigator:{},URL,Date,console});
   return {A,node,calls};
 }
 
@@ -197,14 +197,14 @@ test('admin shows only server-approved recovery, describes quiet existing-receip
   const h=uiHarness([base,{...base,code:'B-HIDDEN',can_repair_sync:false},{...base,code:'B-OLD',can_repair_sync:undefined}]);
   await h.A.LOAD.booking();const cards=h.node('#booking-request-list').innerHTML.split('<details class="card mt">').slice(1);
   assert.match(cards[0],/기존 신청 연동 복구/);assert.match(cards[0],/이 접수번호와 기존 일정·금액/);
-  assert.match(cards[0],/신청 접수·결제 안내·미결제 만료 알림은 추가 발송하지 않습니다/);
+  assert.match(cards[0],/신청 접수·결제 안내·미결제 만료 알림은 자동으로 보내지 않습니다/);
   assert.match(cards[0],/이용 시작 전까지/);assert.match(cards[0],/결제 후 예약 확정 알림은 유지/);
   for(const card of cards.slice(1))assert(!card.includes('data-booking-action="repair-sync"'));
   const button={dataset:{bookingAction:'repair-sync',code},disabled:false};
   h.node('#view-booking').listeners.click({target:{closest:selector=>selector==='[data-booking-action]'?button:null}});
   assert.equal(h.calls.length,1);assert.equal(h.calls[0].options.method,'PATCH');
   assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].options.body)),{code,action:'repair-sync',external_checked:false,resume_payment:false});
-  assert.match(read('admin.html'),/admin-bookings\.js\?v=paid-booking-shortening-20261205/);
+  assert.match(read('admin.html'),/admin-bookings\.js\?v=booking-payment-reminder-20261213/);
   for(const config of [{ready:false},{syncReady:false}]){const unavailable=uiHarness([base],config);await unavailable.A.LOAD.booking();
     assert.match(unavailable.node('#booking-request-list').innerHTML,/data-booking-action="repair-sync"[^>]+disabled/);}
   const disabled=uiHarness([base],{enabled:false});await disabled.A.LOAD.booking();
@@ -230,4 +230,21 @@ test('recovery-message UI offers a single fixed-purpose send for a direct blocke
   assert.equal(h.calls.length,1);const body=JSON.parse(JSON.stringify(h.calls[0].options.body));
   assert.equal(body.action,'notify-recovery');assert.equal(body.expected_payment_id,'123456');assert.equal(body.expected_amount,50000);
   assert(!('phone' in body));assert(!('message' in body));assert(!('url' in body));
+});
+
+test('the reissued booking card offers the reminder, confirms the send and submits only the displayed invoice',async()=>{
+  const row={code,customer_name:'고객',date:'2099-12-22',start_min:600,end_min:720,room:'r3',people:8,amount:50000,
+    status:'awaiting_payment',payment_status:'pending',payment_id:'123456',payment_expires_at:'2099-12-22 10:00:00',
+    payment_url:origin+'/booking-status?code='+code+'&t=original',reissued_from:'B-OLD',can_send_payment_reminder:true};
+  let allow=false;
+  const h=uiHarness([row,{...row,code:'B-DONE',can_send_payment_reminder:false}],{confirm:()=>allow});
+  await h.A.LOAD.booking();
+  const cards=h.node('#booking-request-list').innerHTML.split('<details class="card mt">').slice(1);
+  assert.match(cards[0],/고객에게 결제 안내 다시 보내기/);assert.match(cards[0],/장문문자로 보냅니다/);
+  assert.doesNotMatch(cards[1],/data-booking-action="notify-payment"/);
+  const button={dataset:{bookingAction:'notify-payment',code,expectedPaymentId:'123456',expectedAmount:'50000'},disabled:false};
+  const click=()=>h.node('#view-booking').listeners.click({target:{closest:selector=>selector==='[data-booking-action]'?button:null}});
+  click();assert.equal(h.calls.length,0);
+  allow=true;click();assert.equal(h.calls.length,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(h.calls[0].options.body)),{code,action:'notify-payment',expected_payment_id:'123456',expected_amount:50000,external_checked:false,resume_payment:false});
 });
