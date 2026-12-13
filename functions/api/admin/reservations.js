@@ -30,7 +30,8 @@ const int = (v) => { const n = typeof v === "number" ? v : parseInt(String(v == 
 const bad = (field, msg) => json({ ok: false, error: "invalid", field, message: msg }, 400);
 async function bookingLinked(env,code) {
   const exists=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_requests'").first();
-  if(exists && await env.DB.prepare('SELECT code FROM booking_requests WHERE code=?1').bind(code).first())return {kind:'single',count:1};
+  const booking=exists && await env.DB.prepare('SELECT purpose_detail FROM booking_requests WHERE code=?1').bind(code).first();
+  if(booking)return {kind:'single',count:1,purpose_detail:booking.purpose_detail};
   const bundles=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='booking_bundle_sessions'").first();
   if(!bundles)return null;
   const bundle=await env.DB.prepare(`SELECT s.bundle_code,
