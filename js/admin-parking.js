@@ -29,29 +29,29 @@ $('#pk-admin-export').addEventListener('click',async()=>{
 form.addEventListener('submit',async e=>{e.preventDefault();const b={action:'settings',enabled:form.elements.enabled.checked,confirmed:form.elements.confirmed.checked,dailyEnabled:form.elements.dailyEnabled.checked,dailyDetails:form.elements.dailyDetails.value,processMinutes:+form.elements.process.value};const button=form.querySelector('button[type="submit"]');button.disabled=true;try{await api('/api/admin/parking',{method:'POST',body:b});$('#pk-settings-message').textContent='운영 조건을 저장했습니다.';await load();}catch(err){if(!guard(err))$('#pk-settings-message').textContent=err.message;}finally{button.disabled=false;}});
 function correctionFields(p){
  if(!p.canCorrectPlate)return '';
- return '<details class="mt-16" id="pk-correction"><summary>차량번호 정정</summary>'
-  +'<form id="pk-correction-form" class="mt-16">'
-  +'<div class="pk-admin-grid">'
+ return '<details id="pk-correction"><summary>차량번호 정정</summary>'
+  +'<form id="pk-correction-form" data-pk-details>'
+  +'<div class="pk-admin-grid pk-entry-fields">'
   +'<label class="f">실제 차량번호<input class="input" name="newPlate" maxlength="20" required placeholder="123가4567" autocomplete="off"></label>'
   +'<label class="f">실제 차량번호 다시 입력<input class="input" name="newPlateConfirm" maxlength="20" required autocomplete="off"></label></div>'
   +'<label class="f">정정 사유<input class="input" name="correctionReason" maxlength="300" required></label>'
   +'<label class="chk"><input type="checkbox" name="confirmCorrection" required> 고객의 실제 차량번호를 확인했고, 기존 번호와 실제 번호에 이 주문의 할인이 적용된 이력이 없음을 확인했습니다.</label>'
-  +'<button class="btn btn-primary mt-16" type="submit">정정 저장 · 아마노 재확인</button>'
+  +'<button class="btn btn-primary" type="submit">정정 저장 · 아마노 재확인</button>'
   +'</form></details>';
 }
 function entryFields(p,prefix=''){
- return '<div class="pk-admin-grid mt-16">'
+ return '<div class="pk-admin-grid pk-entry-fields">'
   +'<label class="f">아마노 입차번호<input class="input" name="'+prefix+'entryId" maxlength="80" value="'+esc(p.entryId||'')+'"></label>'
   +'<label class="f">아마노 입차시각 (한국 시간)<input class="input" name="'+prefix+'entryAt" type="datetime-local" value="'+esc((p.entryAt||'').replace(' ','T').slice(0,16))+'"></label></div>';
 }
 function manualCompletionOptions(p){
  if(!p.canManualComplete)return '';
- return '<details class="mt-16"><summary>입차 정보·알림톡 설정 (선택)</summary>'
+ return '<details><summary>입차 정보·알림톡 설정 (선택)</summary><div data-pk-details>'
   +entryFields(p,'manual-')
   +(!p.entryId&&!p.entryAt?'<label class="f">번호가 잘못 입력된 경우 실제 차량번호<input class="input" name="manual-plate" maxlength="20" autocomplete="off" placeholder="'+esc(p.plate)+'"></label>':'')
   +(p.registrationDateOpen?'<label class="chk"><input type="checkbox" name="notifyCustomer"> 고객에게 할인 적용 완료 알림톡 보내기</label>':'')
   +(p.ticket==='24h'&&p.registrationDateOpen?'<p class="small muted">24시간권의 안내 종료 시각은 입차시각으로 계산합니다.</p>':'')
-  +'</details>';
+  +'</div></details>';
 }
 function editor(p,message=''){
  editing=p;
@@ -60,26 +60,26 @@ function editor(p,message=''){
  box.hidden=false;
  box.innerHTML='<h2>'+esc(p.plate)+' · '+esc(p.ticketLabel)+'</h2><p>'+esc(p.oid)+' · '+esc(p.date)+'</p>'
   +'<p><b>결제</b> '+esc(paymentLabel(p))+' · <b>아마노</b> '+esc(registrationLabel(p))+'</p>'
-  +(p.requestReason?'<p class="note mt-16">취소·정정 문의: '+esc(p.requestReason)+'</p>':'')
-  +(p.lastCorrection?'<p class="note mt-16">최근 차량번호 정정: '+esc(p.lastCorrection)+'</p>':'')
-  +(p.manualCompletionNote?'<p class="note mt-16">수동 완료 기록: '+esc(p.manualCompletionNote)+'</p>':'')
+  +(p.requestReason?'<p class="note">취소·정정 문의: '+esc(p.requestReason)+'</p>':'')
+  +(p.lastCorrection?'<p class="note">최근 차량번호 정정: '+esc(p.lastCorrection)+'</p>':'')
+  +(p.manualCompletionNote?'<p class="note">수동 완료 기록: '+esc(p.manualCompletionNote)+'</p>':'')
   +correctionFields(p)
   +'<p id="pk-action-message" role="status" aria-live="polite">'+esc(message)+'</p>'
   +'<form id="pk-admin-action-form"><label class="f">운영 메모<textarea class="input" name="memo" maxlength="500" placeholder="예: 아마노에서 직접 할인 적용 확인">'+esc(p.memo||'')+'</textarea></label>'
   +'<div class="toolbar"><button class="btn btn-light btn-sm" type="button" data-pk-action="memo">메모 저장</button>'
   +(p.canManualComplete?'<button class="btn btn-primary btn-sm" type="button" data-pk-action="manual-complete">할인 확인 · 수동 완료</button>':'')+'</div>'
-  +(p.canManualComplete?'<p class="small muted mt-16">아마노에서 할인을 적용한 뒤 수동 완료로 기록하세요.</p>':'')
+  +(p.canManualComplete?'<p class="small muted">아마노에서 할인을 적용한 뒤 수동 완료로 기록하세요.</p>':'')
   +manualCompletionOptions(p)
-  +(canStart?'<details class="mt-16"><summary>수동 등록 처리 시작</summary>'+entryFields(p)
+  +(canStart?'<details><summary>수동 등록 처리 시작</summary><div data-pk-details>'+entryFields(p)
    +'<label class="f">차량번호 다시 확인<input class="input" name="plateConfirm" placeholder="'+esc(p.plate)+'"></label>'
-   +'<label class="chk mt-16"><input name="confirmEntry" type="checkbox"> 아마노 입차 기록과 차량번호·이용일을 확인했습니다.</label>'
-   +'<button class="btn btn-light btn-sm mt-16" type="button" data-pk-action="claim">등록 처리 시작</button></details>':'')
-  +'<div class="toolbar mt-24">'
+   +'<label class="chk"><input name="confirmEntry" type="checkbox"> 아마노 입차 기록과 차량번호·이용일을 확인했습니다.</label>'
+   +'<div class="acts"><button class="btn btn-light btn-sm" type="button" data-pk-action="claim">등록 처리 시작</button></div></div></details>':'')
+  +'<div class="toolbar pk-editor-footer">'
   +(paid&&p.status!=='applied'?'<button class="btn btn-light" type="button" data-pk-action="issue">확인 필요로 표시</button>':'')
   +(p.requestedAt&&!p.reviewedAt?'<button class="btn btn-light" type="button" data-pk-action="review">문의 확인 완료</button>':'')
   +'<a class="btn btn-light" href="https://seller.payapp.kr/" target="_blank" rel="noopener">페이앱에서 취소 처리</a>'
   +'<button class="btn btn-light" type="button" data-pk-close>닫기</button></div>'
-  +'<p class="small muted mt-16">문의 확인 완료는 결제 취소가 아닙니다. 환불 이후에도 이미 적용한 아마노 할인은 자동 해제되지 않습니다.</p></form>';
+  +'<p class="small muted">문의 확인 완료는 결제 취소가 아닙니다. 환불 이후에도 이미 적용한 아마노 할인은 자동 해제되지 않습니다.</p></form>';
  box.scrollIntoView({behavior:'smooth',block:'start'});
 }
 const editorBox=$('#pk-admin-editor');
