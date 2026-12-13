@@ -1,6 +1,6 @@
 import {adminGate,kstNow} from '../../_lib/admin.js';
 import {json,sameOrigin,clean} from '../../_lib/auth.js';
-import {ensureParking,parkingSettings,parkingOrder,parkingAction,PARKING_JOIN,publicParking,operationText,parkingCanCorrectPlate,parkingRegistrationDateOpen,parkingAdminRegistration,PARKING_REVIEW_DELAY_MINUTES} from '../../_lib/parking.js';
+import {ensureParking,parkingSettings,parkingOrder,parkingAction,PARKING_JOIN,publicParking,operationText,parkingCanCorrectPlate,parkingCanManualComplete,parkingRegistrationDateOpen,parkingAdminRegistration,PARKING_REVIEW_DELAY_MINUTES} from '../../_lib/parking.js';
 import {wakeParkingServer} from '../../_lib/parking-automation.js';
 import {parkingTemplateStatus,runParkingQueue} from '../../_lib/parking-notify.js';
 import {parkingWorkbook} from '../../_lib/parking-xlsx.js';
@@ -43,7 +43,12 @@ export async function onRequestGet({request,env}){
  const corrections=await env.DB.prepare(`SELECT h.oid,h.note FROM parking_history h JOIN json_each(?) ids ON ids.value=h.oid
     WHERE h.action='correct-plate' AND h.version=(SELECT MAX(latest.version) FROM parking_history latest WHERE latest.oid=h.oid AND latest.action='correct-plate')`).bind(JSON.stringify(results.map(p=>p.oid))).all();
  const latestCorrection=new Map(corrections.results.map(h=>[h.oid,h.note]));
- const s=await parkingSettings(env);return json({ok:true,queryFilter:filter,queryText:q,summary,period:{start,end,basis},settings:s,operation:operationText(s),templates:await parkingTemplateStatus(env),payReady:payConfig(env).ready,events,results:results.map(p=>({...publicParking(p,s),paidAt:p.paid_at,paymentAmount:p.payment_amount,name:p.buyer_name,phone:p.buyer_phone,entryId:p.entry_id,entryAt:p.entry_at,memo:p.memo,requestReason:p.request_reason,registrationLabel:parkingAdminRegistration(p),canCorrectPlate:!!parkingCanCorrectPlate(p),lastCorrection:latestCorrection.get(p.oid)}))});
+ const s=await parkingSettings(env),now=kstNow();
+ return json({ok:true,queryFilter:filter,queryText:q,summary,period:{start,end,basis},settings:s,operation:operationText(s),templates:await parkingTemplateStatus(env),payReady:payConfig(env).ready,events,
+  results:results.map(p=>({...publicParking(p,s),paidAt:p.paid_at,paymentAmount:p.payment_amount,name:p.buyer_name,phone:p.buyer_phone,
+   entryId:p.entry_id,entryAt:p.entry_at,memo:p.memo,requestReason:p.request_reason,registrationLabel:parkingAdminRegistration(p,now),
+   canCorrectPlate:!!parkingCanCorrectPlate(p,now),lastCorrection:latestCorrection.get(p.oid),canManualComplete:!!parkingCanManualComplete(p,now),
+   registrationDateOpen:parkingRegistrationDateOpen(p,now),manualCompletionNote:p.manual_completion_note}))});
 }
 export async function onRequestPost({request,env,waitUntil}){
  const deny=await adminGate(request,env);if(deny)return deny;if(!sameOrigin(request))return json({ok:false},403);

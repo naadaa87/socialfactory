@@ -64,6 +64,48 @@ test('번호 정정은 검증된 미적용 주문만 변경하고 회차가 바�
  assert.equal((await f.call('claim',{oid:a.oid,data:{...claim,plate_revision:changed.version}})).status,200);
  assert.equal((await f.operator(target,'correct-plate',{...correct,newPlate:'111가2233',newPlateConfirm:'111가2233'})).status,409);
 });
+test('직접 할인한 지난 주문은 입차 요청 없이 수동 완료로 기록하고 운영 메모와 번호를 보존한다',async t=>{
+ const f=await setup(t),o=await f.purchase();
+ const fields={plateConfirm:'240보1348',entryId:'MANUAL-ORDER',entryAt:'2026-11-04T10:55',confirmApplied:true};
+ assert.equal((await f.operator(o,'manual-complete',fields)).status,409);
+ await f.cb(o);
+ assert.equal((await f.act(o,'manual-complete',fields)).status,400);
+ assert.equal((await f.operator(o,'memo',{memo:'고객에게 번호를 확인함'})).status,200);
+ f.now(Date.parse('2026-11-05T11:00:00+09:00'));
+ assert.equal((await f.operator(o,'manual-complete',{...fields,entryAt:'2026-11-04T10:99'})).status,400);
+ assert.equal((await f.operator(o,'manual-complete',{...fields,entryAt:'2026-11-05T10:55'})).status,400);
+ assert.equal((await f.operator(o,'manual-complete',{...fields,confirmApplied:false})).status,400);
+ const before=f.db.prepare('SELECT * FROM orders WHERE oid=?').get(o.oid);
+ const response=await f.operator(o,'manual-complete',{...fields,notifyCustomer:true});
+ assert.equal(response.status,200);
+ const [record]=f.items(o);
+ assert.equal(record.status,'applied');
+ assert.equal(record.plate,fields.plateConfirm);
+ assert.equal(record.entry_id,fields.entryId);
+ assert.equal(record.memo,'고객에게 번호를 확인함');
+ assert.match(f.db.prepare("SELECT note FROM parking_history WHERE oid=? AND action='manual-complete'").get(o.oid).note,/123가4567 → 240보1348/);
+ assert.deepEqual(f.db.prepare('SELECT * FROM orders WHERE oid=?').get(o.oid),before);
+ assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM parking_events WHERE oid=? AND kind='applied'").get(o.oid).n,0);
+ assert.equal((await f.operator(o,'manual-complete',fields)).status,409);
+ const list=await adminList({env:f.env,request:f.req('/api/admin/parking?filter=applied&q='+o.oid,undefined,{authorization:'Bearer '+f.env.ADMIN_KEY})});
+ assert.equal((await list.json()).results[0].registrationLabel,'할인 적용 완료 · 수동');
+});
+test('자동 등록 작업이 끝나기 전에는 수동 완료를 막고 오류 후 일치하는 할인 기록만 받는다',async t=>{
+ const f=await setup(t),o=await f.purchase();
+ await f.cb(o);
+ const fields={plateConfirm:o.b.plate,entryId:'AUTO-ORDER',entryAt:'2026-11-04T10:55',confirmApplied:true,notifyCustomer:true};
+ const claim={entry_id:fields.entryId,entry_at:fields.entryAt,plate_confirm:fields.plateConfirm,confirm_entry:true,free_used:false,confirm_no_free:true};
+ assert.equal((await f.call('claim',{oid:o.oid,data:claim})).status,200);
+ assert.equal((await f.operator(o,'manual-complete',fields)).status,409);
+ assert.equal((await f.operator(o,'issue',{memo:'수동 확인 중'})).status,200);
+ assert.equal((await f.operator(o,'manual-complete',fields)).status,409);
+ assert.equal((await f.call('issue',{oid:o.oid,data:{memo:'아마노 처리 결과 확인 필요'}})).status,200);
+ assert.equal((await f.operator(o,'manual-complete',{...fields,entryId:'OTHER'})).status,409);
+ assert.equal((await f.operator(o,'manual-complete',fields)).status,200);
+ assert.equal((await f.call('issue',{oid:o.oid,data:{memo:'이전 결과',plate_revision:0}})).status,409);
+ assert.equal((await f.call('orders')).body.items.length,0);
+ assert.equal(f.db.prepare("SELECT COUNT(*) AS n FROM parking_events WHERE oid=? AND kind='applied'").get(o.oid).n,1);
+});
 for(const at of ['2026-11-07T01:30:00+09:00','2026-11-08T03:00:00+09:00','2026-12-25T22:30:00+09:00','2026-11-09T00:00:00+09:00'])test('주말·공휴일·심야 통합 구매부터 차량별 자동 등록·완료 알림까지: '+at,async t=>{
  const f=await setup(t),date=at.slice(0,10);f.now(Date.parse(at));Object.assign(f.settings,{start_min:600,end_min:1080,cutoff_min:1070,holidays:[date]});f.save();
  const cfg=await(await publicConfig({env:f.env})).json();assert.equal(cfg.ready,true);assert.equal(cfg.automationEnabled,true);assert.match(cfg.operation,/매일 24시간/);assert.deepEqual(cfg.holidays,[]);assert.doesNotMatch(cfg.dailyDetails,/야간·운영시간 외|운영자의 등록/);

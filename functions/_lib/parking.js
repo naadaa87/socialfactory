@@ -75,22 +75,32 @@ export function validateParkingVehicles(b,s){
 }
 export const PARKING_JOIN=`SELECT p.*,o.id AS order_id,o.status AS payment_status,o.product_id,o.product_name,o.amount AS payment_amount,p.vehicle_price AS amount,o.buyer_name,o.buyer_phone,o.member_id,o.paid_at,o.test_mode,pg.refunded_amount,pg.payurl,
  (o.tid=pg.mul_no) AS payment_verified,
- COALESCE((SELECT MAX(h.version) FROM parking_history h WHERE h.oid=p.oid AND h.action='correct-plate'),0) AS plate_revision,
+ COALESCE((SELECT MAX(h.version) FROM parking_history h WHERE h.oid=p.oid AND h.action IN ('correct-plate','manual-complete')),0) AS plate_revision,
  (SELECT h.created_at FROM parking_history h WHERE h.oid=p.oid AND h.action='correct-plate' ORDER BY h.version DESC LIMIT 1) AS plate_corrected_at,
- (SELECT h.action FROM parking_history h WHERE h.oid=p.oid AND h.action IN ('request','correction-request') ORDER BY h.version DESC LIMIT 1) AS last_request_action
+ (SELECT h.action FROM parking_history h WHERE h.oid=p.oid AND h.action IN ('request','correction-request') ORDER BY h.version DESC LIMIT 1) AS last_request_action,
+ (SELECT MAX(h.version) FROM parking_history h WHERE h.oid=p.oid AND h.action='auto-claim') AS auto_claim_version,
+ (SELECT MAX(h.version) FROM parking_history h WHERE h.oid=p.oid AND h.action='issue' AND h.note LIKE '서버 자동 등록 확인 필요 · %') AS auto_issue_version,
+ (SELECT h.note FROM parking_history h WHERE h.oid=p.oid AND h.action='manual-complete' ORDER BY h.version DESC LIMIT 1) AS manual_completion_note
  FROM parking_orders p JOIN orders o ON o.oid=p.payment_oid JOIN payapp_payments pg ON pg.oid=p.payment_oid`;
 export async function parkingOrder(env,oid){return env.DB.prepare(PARKING_JOIN+' WHERE p.oid=?').bind(oid).first();}
 export async function parkingItems(env,oid){const {results}=await env.DB.prepare(PARKING_JOIN+' WHERE p.payment_oid=? ORDER BY p.created_at,p.rowid').bind(oid).all();return results;}
 export const PARKING_STATUS={waiting:'아마노 입차 확인 대기',requested:'입차 요청 접수',processing:'등록 처리 중',applied:'할인 적용 완료',issue:'등록 확인 필요'};
 export const PARKING_REVIEW_DELAY_MINUTES=10;
+const verifiedPayment=p=>p.payment_status==='paid'&&p.paid_at&&p.payment_verified&&!p.test_mode&&!p.refunded_amount;
+const canResolveRegistrationRequest=p=>!p.request_at||p.reviewed_at||p.last_request_action==='correction-request';
 export function parkingCanCorrectPlate(p,now=kstNow()){
- return p.payment_status==='paid'&&p.paid_at&&p.payment_verified&&!p.test_mode&&!p.refunded_amount
+ return verifiedPayment(p)
   &&['waiting','requested','issue'].includes(p.status)&&!p.entry_id&&!p.entry_at&&!p.applied_at
-  &&(!p.request_at||p.reviewed_at||p.last_request_action==='correction-request')
+  &&canResolveRegistrationRequest(p)
   &&(p.visit_date>=now.slice(0,10)||parkingRegistrationDateOpen(p,now));
 }
+export function parkingCanManualComplete(p,now=kstNow()){
+ const automationInProgress=p.auto_claim_version>0&&!(p.auto_issue_version>p.auto_claim_version&&p.status==='issue');
+ return verifiedPayment(p)&&!p.applied_at&&canResolveRegistrationRequest(p)&&p.visit_date<=now.slice(0,10)
+  &&['waiting','requested','processing','issue'].includes(p.status)&&!automationInProgress;
+}
 export function parkingAdminRegistration(p,now=kstNow()){
- if(p.status==='applied')return PARKING_STATUS.applied;
+ if(p.status==='applied')return p.manual_completion_note?'할인 적용 완료 · 수동':PARKING_STATUS.applied;
  if(p.refunded_amount||p.payment_status==='refunded')return '등록 중지 · 취소·환불';
  if(p.payment_status!=='paid')return '등록 대상 아님';
  if(p.request_at&&!p.reviewed_at)return '취소·정정 문의 확인 필요';
@@ -107,6 +117,12 @@ export async function parkingAction(env,p,b,admin=false){
  const s=await parkingSettings(env),now=kstNow(),action=b.action,version=p.version+1,operation=crypto.randomUUID(),sql=(q,...a)=>env.DB.prepare(q.startsWith('UPDATE parking_orders SET ')?q.replace(' SET '," SET operation_key='"+operation+"',"):q).bind(...a);let update,event,note='';
  if(!Number.isInteger(b.expectedVersion)||b.expectedVersion!==p.version)return {error:'상태가 변경되었습니다. 새로고침 후 확인해 주세요.',status:409};
  const paid="EXISTS(SELECT 1 FROM orders o JOIN payapp_payments pg ON pg.oid=o.oid WHERE o.oid=parking_orders.payment_oid AND o.status='paid' AND o.paid_at IS NOT NULL AND pg.refunded_amount=0)";
+ const verifiedPaid=`EXISTS(SELECT 1 FROM orders o JOIN payapp_payments pg ON pg.oid=o.oid WHERE o.oid=parking_orders.payment_oid
+   AND o.status='paid' AND o.test_mode=0 AND o.paid_at IS NOT NULL AND o.tid=pg.mul_no AND pg.refunded_amount=0)`;
+ const plateAvailable=`NOT EXISTS(SELECT 1 FROM parking_orders other JOIN orders o ON o.oid=other.payment_oid JOIN payapp_payments pg ON pg.oid=o.oid
+   WHERE other.oid<>parking_orders.oid AND other.plate=? AND other.visit_date=parking_orders.visit_date
+     AND (other.payment_oid=parking_orders.payment_oid OR other.entry_id IS NOT NULL OR other.applied_at IS NOT NULL
+       OR (o.status='paid' AND o.test_mode=0 AND o.paid_at IS NOT NULL AND o.tid=pg.mul_no AND pg.refunded_amount=0)))`;
  if(action==='arrival'&&!admin){
   if(p.arrival_at)return {ok:true,duplicate:true};
   if(!arrivalOpen(s)||!parkingRegistrationDateOpen(p,now))return {error:'이용일 당일의 등록 접수 시간에 요청해 주세요. '+operationText(s),status:409};
@@ -125,13 +141,27 @@ export async function parkingAction(env,p,b,admin=false){
   update=sql(`UPDATE parking_orders SET plate=?,status=CASE WHEN arrival_at IS NULL THEN 'waiting' ELSE 'requested' END,
    reviewed_at=CASE WHEN request_at IS NOT NULL THEN ? ELSE reviewed_at END,version=?,updated_at=?
    WHERE oid=? AND version=? AND status IN ('waiting','requested','issue') AND entry_id IS NULL AND entry_at IS NULL AND applied_at IS NULL
-     AND EXISTS(SELECT 1 FROM orders o JOIN payapp_payments pg ON pg.oid=o.oid WHERE o.oid=parking_orders.payment_oid
-       AND o.status='paid' AND o.test_mode=0 AND o.paid_at IS NOT NULL AND o.tid=pg.mul_no AND pg.refunded_amount=0)
-     AND NOT EXISTS(SELECT 1 FROM parking_orders other JOIN orders o ON o.oid=other.payment_oid JOIN payapp_payments pg ON pg.oid=o.oid
-       WHERE other.oid<>parking_orders.oid AND other.plate=? AND other.visit_date=parking_orders.visit_date
-         AND (other.payment_oid=parking_orders.payment_oid OR other.entry_id IS NOT NULL OR other.applied_at IS NOT NULL
-           OR (o.status='paid' AND o.test_mode=0 AND o.paid_at IS NOT NULL AND o.tid=pg.mul_no AND pg.refunded_amount=0)))`,
+     AND ${verifiedPaid} AND ${plateAvailable}`,
    plate,now,version,now,p.oid,p.version,plate);
+ }else if(admin&&action==='manual-complete'){
+  if(!parkingCanManualComplete(p,now))return {error:'결제나 문의 상태를 확인하고, 자동 등록이 진행 중이면 결과를 기다려 주세요.',status:409};
+  const plate=plateOf(b.plateConfirm),entry=clean(b.entryId,80),memo=clean(b.memo,500);
+  const stamp=/^(\d{4}-\d{2}-\d{2})[T ]([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/.exec(String(b.entryAt||''));
+  const at=stamp&&`${stamp[1]} ${stamp[2]}:${stamp[3]}:00`;
+  if(!plate||!entry||!stamp||stamp[1]!==p.visit_date||!validDate(stamp[1])||at>now||b.confirmApplied!==true)
+   return {error:'아마노에서 확인한 차량번호·입차번호·입차시각과 할인 적용 여부를 입력해 주세요.',status:400};
+  if((p.entry_id&&p.entry_id!==entry)||(p.entry_at&&p.entry_at.slice(0,16)!==at.slice(0,16))||(plate!==p.plate&&(p.entry_id||p.entry_at)))
+   return {error:'이미 연결된 아마노 입차 기록과 일치해야 합니다.',status:409};
+  const correction=plate!==p.plate;
+  const completedEntryAt=p.entry_at||at;
+  note=[correction?`${p.plate} → ${plate}`:plate,`아마노 입차 ${entry} · ${completedEntryAt}`,memo].filter(Boolean).join(' · ');
+  update=sql(`UPDATE parking_orders SET plate=?,status='applied',entry_id=?,entry_at=?,arrival_at=COALESCE(arrival_at,?),applied_at=?,
+   reviewed_at=CASE WHEN request_at IS NOT NULL AND reviewed_at IS NULL THEN ? ELSE reviewed_at END,
+   memo=COALESCE(NULLIF(?,''),memo),version=?,updated_at=?
+   WHERE oid=? AND version=? AND applied_at IS NULL AND ${verifiedPaid}${correction?' AND '+plateAvailable:''}`,
+   plate,entry,completedEntryAt,completedEntryAt,now,now,memo,version,now,p.oid,p.version,...(correction?[plate]:[]));
+  const expired24h=p.ticket==='24h'&&Date.parse(completedEntryAt.replace(' ','T')+'+09:00')+864e5<=Date.now();
+  if(b.notifyCustomer===true&&parkingRegistrationDateOpen(p,now)&&!expired24h)event='applied';
  }else if(admin&&action==='memo'){
   note=clean(b.memo,500);
   update=sql('UPDATE parking_orders SET memo=?,version=?,updated_at=? WHERE oid=? AND version=?',note,version,now,p.oid,p.version);
