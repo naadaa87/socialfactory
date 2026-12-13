@@ -671,7 +671,8 @@
         + (bookingLink.count > 1 ? '<p class="small muted">이 결제로 예약한 전체 ' + bookingLink.count + '회차의 예약자명이 함께 바뀝니다.</p>' : '')
         + '<button class="btn btn-primary btn-sm" type="submit">예약자명 저장</button><p class="small" id="dt-rename-status" role="status"></p></form>' : '')
       + '<div class="sec"><h3>예약자</h3>' + kv("이름 · 단체", esc(bookerLabel(r))) + kv("연락처", esc(r.phone || "")) + kv("인원", r.people != null ? esc(r.people + "명") + (room && r.people > room.max ? ' <span class="st bad">최대 ' + room.max + "명 초과</span>" : "") : "")
-      + kv("모임 목적", esc(r.purpose || "")) + kv("예약 경로", esc(CHL[r.channel] || "")) + kv("연결 문의", esc(r.inquiry_ref || "")) + "</div>"
+      + kv("모임 목적", esc(r.purpose || "")) + kv("모임 내용", esc(bookingLink?.purpose_detail || ""))
+      + kv("예약 경로", esc(CHL[r.channel] || "")) + kv("연결 문의", esc(r.inquiry_ref || "")) + "</div>"
       + '<div class="sec"><h3>결제</h3>' + kv("결제 금액", "<b>" + won(r.amount) + "</b>" + (r.list_amount != null && r.list_amount !== r.amount ? ' <small class="muted">요금표 ' + won(r.list_amount) + "</small>" : ""))
       + kv("금액 메모", esc(r.amount_note || "")) + kv("결제수단", pmTag(r.pay_method)) + kv("결제 상태", pstTag(r) + (r.paid_at ? ' <small class="muted">' + esc(kdateY(r.paid_at)) + " 결제</small>" : ""))
       + (r.refund_amount ? kv("환불", won(r.refund_amount) + (r.refunded_at ? ' <small class="muted">' + esc(kdateY(r.refunded_at)) + "</small>" : "")) + kv("매출로 남는 금액", won(net(r))) : "")

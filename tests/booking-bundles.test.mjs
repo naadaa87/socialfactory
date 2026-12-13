@@ -380,14 +380,14 @@ test('an administrator can correct the name on every reservation linked to one c
 test('the reservation detail can rename a single paid website booking without changing payment or schedule',async t=>{
   const f=fixture(t),code='B-NAME-TEST';
   f.db.prepare(`INSERT INTO booking_requests(code,submission_id,fingerprint,status,room,date,start_min,end_min,people,
-    customer_name,phone,purpose,amount,consent,notice_version,payment_status,payment_id,paid_at)
-    VALUES(?,?,?,'confirmed','r3',?,600,780,4,'기존 이름','01012345678','모임',60000,1,'test','paid','1234','2026-12-02 11:00:00')`)
+    customer_name,phone,purpose,purpose_detail,amount,consent,notice_version,payment_status,payment_id,paid_at)
+    VALUES(?,?,?,'confirmed','r3',?,600,780,4,'기존 이름','01012345678','study','독서모임 정기 토론',60000,1,'test','paid','1234','2026-12-02 11:00:00')`)
     .run(code,code,code,dates[0]);
   f.db.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,inquiry_ref,channel,amount,pay_method,pay_status)
     VALUES(?,'confirmed','r3',?,600,780,'기존 이름',?,'web',60000,'card_online','paid')`).run(code,dates[0],code);
   const detail=await reservationDetail(f.env,code);
   assert.equal(detail.status,200);
-  assert.deepEqual((await detail.json()).results[0].booking_link,{kind:'single',count:1});
+  assert.deepEqual((await detail.json()).results[0].booking_link,{kind:'single',count:1,purpose_detail:'독서모임 정기 토론'});
   const booking=()=>f.db.prepare('SELECT * FROM booking_requests WHERE code=?').get(code);
   const reservation=()=>f.db.prepare('SELECT * FROM reservations WHERE code=?').get(code);
   const otherFields=({customer_name,updated_at,...row})=>row;
