@@ -2342,3 +2342,16 @@ body select:not([multiple]):not([size]), body select:not([multiple])[size="1"] {
 @media (max-width: 760px) {
   .site-footer { padding-bottom: calc(36px + 76px + env(safe-area-inset-bottom, 0px)); }
 }
+
+/* 데스크톱 요금표: "계산"·"예약·결제" 버튼을 마우스로 누르기 쉬운 크기로 */
+@media (min-width: 601px) {
+  table.table td.strong a.rt-calc, table.table td.strong a.rt-book { display: inline-flex; align-items: center; justify-content: center; min-height: 30px; padding: 4px 12px; font-size: 13px; white-space: nowrap; }
+}
+/* 노트북 폭: 본문 바깥 여백이 좁아 카카오 문의 알약 버튼이 카드 글자를 가림 → 동그란 버튼으로.
+   1600px 이상 큰 화면은 여백이 넉넉해 기존 알약 모양 유지 */
+@media (min-width: 761px) and (max-width: 1599px) {
+  .kakao-fab { right: 18px; width: 60px; height: 60px; padding: 0; flex-direction: column; justify-content: center; gap: 1px; }
+  .kakao-fab .kk { width: 24px; height: 24px; }
+  .kakao-fab .kf-t { font-size: 0; line-height: 1; }
+  .kakao-fab .kf-t::after { content: "문의"; font-size: 11px; font-weight: 800; }
+}
