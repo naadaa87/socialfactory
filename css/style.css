@@ -2355,3 +2355,6 @@ body select:not([multiple]):not([size]), body select:not([multiple])[size="1"] {
   .kakao-fab .kf-t { font-size: 0; line-height: 1; }
   .kakao-fab .kf-t::after { content: "문의"; font-size: 11px; font-weight: 800; }
 }
+
+/* 넓은 화면: 작은 회색 안내 문단이 한 줄에 80자 넘게 늘어나 읽기 힘듦 → 한 줄 60~65자 정도로 제한 (모두 왼쪽 정렬·배경 없음) */
+p.note { max-width: 760px; }
