@@ -1,0 +1,35 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/claude-cloud-setup.sh\""
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(node --test:*)",
+      "Bash(node scripts/build-pages.mjs)"
+    ],
+    "ask": [
+      "Bash(gh pr merge:*)",
+      "Bash(git push origin main:*)",
+      "Bash(npx wrangler@4 pages deploy:*)",
+      "Bash(npx wrangler pages deploy:*)",
+      "Bash(npx wrangler@4 deploy:*)",
+      "Bash(npx wrangler deploy:*)",
+      "Bash(npx wrangler@4 d1 execute:*)",
+      "Bash(npx wrangler d1 execute:*)",
+      "Bash(npx wrangler@4 secret:*)",
+      "Bash(npx wrangler secret:*)"
+    ],
+    "deny": [
+      "Read(./dist/*secrets*)"
+    ]
+  }
+}

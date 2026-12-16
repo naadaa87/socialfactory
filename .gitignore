@@ -1,2 +1,23 @@
-
+# 배포용 빌드 결과물 (scripts/build-pages.mjs)
 /.pages-dist/
+
+# 로컬 전용 폴더 — 비밀값·작업 결과물이 들어 있어 올리지 않습니다
+/dist/
+/output/
+.wrangler/
+.claude/worktrees/
+.claude/settings.local.json
+
+# 의존성·비밀값
+node_modules/
+.env
+.env.*
+!.env.example
+.dev.vars
+*secrets*.txt
+
+# 운영체제·편집기 임시 파일
+.DS_Store
+*.log
+*.tmp
+*.bak
