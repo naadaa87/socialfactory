@@ -233,3 +233,9 @@ a.mz-cat:hover { background: var(--blue-50); color: var(--blue-dark); }
   .mz-summary, .mz-facts { padding: 20px; }
   .mz-facts dl > div { grid-template-columns: 68px 1fr; }
 }
+
+/* 모바일: 본문·옆 목록의 글 속 링크는 줄 간격은 그대로 두고 누르는 영역만 위아래로 넓힘 */
+@media (max-width: 760px) {
+  .mz-prose a, .mz-side a { padding: 8px 0; margin: -8px 0; -webkit-tap-highlight-color: rgba(40, 85, 232, 0.12); }
+  .mz-section-head .btn-ghost { min-height: 44px; display: inline-flex; align-items: center; }
+}
