@@ -89,3 +89,6 @@ main{padding:30px 2.6vw 0;display:grid;grid-template-columns:minmax(0,43fr) minm
 /* Reserve space for the full room label and align both reservation columns. */
 .column-labels,.room-row{grid-template-columns:clamp(170px,12vw,230px) minmax(0,1fr) minmax(0,1fr);column-gap:16px}
 @media(max-width:800px){.column-labels,.room-row{grid-template-columns:136px minmax(0,1fr) minmax(0,1fr);column-gap:9px}}
+
+/* 휴대폰으로 볼 때: 10px 이하 글자를 읽을 수 있게 키우고, 안내 멈춤 버튼을 누르기 쉽게 */
+@media(max-width:520px){.brand small{font-size:11px}.eyebrow{font-size:11px;letter-spacing:1.4px}.map-caption,.map-caption small{font-size:12px}.map-heading{flex-wrap:wrap;row-gap:8px}.map-heading h2{white-space:nowrap}.tour-controls{font-size:12px}.tour-controls button{font-size:12px;padding:8px 12px;min-height:36px;white-space:nowrap}.room-identity small,.slot small,.badge,.day-top span,.day-item time,.empty-sub{font-size:11.5px}.slot time{font-size:12px}.empty{font-size:13px}.schedule-bottom,footer{font-size:11.5px}.room-photo .eyebrow{font-size:10px}.pin>span{font-size:11px}.preview-bar{font-size:12px}}

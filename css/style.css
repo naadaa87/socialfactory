@@ -1020,8 +1020,10 @@ small.block { display: block; font-family: var(--font-kr); font-size: 12px; font
   table.no-stack.compact th small { display: none; }
 }
 @media (max-width: 600px) {
-  .table-stack td { grid-template-columns: 104px 1fr; white-space: normal; }
+  .table-stack td { grid-template-columns: 104px minmax(0, 1fr); white-space: normal; }
   .table-stack td::before { white-space: normal; line-height: 1.4; }
+  /* 좁은 폰에서 장비 칸(예: "대형 모니터 · 칠판 · 화이트보드")이 화면 밖으로 나가지 않게 줄바꿈 허용 */
+  .compare.table-stack td:nth-child(4) { white-space: normal; overflow-wrap: anywhere; }
 }
 .card.navy .checks li { color: rgba(255,255,255,0.85); }
 .card.navy .checks li::before { background: rgba(255,255,255,0.12); }
@@ -2330,3 +2332,8 @@ body select:not([multiple]):not([size]), body select:not([multiple])[size="1"] {
   .hero-v3 .actions .btn-ghost, .hero-v3 .actions .h3-join { flex: 1 1 0; }
 }
 @media print { .top-util { display: none !important; } }
+
+/* 모바일 요금표: "계산"·"예약·결제" 버튼을 손가락으로 누르기 쉬운 크기로 */
+@media (max-width: 600px) {
+  table.table td.strong a.rt-calc, table.table td.strong a.rt-book { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 4px 12px; font-size: 13px; white-space: nowrap; }
+}

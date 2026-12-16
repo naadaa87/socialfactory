@@ -163,3 +163,11 @@
 }
 
 @media (max-width: 600px) { .booking-field input, .booking-field select, .booking-field textarea { font-size: 16px; } }
+
+/* 아주 작은 폰(아이폰 SE 등)에서는 방 카드를 한 줄에 하나씩: 설명이 여러 줄로 접히지 않게 */
+@media (max-width: 380px) {
+  .booking-rooms { grid-template-columns: minmax(0, 1fr); }
+  .booking-room-card { display: grid; grid-template-columns: 104px minmax(0, 1fr); }
+  .booking-room-card > img { height: 100%; aspect-ratio: auto; }
+  .booking-room-spec { font-size: 12.5px; }
+}
