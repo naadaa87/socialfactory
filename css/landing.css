@@ -163,3 +163,8 @@
 @media (max-width: 330px) {
   .lp-rooms.four { grid-template-columns: 1fr; }
 }
+
+/* 모바일: 룸 카드 제목 링크의 누르는 영역을 위아래로 넓힘(모양은 그대로) */
+@media (max-width: 760px) {
+  .lp-room h3 a { display: inline-block; padding: 10px 0; margin: -10px 0; }
+}

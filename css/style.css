@@ -2337,3 +2337,8 @@ body select:not([multiple]):not([size]), body select:not([multiple])[size="1"] {
 @media (max-width: 600px) {
   table.table td.strong a.rt-calc, table.table td.strong a.rt-book { display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 4px 12px; font-size: 13px; white-space: nowrap; }
 }
+
+/* 모바일: 화면 아래 카카오 문의 버튼이 푸터 마지막 줄을 가리지 않게 아래 여백 확보 */
+@media (max-width: 760px) {
+  .site-footer { padding-bottom: calc(36px + 76px + env(safe-area-inset-bottom, 0px)); }
+}
