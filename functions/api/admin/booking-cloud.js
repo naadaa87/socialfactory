@@ -36,9 +36,17 @@ function statusFields(data,env){
     public_candidate_updated_at:timestamp(data.public_candidate_updated_at===undefined?null:data.public_candidate_updated_at),
     public_candidate_expires_at:timestamp(data.public_candidate_expires_at===undefined?null:data.public_candidate_expires_at),
     ...(publicVerification(data)===undefined?{}:{public_verification:publicVerification(data)}),
+    host_login_events:loginEvents(data.host_login_events),
     runner:{busy:data.runner.busy,review:data.runner.review},budget:{mode:metered?'metered':'capped',utc_day:b.utc_day,utc_month:b.utc_month,
       daily_limit_ms:metered?null:finite(b.daily_limit_ms,5400000),monthly_limit_ms:metered?null:finite(b.monthly_limit_ms,AUTOMATIC_BROWSER_TOTAL_MS),rolling_32d_limit_ms:metered?null:finite(b.rolling_32d_limit_ms,AUTOMATIC_BROWSER_TOTAL_MS),
       daily_reserved_ms:finite(b.daily_reserved_ms,Number.MAX_SAFE_INTEGER),monthly_reserved_ms:finite(b.monthly_reserved_ms,Number.MAX_SAFE_INTEGER),rolling_32d_reserved_ms:finite(b.rolling_32d_reserved_ms,Number.MAX_SAFE_INTEGER)}};
+}
+const LOSS_REASONS=['api-login-check-failed','browser-login-page','job-login-required'];
+function loginEvents(value){
+  if(!Array.isArray(value))return [];
+  return value.slice(0,10).filter(e=>e && Number.isSafeInteger(e.at) && LOSS_REASONS.includes(e.reason)
+    && (e.session_updated_at===null || Number.isSafeInteger(e.session_updated_at)))
+    .map(e=>({at:e.at,reason:e.reason,session_updated_at:e.session_updated_at}));
 }
 function liveView(value){
   if(typeof value!=='string' || value.length>8192)return null;
@@ -55,6 +63,8 @@ function remoteFailure(data,status,{action,purpose,loginId}={}){
     'guest-login-resumable':'고객 달력 로그인 확인을 아직 마치지 못했습니다. 같은 로그인 화면에서 계속 진행한 뒤 다시 저장해 주세요.',
     'guest-candidate-unverified':'보관한 로그인 상태의 복원 확인을 마치지 못했습니다. 상태는 보관하며 예약 접수는 계속 보류합니다.',
     'login-session':'유효한 로그인 화면이 없습니다. 상태를 확인하고 로그인 다시 연결을 눌러 주세요.',
+    'type-invalid':'입력할 글자나 키를 확인해 주세요.',
+    'login-view':'로그인 화면을 확인하지 못했습니다. 로그인 다시 연결을 눌러 주세요.',
     'login-expired':'로그인 화면의 5분 유효시간이 지났습니다. 로그인 다시 연결을 눌러 주세요.',
     'daily-budget':'설정한 일별 사용 한도에 도달했습니다. 추가 실행 없이 연결을 보류합니다.',
     'monthly-budget':'설정한 월 사용 한도에 도달했습니다. 추가 실행 없이 연결을 보류합니다.',
@@ -70,14 +80,14 @@ function remoteFailure(data,status,{action,purpose,loginId}={}){
       ...(liveView(data.recovery_view_url)?{recovery_view_url:liveView(data.recovery_view_url)}:{})},409);
   return failure(messages[error],status===429?429:status===409?409:503,error);
 }
-async function proxy(env,action,loginId,purpose='host',provider){
+async function proxy(env,action,loginId,purpose='host',provider,extra={}){
   const cfg=config(env);if(!cfg)return failure('클라우드 관리자 연결 설정이 필요합니다. 연결 주소와 관리자 인증 설정을 확인해 주세요.',503,'cloud-not-configured');
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),action==='revalidate' || (action==='save' && purpose==='guest')?65000:TIMEOUT_MS);
   try{
     const path=action==='status'?'/status':(purpose==='guest'?'/guest-login/':'/login/')+action;
     const response=await fetch(cfg.origin+path,{method:action==='status'?'GET':'POST',redirect:'manual',signal:controller.signal,
       headers:{Authorization:'Bearer '+cfg.token,Accept:'application/json',...(action==='status'?{}:{'Content-Type':'application/json'})},
-      ...(action==='status'?{}:{body:JSON.stringify(action==='start'?(provider?{provider}:{}):action==='revalidate'?{}:{login_id:loginId})})});
+      ...(action==='status'?{}:{body:JSON.stringify(action==='start'?(provider?{provider}:{...(extra.mobile===true?{mobile:true}:{})}):action==='revalidate'?{}:action==='type'?{login_id:loginId,...(extra.key?{key:extra.key}:{text:extra.text})}:{login_id:loginId})})});
     if(Number(response.headers.get('content-length') || 0)>MAX_BODY)return failure();
     const text=await response.text();if(text.length>MAX_BODY)return failure();
     let data;try{data=JSON.parse(text);}catch{return failure();}
@@ -91,6 +101,7 @@ async function proxy(env,action,loginId,purpose='host',provider){
     }
     if(['save','revalidate'].includes(action) && data.saved===true)return reply({ok:true,purpose,saved:true,message:'클라우드 로그인 상태를 확인하여 암호화 저장했습니다.'});
     if(action==='revalidate' && data.pending===true)return reply({ok:true,purpose,pending:true,message:'보관한 로그인 상태의 복원을 확인하고 있습니다. 상태 다시 확인에서 결과를 확인해 주세요.'},202);
+    if(action==='type' && data.typed===true)return reply({ok:true,purpose,typed:true});
     if(action==='cancel' && data.cancelled===true)return reply({ok:true,purpose,cancelled:true,message:'로그인 화면을 종료했습니다.'});
     return failure();
   }catch{return failure();}finally{clearTimeout(timer);}
@@ -103,11 +114,16 @@ export async function onRequestPost({request,env}){
   const denied=await adminGate(request,env,{needDb:false});if(denied)return denied;
   if(!sameOrigin(request) || (request.headers.get('origin') && request.headers.get('origin')!==new URL(request.url).origin))return failure('관리자 홈페이지에서 다시 진행해 주세요.',403,'origin');
   let body;try{if(Number(request.headers.get('content-length') || 0)>4096)return failure('입력값을 확인해 주세요.',413,'invalid');const text=await request.text();if(text.length>4096)return failure('입력값을 확인해 주세요.',413,'invalid');body=JSON.parse(text);}catch{return failure('입력값을 확인해 주세요.',400,'invalid');}
-  if(!body || typeof body!=='object' || Array.isArray(body) || !['start','save','cancel','revalidate'].includes(body.action)
+  if(!body || typeof body!=='object' || Array.isArray(body) || !['start','save','cancel','revalidate','type'].includes(body.action)
     || (body.purpose!==undefined && !['host','guest'].includes(body.purpose))
-    || (['save','cancel'].includes(body.action) && !uuid(body.login_id))
+    || (['save','cancel','type'].includes(body.action) && !uuid(body.login_id))
+    || (body.action==='type' && (body.purpose!==undefined && body.purpose!=='host'
+      || (body.key===undefined)===(typeof body.text!=='string' || !body.text)
+      || (body.key!==undefined && !['Enter','Tab','Backspace'].includes(body.key))
+      || (typeof body.text==='string' && (body.text.length>200 || /[\u0000-\u001f\u007f]/.test(body.text)))))
+    || (body.mobile!==undefined && !(body.action==='start' && body.mobile===true && body.purpose!=='guest'))
     || (body.action==='revalidate' && body.purpose!=='guest')
     || (body.provider!==undefined && !(body.action==='start' && body.purpose==='guest' && body.provider==='kakao')))
     return failure('진행할 작업과 로그인 화면을 확인해 주세요.',400,'invalid');
-  return proxy(env,body.action,body.login_id,body.purpose===undefined?'host':body.purpose,body.provider);
+  return proxy(env,body.action,body.login_id,body.purpose===undefined?'host':body.purpose,body.provider,{mobile:body.mobile,text:body.text,key:body.key});
 }
