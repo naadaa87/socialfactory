@@ -171,3 +171,10 @@
   .booking-room-card > img { height: 100%; aspect-ratio: auto; }
   .booking-room-spec { font-size: 12.5px; }
 }
+
+/* 작은 노트북·가로 태블릿(801~1050px): 방 카드 5개를 한 줄에 넣으면 너무 좁아 3열로 */
+@media (min-width: 801px) and (max-width: 1050px) {
+  .booking-rooms { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .booking-room-body { padding: 14px; }
+  .booking-room-spec { font-size: 12px; }
+}
