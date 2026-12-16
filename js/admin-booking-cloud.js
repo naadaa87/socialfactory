@@ -4,6 +4,9 @@
   var $=A.$,status=$('#booking-cloud-status'),budget=$('#booking-cloud-budget'),message=$('#booking-cloud-message');
   var start=$('#booking-cloud-start'),guestStart=$('#booking-cloud-guest-start'),revalidate=$('#booking-cloud-revalidate'),refresh=$('#booking-cloud-refresh'),save=$('#booking-cloud-save'),cancel=$('#booking-cloud-cancel'),panel=$('#booking-cloud-login'),link=$('#booking-cloud-view'),expiry=$('#booking-cloud-expiry');
   if(!status || !start)return;
+  var typeBox=$('#booking-cloud-type'),typeText=$('#booking-cloud-type-text'),typeSend=$('#booking-cloud-type-send'),typeShow=$('#booking-cloud-type-show'),history=$('#booking-cloud-history'),typing=false;
+  var phone=window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  var LOSS={'api-login-check-failed':'자동 점검에서 스페이스클라우드가 로그인을 받아주지 않음','browser-login-page':'작업 중 스페이스클라우드 로그인 화면으로 이동됨','job-login-required':'예약 처리 중 로그인이 필요하다고 나옴'};
   var snapshot=null,busy=false,loading=false,loginId='',loginPurpose='',expiresAt=0,expiryTimer,verificationMode='legacy';
   function publicReady(j){
     if(!Object.hasOwn(j,'public_verification'))return j.public_login_saved===true;
@@ -22,8 +25,26 @@
     refresh.disabled=busy || loading;save.disabled=busy || loading || !loginId || expiresAt<=Date.now();cancel.disabled=busy || loading || !loginId;
     revalidate.hidden=!candidate();revalidate.disabled=unavailable || !!loginId || !candidate();
     panel.hidden=!loginId;
+    if(typeBox){typeBox.hidden=!loginId || loginPurpose!=='host';typeSend.disabled=typing || !loginId;}
   }
-  function clearLogin(){clearTimeout(expiryTimer);loginId='';loginPurpose='';expiresAt=0;link.removeAttribute('href');panel.hidden=true;}
+  function hours(ms){var h=ms/3600000;return h<1?Math.max(1,Math.round(ms/60000))+'분':h<48?Math.round(h*10)/10+'시간':Math.round(h/24*10)/10+'일';}
+  function renderHistory(j){
+    if(!history)return;
+    var list=Array.isArray(j.host_login_events)?j.host_login_events.slice(0,5):[];
+    history.textContent=list.length?'최근 로그인 풀림 기록: '+list.map(function(e){
+      return time(e.at)+' · '+(LOSS[e.reason]||'원인 미상')+(e.session_updated_at?' (저장 후 '+hours(e.at-e.session_updated_at)+' 만에)':'');
+    }).join(' / '):'';
+  }
+  function send(body){
+    if(typing || !loginId || loginPurpose!=='host')return;
+    typing=true;controls();
+    body.action='type';body.purpose='host';body.login_id=loginId;
+    api(body).then(function(){
+      if(body.text!==undefined)typeText.value='';
+      message.textContent='로그인 화면에 보냈습니다. 화면에 들어갔는지 확인해 주세요.';
+    }).catch(error).finally(function(){typing=false;controls();});
+  }
+  function clearLogin(){if(typeText)typeText.value='';clearTimeout(expiryTimer);loginId='';loginPurpose='';expiresAt=0;link.removeAttribute('href');panel.hidden=true;}
   function deadline(value){
     clearTimeout(expiryTimer);expiresAt=value;expiry.textContent=purposeName(loginPurpose)+' 로그인 화면의 유효시간: '+time(expiresAt)+'까지 (원래 유효시간 유지)';
     expiryTimer=setTimeout(function(){clearLogin();message.textContent='로그인 화면의 유효시간이 지났습니다. 보관 상태가 있으면 저장 상태 재확인을 이용할 수 있습니다.';controls();load();},Math.max(1,expiresAt-Date.now()));
@@ -37,7 +58,7 @@
     return A.api('/api/admin/booking-cloud',body?{method:'POST',body:body,signal:controller.signal}:{signal:controller.signal}).finally(function(){clearTimeout(timer);});
   }
   function render(j){
-    snapshot=j;
+    snapshot=j;renderHistory(j);
     verificationMode=!Object.hasOwn(j,'public_verification') || j.public_verification?.mode==='guest-browser'?'legacy':j.public_verification?.mode==='public-api-v1'?'public-api-v1':'unsupported';
     var login=j.login_saved?'호스트 로그인 상태 저장됨'+(j.session_updated_at?' · 마지막 저장 '+time(j.session_updated_at):''):'호스트 로그인 연결 필요';
     var guest=verificationMode==='public-api-v1'?(publicReady(j)?'공개 일정 조회 사용 · 고객 로그인 불필요':'공개 일정 조회 설정 확인 필요 · 고객 로그인 불필요'):verificationMode==='unsupported'?'일정 조회 방식 설정 확인 필요':j.public_login_saved?'고객 달력 로그인 상태 저장됨'+(j.public_session_updated_at?' · 마지막 저장 '+time(j.public_session_updated_at):''):j.public_candidate_saved?'고객 달력 로그인 상태 보관됨 · 복원 확인 필요'+(j.public_candidate_updated_at?' · 보관 '+time(j.public_candidate_updated_at):''):'고객 달력 로그인 연결 필요';
@@ -65,6 +86,7 @@
     busy=true;controls();message.textContent=which==='start'?purposeName(selectedPurpose)+' 로그인 화면을 준비하고 있습니다. 최대 30초 정도 걸릴 수 있습니다.':which==='save'?purposeName(selectedPurpose)+' 로그인을 확인하고 안전하게 저장하고 있습니다.':which==='revalidate'?'보관한 로그인 상태를 복원하여 확인하고 있습니다. 새 로그인 입력은 필요하지 않습니다.':'로그인 화면을 종료하고 있습니다.';
     var body={action:which,purpose:selectedPurpose};if(['save','cancel'].indexOf(which)!==-1)body.login_id=loginId;
     if(which==='start' && selectedPurpose==='guest')body.provider='kakao';
+    if(which==='start' && selectedPurpose==='host' && phone)body.mobile=true;
     api(body).then(function(j){
       if(which==='start'){
         var view=safeView(j.live_view_url);
@@ -88,6 +110,12 @@
     }).finally(function(){busy=false;controls();load();});
   }
   start.addEventListener('click',function(){action('start','host');});guestStart.addEventListener('click',function(){action('start','guest');});revalidate.addEventListener('click',function(){action('revalidate','guest');});save.addEventListener('click',function(){action('save');});cancel.addEventListener('click',function(){action('cancel');});refresh.addEventListener('click',load);
+  if(typeBox){
+    typeSend.addEventListener('click',function(){var v=typeText.value;if(!v){message.textContent='보낼 글자를 입력해 주세요.';return;}send({text:v});});
+    typeText.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();typeSend.click();}});
+    typeShow.addEventListener('change',function(){typeText.type=typeShow.checked?'text':'password';});
+    [['tab','Tab'],['back','Backspace'],['enter','Enter']].forEach(function(k){var b=$('#booking-cloud-key-'+k[0]);if(b)b.addEventListener('click',function(){send({key:k[1]});});});
+  }
   link.addEventListener('click',function(e){if(expiresAt<=Date.now()){e.preventDefault();clearLogin();message.textContent='로그인 화면이 만료되었습니다. 보관 상태를 먼저 확인해 주세요.';controls();}});
   $('#booking-admin-reload').addEventListener('click',load);
   var original=A.LOAD.booking;

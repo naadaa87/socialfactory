@@ -8,11 +8,11 @@ import { readCheckoutHold } from './checkout-read.mjs';
 import { executeSourceJob,sourceRequest,retryableSourceError } from './source-sync.mjs';
 import { executeBookingResizeJob } from './booking-resize.mjs';
 import { executeJob } from '../../integrations/spacecloud-worker/safety.mjs';
-import { ensureStore,problem,lockCalendar,unlockCalendar,hostSessionStatus,rejectHostSession,loadVersionedHostState,saveRefreshedHostState,loadState,saveState,loadPublicState,savePublicState,onlySpacecloudState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,lockRunner,lockSourceRunner,assertLock,unlockRunner,reserveBudget,settleBudget,budgetStatus,paidIncluded } from './store.mjs';
+import { ensureStore,problem,lockCalendar,unlockCalendar,hostSessionStatus,rejectHostSession,recordHostLoginLoss,hostLoginEvents,loadVersionedHostState,saveRefreshedHostState,loadState,saveState,loadPublicState,savePublicState,onlySpacecloudState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,lockRunner,lockSourceRunner,assertLock,unlockRunner,reserveBudget,settleBudget,budgetStatus,paidIncluded } from './store.mjs';
 
 const HOME='https://partner.spacecloud.kr/reservation-calendar?product=140492&space=82026';
 const GUEST_HOME='https://www.spacecloud.kr/auth/login?source=detail-page';
-const LOGIN_MS=300000,CLEANUP_MS=60000;
+const LOGIN_MS=300000,CLEANUP_MS=60000,MOBILE_VIEWPORT={width:400,height:760},TYPE_KEYS=['Enter','Tab','Backspace'];
 const HOST_CHECK_INTERVAL_MS=45000,HOST_REAUTH_RETRY_MS=5*60000,HOST_BROWSER_CHECK_MS=30000;
 const HOST_AUTH_ROOM='r1';
 const accountLabel=env=>env.SPACECLOUD_ACCOUNT_LABEL || '소셜팩토리 건대 (초특가)';
@@ -150,7 +150,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
           await saveRefreshedHostState(env,await context.storageState({indexedDB:true}),hostVersion,{guard:live});return {ok:true,read_only:true,rooms};
         }
         const result=await execute(job,driver,heartbeat);live();
-        if(result.host_login_required)await rejectHostSession(env,hostVersion);
+        if(result.host_login_required){await rejectHostSession(env,hostVersion);await noteLoss(env,'job-login-required',hostVersion);}
         if(result.status==='succeeded')await saveRefreshedHostState(env,await context.storageState({indexedDB:true}),hostVersion,{guard:live});
         live();
         if(result.status==='succeeded' && publicContext){
@@ -162,7 +162,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       return await Promise.race([work,timeout]);
     } catch(error) {
       if(hostVersion && error?.code==='login-required') {
-        try {await rejectHostSession(env,hostVersion);}catch{console.error('spacecloud-host-auth','record-login-failure');}
+        try {await rejectHostSession(env,hostVersion);await noteLoss(env,'browser-login-page',hostVersion);}catch{console.error('spacecloud-host-auth','record-login-failure');}
       }
       if(job){try{await queue.complete(job,{status:'review',message:'클라우드 처리 결과 확인이 필요합니다. 외부 시간 확보를 유지합니다.'});}catch{}}
       throw error;
@@ -356,6 +356,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
     }
     if(proof!==null)return;
     await rejectHostSession(env,saved.version);
+    if(!saved.rejected)await noteLoss(env,'api-login-check-failed',saved.version);
     if(watch.browser_version===saved.updatedAt){
       await defer(HOST_REAUTH_RETRY_MS);
       return;
@@ -398,7 +399,9 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       throw problem('guest-candidate-unverified','새 브라우저에서 고객 달력 로그인을 확인하지 못했습니다. 저장된 인증 후보와 운영용 로그인은 유지했습니다.',409);
     }
   }
-  async function startLogin(env,{guest=false,provider}={}) {
+  // A failed diagnostic write must never change how a job or login check ends.
+  async function noteLoss(env,reason,version){try{await recordHostLoginLoss(env,reason,version,{now:now()});}catch{console.error('spacecloud-host-auth','record-login-loss');}}
+  async function startLogin(env,{guest=false,provider,mobile=false}={}) {
     if(provider!==undefined && (!guest || provider!=='kakao'))throw problem('login-provider','지원하는 게스트 로그인 방식을 선택해 주세요.',400);
     const table=guest?'cloud_guest_login':'cloud_login';
     await ensureStore(env);await maintenance(env);configured(env);
@@ -426,7 +429,10 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
         live();browser=await connect(env.BROWSER,sessionId);live();
         const context=browser.contexts()[0];
         if(!context)throw problem('persistent-context','유지되는 클라우드 로그인 화면을 확인하지 못했습니다.',503);
-        live();const page=await context.newPage();await page.goto(guest?GUEST_HOME:HOME,{waitUntil:'domcontentloaded'});live();
+        live();const page=await context.newPage();
+        // Phones show the remote screen as an image: a phone-sized page stays readable.
+        if(mobile && !guest)await page.setViewportSize(MOBILE_VIEWPORT);
+        await page.goto(guest?GUEST_HOME:HOME,{waitUntil:'domcontentloaded'});live();
         let viewPage=page;
         if(guest && provider==='kakao'){
           const link=page.getByText('카카오로 로그인',{exact:true}).filter({visible:true});
@@ -453,6 +459,30 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       if(budget)await settleBudget(env,budget,{closed,notStarted:!acquireAttempted,now:now()});
       await unlockRunner(env,token,{review:!closed});throw error;
     } finally {clearDeadline(timer);}
+  }
+  // Phones cannot raise a keyboard inside the Live View image. The operator
+  // types in the admin page instead and the text is inserted into the field
+  // focused in the remote host login page. The text is never stored or logged.
+  async function typeLogin(env,id,{text,key}={}) {
+    await ensureStore(env);configured(env);
+    const hasText=typeof text==='string' && text.length>0;
+    if(hasText===(key!==undefined) || (hasText && (text.length>200 || /[\u0000-\u001f\u007f]/.test(text))) || (key!==undefined && !TYPE_KEYS.includes(key)))
+      throw problem('type-invalid','입력할 글자나 키를 확인해 주세요.',400);
+    const row=await env.STATE_DB.prepare("SELECT session_id,lock_token,expires_at FROM cloud_login WHERE id=?1 AND state='active'").bind(id).first();
+    if(!row || row.expires_at<=now()+3000)throw problem('login-session','유효한 클라우드 로그인 화면이 없습니다.');
+    await assertLock(env,row.lock_token,now());
+    let browser;
+    try {
+      browser=await bounded(connect(env.BROWSER,row.session_id),5000);
+      const context=browser.contexts()[0],pages=context?.pages() || [];
+      const page=pages.find(page=>page.url().startsWith('https://partner.spacecloud.kr/') || page.url().startsWith('https://www.spacecloud.kr/')) || pages[pages.length-1];
+      if(!page)throw problem('login-view','로그인 화면을 확인하지 못했습니다.',503);
+      if(hasText)await bounded(page.keyboard.insertText(text),5000);else await bounded(page.keyboard.press(key),5000);
+      return {ok:true,typed:true};
+    } finally {
+      // connect().close() only detaches; the login browser itself stays open.
+      if(browser)try{await bounded(browser.close(),2000);}catch{}
+    }
   }
   async function saveLogin(env,id,{cancel=false,guest=false}={}) {
     await ensureStore(env);configured(env);
@@ -556,7 +586,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       if(browser)try{await bounded(browser.close(),2000);}catch{}
     }
   }
-  async function status(env){await ensureStore(env);const session=await hostSessionStatus(env),publicSession=await env.STATE_DB.prepare("SELECT updated_at FROM cloud_session WHERE id='spacecloud_public'").first(),lock=await env.STATE_DB.prepare('SELECT expires_at,review FROM cloud_runner_lock WHERE id=1').first();return {ok:true,enabled:env.ENABLED==='true',allow_writes:env.ALLOW_WRITES==='true',login_saved:!!session,session_updated_at:session?.updated_at || null,public_login_saved:!!publicSession,public_session_updated_at:publicSession?.updated_at || null,public_verification:verificationStatus(env,!!publicSession),...await publicCandidateStatus(env,{now:now()}),budget:await budgetStatus(env),runner:{busy:lock.expires_at>now(),review:!!lock.review}};}
+  async function status(env){await ensureStore(env);const session=await hostSessionStatus(env),publicSession=await env.STATE_DB.prepare("SELECT updated_at FROM cloud_session WHERE id='spacecloud_public'").first(),lock=await env.STATE_DB.prepare('SELECT expires_at,review FROM cloud_runner_lock WHERE id=1').first();return {ok:true,enabled:env.ENABLED==='true',allow_writes:env.ALLOW_WRITES==='true',login_saved:!!session,session_updated_at:session?.updated_at || null,public_login_saved:!!publicSession,public_session_updated_at:publicSession?.updated_at || null,host_login_events:await hostLoginEvents(env),public_verification:verificationStatus(env,!!publicSession),...await publicCandidateStatus(env,{now:now()}),budget:await budgetStatus(env),runner:{busy:lock.expires_at>now(),review:!!lock.review}};}
   async function providerStatus(env){
     await ensureStore(env);
     const row=await env.STATE_DB.prepare('SELECT state,expires_at,session_id FROM cloud_login ORDER BY started_at DESC,rowid DESC LIMIT 1').first();
@@ -602,7 +632,8 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
         if(url.pathname==='/check')return response(await runOne(env,{check:true}));
         if(url.pathname==='/sales/check')return response(await runSales(env,{retry:true}));
         if(url.pathname==='/calendar/check')return response(await runCalendar(env));
-        if(url.pathname==='/login/start')return response(await startLogin(env,{provider:body?.provider}));
+        if(url.pathname==='/login/start')return response(await startLogin(env,{provider:body?.provider,mobile:body?.mobile===true}));
+        if(url.pathname==='/login/type')return response(await typeLogin(env,String(body?.login_id || ''),{text:body?.text,key:body?.key}));
         if(['/login/save','/login/cancel'].includes(url.pathname))return response(await saveLogin(env,String(body?.login_id || ''),{cancel:url.pathname==='/login/cancel'}));
         if(url.pathname==='/guest-login/start')return response(await startLogin(env,{guest:true,provider:body?.provider}));
         if(url.pathname==='/guest-login/view')return response(await viewGuestLogin(env,String(body?.login_id || '')));

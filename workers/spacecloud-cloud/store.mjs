@@ -5,6 +5,8 @@ export const schema=[
   `INSERT OR IGNORE INTO cloud_calendar_lock(id) VALUES(1)`,
   `CREATE TABLE IF NOT EXISTS cloud_session (id TEXT PRIMARY KEY, cipher TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS cloud_host_login_rejection (id INTEGER PRIMARY KEY CHECK(id=1), session_updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS cloud_host_login_events (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL,
+    reason TEXT NOT NULL, session_updated_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS cloud_host_watch (id INTEGER PRIMARY KEY CHECK(id=1), probe_version INTEGER,
     probe_after INTEGER NOT NULL DEFAULT 0, browser_version INTEGER, reported_unavailable INTEGER)`,
   `INSERT OR IGNORE INTO cloud_host_watch(id) VALUES(1)`,
@@ -42,6 +44,20 @@ export async function rejectHostSession(env,version) {
    ON CONFLICT(id) DO UPDATE SET session_updated_at=excluded.session_updated_at`).bind(version).run();
 }
 
+// Why a saved host login stopped working. Reasons are fixed codes only: no
+// cookies, URLs, names or passwords are ever written here.
+export const HOST_LOGIN_LOSS_REASONS=['api-login-check-failed','browser-login-page','job-login-required'];
+export async function recordHostLoginLoss(env,reason,version,{now=Date.now()}={}) {
+ if(!HOST_LOGIN_LOSS_REASONS.includes(reason))return;
+ await env.STATE_DB.batch([
+  env.STATE_DB.prepare(`INSERT INTO cloud_host_login_events(at,reason,session_updated_at)
+    SELECT ?1,?2,(SELECT updated_at FROM cloud_session WHERE id='spacecloud' AND cipher=?3)`).bind(now,reason,version),
+  env.STATE_DB.prepare('DELETE FROM cloud_host_login_events WHERE id NOT IN (SELECT id FROM cloud_host_login_events ORDER BY id DESC LIMIT 20)')]);
+}
+export async function hostLoginEvents(env) {
+ const {results}=await env.STATE_DB.prepare('SELECT at,reason,session_updated_at FROM cloud_host_login_events ORDER BY id DESC LIMIT 10').all();
+ return (results||[]).map(row=>({at:row.at,reason:row.reason,session_updated_at:row.session_updated_at ?? null}));
+}
 export async function loadVersionedHostState(env,{includeRejected=false}={}){
  const row=await env.STATE_DB.prepare(`SELECT cipher,updated_at,NOT (${usableHostSession}) AS rejected
    FROM cloud_session WHERE id='spacecloud' AND (?1=1 OR (${usableHostSession}))`).bind(includeRejected?1:0).first();
