@@ -689,9 +689,13 @@ test('cloud readiness failures produce one staff incident notice until health re
     assert(sms.every(form=>form.get('msg').includes('대관 연동 장애')));
     cloudReady=true;
     await runBookingNotifications(env,{checkIntegration:true});
-    cloudReady=false;
+    assert.equal(sms.length,4);
+    assert(sms.slice(2).every(form=>form.get('msg').includes('대관 연동 복구 완료')));
     await runBookingNotifications(env,{checkIntegration:true});
     assert.equal(sms.length,4);
+    cloudReady=false;
+    await runBookingNotifications(env,{checkIntegration:true});
+    assert.equal(sms.length,6);
     assert.equal(env.sqlite.prepare("SELECT COUNT(*) n FROM booking_notifications WHERE kind='sync_outage' AND state='accepted'").get().n,4);
   },{sms,cloudStatus(data){data.login_saved=cloudReady;}});
 });
@@ -729,13 +733,17 @@ test('authenticated host login signals notify only staff, reject a stale signal,
     assert.deepEqual(await (await signal('host-login-restored')).json(),{ok:true,observed:true});
     assert.equal(health().unavailable,0);
     assert.equal(health().reason,null);
+    assert.equal(sms.length,4);
+    assert(sms.slice(2).every(form=>/대관 연동 복구 완료/.test(form.get('msg'))));
+    await signal('host-login-restored');
+    assert.equal(sms.length,4);
     await signal('host-login-required');
-    assert.equal(sms.length,2);
+    assert.equal(sms.length,4);
     assert.equal(health().unavailable,0);
 
     hostSaved=false;
     await signal('host-login-required');
-    assert.equal(sms.length,4);
+    assert.equal(sms.length,6);
     assert(health().incident_at>originalIncident);
     assert.deepEqual(calls,[]);
     assert.equal(alimtalk.length,0);
@@ -766,10 +774,12 @@ test('a previously sent generic incident remains deduplicated as the host cause 
 
     hostSaved=true;lockInReview=false;
     await runBookingNotifications(env,{checkIntegration:true});
+    assert.equal(sms.length,4);
+    assert(sms.slice(2).every(form=>/대관 연동 복구 완료/.test(form.get('msg'))));
     hostSaved=false;
     await runBookingNotifications(env,{checkIntegration:true});
-    assert.equal(sms.length,4);
-    assert(sms.slice(2).every(form=>/호스트 로그인 확인이 필요합니다/.test(form.get('msg'))));
+    assert.equal(sms.length,6);
+    assert(sms.slice(4).every(form=>/호스트 로그인 확인이 필요합니다/.test(form.get('msg'))));
   },{sms,cloudStatus(data){data.login_saved=hostSaved;data.runner.review=lockInReview;}});
 });
 
