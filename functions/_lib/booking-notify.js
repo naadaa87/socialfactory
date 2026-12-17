@@ -28,7 +28,7 @@ const systemCode = 'spacecloud-system';
 const paymentSmsKind = 'payment_ready'; // UN_4770 requires additional Kakao review.
 const bookingHelpChat = 'https://pf.kakao.com/_uTiFX/chat';
 const customerLifecycleKinds = ['received',paymentSmsKind,'unpaid_expired'];
-const staffUrgentKinds = ['review','paid_delay','sync_issue','sync_outage'];
+const staffUrgentKinds = ['review','paid_delay','sync_issue','sync_outage','sync_restored'];
 const listSql = values => values.map(value=>"'"+value+"'").join(',');
 const customerLifecycleSql = listSql(customerLifecycleKinds);
 const staffUrgentSql = listSql(staffUrgentKinds);
@@ -87,6 +87,13 @@ const bookingEvents = `
     UNION ALL
     SELECT '${systemCode}','sync_outage',incident_at,datetime(incident_at/1000,'unixepoch','+9 hours'),NULL,NULL
       FROM booking_integration_health WHERE unavailable=1
+    UNION ALL
+    -- A recovery notice only follows an outage notice that actually went out,
+    -- so operators who saw the failure also see that it was fixed.
+    SELECT '${systemCode}','sync_restored',h.incident_at,datetime(h.checked_at/1000,'unixepoch','+9 hours'),NULL,NULL
+      FROM booking_integration_health h WHERE h.unavailable=0 AND EXISTS(
+        SELECT 1 FROM booking_notifications n WHERE n.code='${systemCode}' AND n.kind='sync_outage'
+          AND n.version=h.incident_at AND n.state IN ('accepted','test','unknown'))
   )
 `;
 
@@ -194,7 +201,7 @@ export async function recordBookingHostLoginSignal(env,waitUntil,{restored=false
   if(restored ? health.unavailable : health.reason!==HOST_LOGIN_REQUIRED)return false;
   await ensureBookingNotifications(env);
   if(!await recordIntegrationHealth(env,health))return false;
-  if(!restored)await scheduleNoticeTask(env,waitUntil,()=>processBookingNotifications(env,{code:systemCode,staffOnly:true}));
+  await scheduleNoticeTask(env,waitUntil,()=>processBookingNotifications(env,{code:systemCode,staffOnly:true}));
   return true;
 }
 
@@ -222,6 +229,7 @@ function staffBaseNotice(booking, kind) {
   if(kind==='sync_outage')return {text:booking.integration_reason===HOST_LOGIN_REQUIRED
     ? '[소셜팩토리] 대관 연동 장애. 스페이스클라우드 호스트 로그인 확인이 필요합니다. 어드민 예약 메뉴에서 호스트 로그인 다시 연결 후 저장해 주세요.'
     : '[소셜팩토리] 대관 연동 장애. 관리자 예약 메뉴에서 클라우드 상태를 확인해 주세요.',long:true};
+  if(kind==='sync_restored')return {text:'[소셜팩토리] 대관 연동 복구 완료. 스페이스클라우드 연결이 정상으로 돌아왔습니다. 별도 조치는 필요 없습니다.',long:true};
   if(kind==='paid_delay')return {text:`[소셜팩토리] 결제 후 예약 확정 지연 ${booking.code}. 예약 상태를 확인해 주세요.`,long:true};
   if(kind==='sync_issue')return {text:`[소셜팩토리] 대관 연동 확인 필요 ${booking.code}. 관리자 예약 메뉴를 확인해 주세요.`,long:true};
   if(kind==='review')return {text:`[소셜팩토리] 결제 확인필요 ${booking.code} ${won(booking.amount)}원`};
@@ -234,7 +242,7 @@ function staffBaseNotice(booking, kind) {
 
 function staffNotice(booking,kind) {
   const base=staffBaseNotice(booking,kind);
-  if(kind==='sync_outage')return base;
+  if(kind==='sync_outage' || kind==='sync_restored')return base;
   const selected=selectedBookingOptions(booking),free=selected.filter(option=>option.id!=='laptop');
   const options=selected.map(option=>option.id==='laptop'?{label:'노트북',quantity:1,unit:'대'}:{label:option.label});
   return formatBookingStaffSms(base,{options,requests:booking.requests,
