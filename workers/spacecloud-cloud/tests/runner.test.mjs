@@ -330,6 +330,42 @@ test('unknown browser closure retains full allowance and quarantines later launc
   await assert.rejects(f.runner.runOne(f.env),{code:'runner-busy'});assert.equal(f.counters.launches,1);
 });
 
+test('a later provider confirmation of an unacknowledged closure releases the quarantine on the next Cron',async()=>{
+  const f=await ready(fixture());f.setCloseFailure();await f.runner.runOne(f.env);
+  assert.equal(lock(f).review,1);assert.equal(f.sessions.size,1);
+  // The provider still reports the session: nothing is released and no browser starts.
+  assert.deepEqual(await f.runner.recoverUnconfirmedClosures(f.env),{released:false,confirmed:0});
+  assert.equal(lock(f).review,1);assert.equal(reservation(f).state,'review');
+  f.setCloseFailure(false);
+  await f.runner.scheduled(f.env,CLOCK);
+  assert.equal(f.sessions.size,0);assert.equal(lock(f).review,0);
+  assert.equal(f.sqlite.prepare("SELECT COUNT(*) n FROM cloud_browser_runs WHERE state='review'").get().n,0);
+  const first=f.sqlite.prepare('SELECT * FROM cloud_budget_reservations ORDER BY started_at,rowid LIMIT 1').get();
+  assert.equal(first.state,'closed');assert.equal(first.charged_ms,150000);
+  // The queued job that was blocked behind the quarantine now runs in the same Cron.
+  assert.equal(f.counters.claims,2);assert.equal(f.counters.launches,2);
+});
+
+test('a quarantine whose only uncertain run was already recorded closed is released without a provider call',async()=>{
+  const f=await ready(fixture());f.setCloseFailure();await f.runner.runOne(f.env);
+  f.sqlite.prepare("UPDATE cloud_browser_runs SET state='closed'").run();
+  f.env.BROWSER.getSession=async()=>{throw new Error('the provider must not be asked again');};
+  assert.deepEqual(await f.runner.recoverUnconfirmedClosures(f.env),{released:true,confirmed:1});
+  assert.equal(lock(f).review,0);assert.equal(reservation(f).state,'closed');assert.equal(reservation(f).charged_ms,150000);
+});
+
+test('closure recovery never releases on a transport failure, an unrecorded acquisition or a held lock',async()=>{
+  const f=await ready(fixture());f.setCloseFailure();await f.runner.runOne(f.env);
+  f.setCloseFailure(false);f.env.BROWSER.getSession=async()=>{throw new Error('network transport is unavailable');};
+  assert.equal((await f.runner.recoverUnconfirmedClosures(f.env)).released,false);assert.equal(lock(f).review,1);
+  const g=await ready(fixture());g.setLaunchFailure();await assert.rejects(g.runner.runOne(g.env),/unknown acquisition result/);
+  assert.equal(g.sqlite.prepare('SELECT COUNT(*) n FROM cloud_browser_runs').get().n,0);
+  assert.equal((await g.runner.recoverUnconfirmedClosures(g.env)).released,false);assert.equal(lock(g).review,1);
+  const h=await ready(fixture());await lockRunner(h.env,{now:h.now()});h.advance(240001);await h.runner.maintenance(h.env);
+  assert.equal(lock(h).review,1);assert(lock(h).token);
+  assert.equal((await h.runner.recoverUnconfirmedClosures(h.env)).released,false);assert.equal(lock(h).review,1);
+});
+
 test('an ambiguous browser acquisition is not treated as a free no-op',async()=>{
   const f=await ready(fixture());f.setLaunchFailure();await assert.rejects(f.runner.runOne(f.env),/unknown acquisition result/);
   assert.equal(reservation(f).state,'review');assert.equal(reservation(f).charged_ms,150000);assert.equal(lock(f).review,1);assert.equal(f.counters.completions.at(-1).result.status,'review');

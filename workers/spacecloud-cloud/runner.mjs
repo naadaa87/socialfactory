@@ -15,6 +15,7 @@ const GUEST_HOME='https://www.spacecloud.kr/auth/login?source=detail-page';
 const LOGIN_MS=300000,CLEANUP_MS=60000,MOBILE_VIEWPORT={width:400,height:760},TYPE_KEYS=['Enter','Tab','Backspace'];
 const HOST_CHECK_INTERVAL_MS=45000,HOST_REAUTH_RETRY_MS=5*60000,HOST_BROWSER_CHECK_MS=30000;
 const HOST_AUTH_ROOM='r1';
+const BROWSER_TABLES=['cloud_browser_runs','cloud_login','cloud_guest_login'];
 const accountLabel=env=>env.SPACECLOUD_ACCOUNT_LABEL || '소셜팩토리 건대 (초특가)';
 const response=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
 function equal(a,b){if(typeof a!=='string' || typeof b!=='string')return false;let diff=a.length^b.length;for(let i=0;i<Math.max(a.length,b.length);i++)diff|=(a.charCodeAt(i)||0)^(b.charCodeAt(i)||0);return diff===0;}
@@ -94,6 +95,40 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
     ]);
     // An orphaned expired browser lock is uncertain; never silently start another browser.
     await env.STATE_DB.prepare("UPDATE cloud_runner_lock SET review=1 WHERE id=1 AND token IS NOT NULL AND expires_at<=?1").bind(now()).run();
+  }
+  // A browser whose closure was not acknowledged keeps the runner quarantined.
+  // Ask the provider again on later Cron runs: only its explicit closed/missing
+  // answer for every recorded uncertain session releases the quarantine. An
+  // uncertain acquisition without a recorded session still waits for a person.
+  async function recoverUnconfirmedClosures(env,{limit=2}={}) {
+    await ensureStore(env);
+    const lock=await env.STATE_DB.prepare('SELECT token,review FROM cloud_runner_lock WHERE id=1').first();
+    if(!lock?.review || lock.token!==null)return {released:false,confirmed:0};
+    let confirmed=0;
+    for(const table of BROWSER_TABLES){
+      const {results}=await env.STATE_DB.prepare(`SELECT id,session_id,budget_id FROM ${table} WHERE state='review' ORDER BY started_at LIMIT ?1`).bind(limit).all();
+      for(const row of results || []){
+        if(!await closeRemote(env,row.session_id))return {released:false,confirmed};
+        // The full reserved allowance stays charged; only the uncertainty is resolved.
+        await env.STATE_DB.batch([
+          env.STATE_DB.prepare(`UPDATE ${table} SET state='closed' WHERE id=?1 AND state='review'`).bind(row.id),
+          env.STATE_DB.prepare(`UPDATE cloud_budget_reservations SET state='closed',closed_at=?2 WHERE id=?1 AND state='review'`).bind(row.budget_id,now())
+        ]);
+        confirmed++;
+      }
+    }
+    // An uncertain reservation whose recorded session was already closed counts as confirmed too.
+    const resolved=BROWSER_TABLES.map(table=>`SELECT 1 FROM ${table} b WHERE b.budget_id=cloud_budget_reservations.id AND b.state NOT IN ('active','review')`).join(' UNION ALL ');
+    const settled=await env.STATE_DB.prepare(`UPDATE cloud_budget_reservations SET state='closed',closed_at=?1 WHERE state='review' AND EXISTS(${resolved})`).bind(now()).run();
+    confirmed+=Number(settled.meta?.changes) || 0;
+    // A quarantine with no confirmed closure behind it is never released here.
+    if(!confirmed)return {released:false,confirmed};
+    const result=await env.STATE_DB.prepare(`UPDATE cloud_runner_lock SET review=0 WHERE id=1 AND review=1 AND token IS NULL
+      ${BROWSER_TABLES.map(table=>`AND NOT EXISTS(SELECT 1 FROM ${table} WHERE state='review')`).join(' ')}
+      AND NOT EXISTS(SELECT 1 FROM cloud_budget_reservations WHERE state='review')`).run();
+    const released=!!Number(result.meta?.changes);
+    if(released)console.log('spacecloud-cloud','runner-review-released',confirmed);
+    return {released,confirmed};
   }
   async function runBrowser(env,{kind='run',job,queue,storageState,hostVersion,publicStorageState,candidate,publicAvailabilityMode='guest-browser',token,budget,activeMs,sales,calendar}={}) {
     let browser,context,sessionId,closed=false,recorded=false,timer,leaseTimer,deadlineReached=false,launchAttempted=false,leaseLost=false,beating=false;
@@ -599,7 +634,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       error:{name:String(error?.name || 'Error').slice(0,80),status:error?.status || error?.statusCode || null,code:String(error?.code || '').slice(0,80),message:String(error?.message || '').slice(0,200)}};}
   }
   return {
-    maintenance,runOne,runSource,runCalendar,runHostWatchdog,startLogin,saveLogin,status,
+    maintenance,recoverUnconfirmedClosures,runOne,runSource,runCalendar,runHostWatchdog,startLogin,saveLogin,status,
     startGuestLogin:(env,options={})=>startLogin(env,{...options,guest:true}),
     saveGuestLogin:(env,id,options={})=>saveLogin(env,id,{...options,guest:true}),
     viewGuestLogin,revalidateGuest,
@@ -639,7 +674,7 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
         if(url.pathname==='/guest-login/view')return response(await viewGuestLogin(env,String(body?.login_id || '')));
         if(url.pathname==='/guest-login/revalidate')return response(await revalidateGuest(env));
         if(['/guest-login/save','/guest-login/cancel'].includes(url.pathname))return response(await saveLogin(env,String(body?.login_id || ''),{cancel:url.pathname==='/guest-login/cancel',guest:true}));
-        if(url.pathname==='/maintenance'){await maintenance(env);return response({ok:true});}
+        if(url.pathname==='/maintenance'){await maintenance(env);return response({ok:true,closure:await recoverUnconfirmedClosures(env)});}
         return response({ok:false,error:'not-found'},404);
       } catch(error){return response({ok:false,error:error.code || 'cloud-error',message:error.code?error.message:'클라우드 작업을 완료하지 못했습니다. 새 결제를 보류하고 연결을 확인해 주세요.',
         ...(error.retryable===true?{retryable:true,resumable:true,purpose:'guest',login_id:error.login_id,expires_at:error.expires_at,phase:error.phase,...(error.recovery_view_url?{recovery_view_url:error.recovery_view_url}:{})}:{})},error.status || 503);}
@@ -651,6 +686,8 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       catch(error){console.error('spacecloud-cloud','website-maintenance',error.code || 'operation-failed');}
       try {await maintenance(env);}
       catch(error){console.error('spacecloud-cloud','browser-maintenance',error.code || 'operation-failed');return;}
+      try {await recoverUnconfirmedClosures(env);}
+      catch(error){console.error('spacecloud-cloud','closure-recovery',error.code || 'operation-failed');}
       const hostWatch=runHostWatchdog(env).catch(()=>console.error('spacecloud-host-watch','notification-retry'));
       const bookingWork=(async()=>{
         if(env.ENABLED==='true' && env.ALLOW_WRITES==='true')try{await runOne(env);}catch(error){console.error('spacecloud-cloud',error.code||'operation-failed');}
