@@ -12,22 +12,22 @@ import { onRequestGet as dashboard } from '../functions/api/admin/dashboard.js';
 const currentDay=new Date(Date.now()+9*3600e3).toISOString().slice(0,10), year=currentDay.slice(0,4);
 const paidAt=currentDay+'T09:00:00+09:00';
 const payment=(extra={})=>({id:'640000000000000001',merchantId:42,orderId:'620000000000000001',state:'APPROVED',sourceType:'CARD',paymentMethod:'CARD_IC',amount:12000,approvedNo:'00123456',approvedAt:paidAt,updatedAt:paidAt,...extra});
-const productOrder=(extra={})=>({id:payment().orderId,merchantId:42,updatedAt:paidAt,lineItems:[{item:{title:'메가스팟 공간대여',category:{title:'공간대여'}},itemPrice:{title:'2호'},quantity:2,optionChoices:[{title:'주차권 포함'}],memo:'private-item-memo'}],memo:'private-order-memo',orderer:{phone:'private-phone'},...extra});
+const productOrder=(extra={})=>({id:payment().orderId,merchantId:42,updatedAt:paidAt,lineItems:[{item:{title:'세미나실 공간대여',category:{title:'공간대여'}},itemPrice:{title:'2호'},quantity:2,optionChoices:[{title:'주차권 포함'}],memo:'private-item-memo'}],memo:'private-order-memo',orderer:{phone:'private-phone'},...extra});
 
 test('manual product labels stay per payment across reimport, product refresh and cancellation, and can be cleared',async t=>{
   const f=fixture(t),p=payment(),split=payment({id:'640000000000000002',amount:8000});
   await f.post({action:'commit',payments:[p,split]});
   await f.post({action:'review',paymentIds:[p.id],decision:'exclude',note:'주차 결제'});
   const before=f.db.prepare('SELECT * FROM toss_payments WHERE payment_id=?').get(p.id);
-  assert.equal((await f.post({action:'label',paymentId:p.id,productName:'  메가스팟 주차  ',memo:'방문 차량\n주차 2시간'})).status,200);
+  assert.equal((await f.post({action:'label',paymentId:p.id,productName:'  외부 주차  ',memo:'방문 차량\n주차 2시간'})).status,200);
   assert.deepEqual(f.db.prepare('SELECT * FROM toss_payments WHERE payment_id=?').get(p.id),before);
   await f.post({action:'commit',payments:[p,split]});
   await saveOrderProducts(f.env,[productOrder()]);
   await f.send({...p,state:'CANCELLED',cancelledAt:currentDay+'T11:00:00+09:00',updatedAt:currentDay+'T11:00:00+09:00'},'label-cancel');
   const getRows=async()=>(await(await status({env:f.env,request:f.get('/api/admin/toss-sales')})).json()).rows;
   let rows=await getRows(),row=rows.find(r=>r.payment_id===p.id);
-  assert.equal(row.manual_product_name,'메가스팟 주차');assert.equal(row.manual_memo,'방문 차량\n주차 2시간');
-  assert.equal(row.disposition,'exclude');assert.equal(row.refund_amount,12000);assert.equal(row.product_items[0].title,'메가스팟 공간대여');
+  assert.equal(row.manual_product_name,'외부 주차');assert.equal(row.manual_memo,'방문 차량\n주차 2시간');
+  assert.equal(row.disposition,'exclude');assert.equal(row.refund_amount,12000);assert.equal(row.product_items[0].title,'세미나실 공간대여');
   assert.equal(rows.find(r=>r.payment_id===split.id).manual_product_name,'');assert.equal(f.included().length,1);
   assert.equal((await f.post({action:'label',paymentId:p.id,productName:'',memo:'메모만 보관'})).status,200);
   row=(await getRows()).find(r=>r.payment_id===p.id);assert.equal(row.manual_product_name,'');assert.equal(row.manual_memo,'메모만 보관');
@@ -215,7 +215,7 @@ test('existing and split payments receive only their order product labels withou
   const r=await f.post({action:'refresh-products',after:''});assert.equal(r.status,200);assert.equal((await r.json()).updated,1);
   assert.deepEqual(f.db.prepare('SELECT * FROM toss_payments ORDER BY payment_id').all(),before);
   const d=await(await status({env:f.env,request:f.get('/api/admin/toss-sales')})).json();
-  assert.equal(d.rows.length,2);assert(d.rows.every(r=>r.product_items[0].title==='메가스팟 공간대여'));
+  assert.equal(d.rows.length,2);assert(d.rows.every(r=>r.product_items[0].title==='세미나실 공간대여'));
   assert.equal(d.rows[0].product_items[0].quantity,2);assert.equal(d.rows[0].product_items[0].variant,'2호');assert.deepEqual(d.rows[0].product_items[0].options,['주차권 포함']);
   assert.equal(d.summary.total,8000);assert.equal(d.rows.find(r=>r.payment_id===p.id).disposition,'exclude');
   const stored=f.db.prepare('SELECT items_json FROM toss_order_products').get().items_json;
@@ -230,7 +230,7 @@ test('older or empty product snapshots do not erase known labels and foreign/unr
   await saveOrderProducts(f.env,[productOrder({updatedAt:at('10')})]);
   await saveOrderProducts(f.env,[productOrder({updatedAt:at('09'),lineItems:[{item:{title:'stale'}}]})]);
   await saveOrderProducts(f.env,[productOrder({updatedAt:at('11'),lineItems:[]})]);
-  assert.match(f.db.prepare('SELECT items_json FROM toss_order_products').get().items_json,/메가스팟/);
+  assert.match(f.db.prepare('SELECT items_json FROM toss_order_products').get().items_json,/세미나실/);
   await assert.rejects(saveOrderProducts(f.env,[productOrder({updatedAt:at('12')}),productOrder({merchantId:43})]));
   t.mock.method(globalThis,'fetch',async()=>Response.json({resultType:'SUCCESS',success:[productOrder({id:'999'})]}));
   await assert.rejects(refreshOrderProducts(f.env,[payment().orderId]));
@@ -245,12 +245,12 @@ test('payment webhook saves revenue even when background product lookup fails',a
   t.mock.method(globalThis,'fetch',async()=>Response.json({resultType:'SUCCESS',success:[productOrder()]}));
   assert.equal((await f.send(payment(),'products-event',{waitUntil:p=>pending.push(p)})).status,200);
   await Promise.all(pending);assert.equal(f.included().length,1);
-  assert.match(f.db.prepare('SELECT items_json FROM toss_order_products').get().items_json,/메가스팟/);
+  assert.match(f.db.prepare('SELECT items_json FROM toss_order_products').get().items_json,/세미나실/);
   t.mock.method(globalThis,'fetch',async()=>{throw Error('upstream unavailable');});
   const cancelled=payment({state:'CANCELLED',cancelledAt:currentDay+'T11:00:00+09:00',updatedAt:currentDay+'T11:00:00+09:00'});
   assert.equal((await f.send(cancelled,'products-cancel',{waitUntil:p=>pending.push(p)})).status,200);
   await Promise.all(pending);assert.equal((await f.getSales()).total,0);
-  assert.match(f.db.prepare('SELECT items_json FROM toss_order_products').get().items_json,/메가스팟/);
+  assert.match(f.db.prepare('SELECT items_json FROM toss_order_products').get().items_json,/세미나실/);
 });
 
 test('general terminal remains in paid-date totals and undated cumulative revenue independently of the pass checkbox',async t=>{
@@ -359,10 +359,10 @@ test('historical API uses official endpoint, all order states, stable paging and
     assert.equal(u.searchParams.get('from'),'2022-01-01T00:00:00Z');
     assert.equal(options.headers['x-secret-key'],'secret-private');assert.equal(options.redirect,'manual');
     assert.equal(options.headers['User-Agent'],'SocialfactorySales/1.0 (+https://socialfactory.co.kr)');
-    return Response.json({resultType:'SUCCESS',success:[{id:payment().orderId,merchantId:42,payments:[payment()],lineItems:[{item:{title:'메가스팟 공간대여'},quantity:1}],updatedAt:paidAt}]});
+    return Response.json({resultType:'SUCCESS',success:[{id:payment().orderId,merchantId:42,payments:[payment()],lineItems:[{item:{title:'세미나실 공간대여'},quantity:1}],updatedAt:paidAt}]});
   });
   const d=await(await f.post({action:'fetch',from:'2020-01-01',to:currentDay,page:2})).json();assert.equal(count,1);assert.equal(d.payments.length,1);assert.equal(d.nextPage,null);assert.equal(f.included().length,0);
-  assert.equal(d.rows[0].product_items[0].title,'메가스팟 공간대여');
+  assert.equal(d.rows[0].product_items[0].title,'세미나실 공간대여');
   assert(!JSON.stringify(d).includes('secret-private'));
 });
 
@@ -412,4 +412,20 @@ test('signed developer webhook test works before merchant setup but never grants
   const f=fixture(t);f.env.TOSS_PLACE_MERCHANT_ID='';
   const r=await f.send(payment(),'test-event',{event:{type:'_test.v1'}});assert.equal(r.status,200);assert.equal((await r.json()).test,true);
   assert.equal(f.env.TOSS_PLACE_MERCHANT_ID,'');
+});
+
+test('Megaspot payments on the shared terminal stay out of every revenue total unless an admin re-includes them',async t=>{
+  const f=fixture(t),mega=payment(),own=payment({id:'640000000000000002',orderId:'620000000000000002',amount:8000}),labelled=payment({id:'640000000000000003',orderId:'620000000000000003',amount:5000});
+  await f.post({action:'commit',payments:[mega,own,labelled]});
+  await saveOrderProducts(f.env,[productOrder({lineItems:[{item:{title:'메가스팟 대관'},quantity:1}]}),productOrder({id:own.orderId,lineItems:[{item:{title:'금액 입력'},quantity:1}]})]);
+  await f.post({action:'label',paymentId:labelled.id,productName:'',memo:'메가스팟 행사 잔금'});
+  assert.deepEqual(f.included().map(r=>r.payment_id),[own.id]);
+  const d=await(await status({env:f.env,request:f.get('/api/admin/toss-sales')})).json();
+  assert.equal(d.summary.total,8000);
+  for(const id of [mega.id,labelled.id]){const row=d.rows.find(r=>r.payment_id===id);assert.equal(row.disposition,'exclude');assert.match(row.review_note,/메가스팟/);}
+  let s=await f.getSales();assert.equal(s.allTime.total,8000);assert.equal(s.byMethod.toss_terminal,8000);
+  s=await f.getSales('&basis=use');assert.equal(s.allTime.total,8000);
+  await f.post({action:'review',paymentIds:[mega.id],decision:'include',note:'소셜팩토리 결제로 확인'});
+  s=await f.getSales();assert.equal(s.allTime.total,20000);
+  assert.equal(f.db.prepare('SELECT review_state FROM toss_payments WHERE payment_id=?').get(labelled.id).review_state,'auto');
 });

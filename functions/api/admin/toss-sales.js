@@ -1,6 +1,6 @@
 import { json } from '../../_lib/auth.js';
 import { adminGate, isIsoDate } from '../../_lib/admin.js';
-import { ensureTossSales, tossConfig, TOSS_SOURCE, PASS_MATCH, MANUAL_CANDIDATE, preparePayments, savePayments, tossGet, saveOrderProducts, withOrderProducts, refreshOrderProducts } from '../../_lib/toss-sales.js';
+import { ensureTossSales, tossConfig, TOSS_SOURCE, PASS_MATCH, MANUAL_CANDIDATE, MEGASPOT_MATCH, preparePayments, savePayments, tossGet, saveOrderProducts, withOrderProducts, refreshOrderProducts } from '../../_lib/toss-sales.js';
 
 export async function onRequestGet({request,env}) {
   const deny = await adminGate(request,env); if (deny) return deny;
@@ -16,9 +16,11 @@ export async function onRequestGet({request,env}) {
   const ledger=`SELECT t.merchant_id,t.payment_id,t.order_id,t.paid_at,t.source_type,t.amount,t.refund_amount,t.approval_no,t.state,t.origin,
     CASE WHEN EXISTS(SELECT 1 FROM pass_payments p WHERE ${PASS_MATCH}) THEN 'duplicate'
       WHEN t.review_state='exclude' THEN 'exclude'
+      WHEN t.review_state<>'include' AND ${MEGASPOT_MATCH} THEN 'exclude'
       WHEN t.review_state='review' OR t.source_type='EXTERNAL' THEN 'review'
       WHEN t.review_state<>'include' AND ${MANUAL_CANDIDATE} THEN 'review'
-      ELSE 'included' END AS disposition, t.review_note
+      ELSE 'included' END AS disposition,
+    CASE WHEN t.review_state NOT IN ('include','exclude') AND ${MEGASPOT_MATCH} THEN '메가스팟 결제 (상품명 자동 제외)' ELSE t.review_note END AS review_note
     FROM toss_payments t WHERE t.merchant_id=?`+(['amount-input','amount-input-empty'].includes(filter)?` AND EXISTS (
       SELECT 1 FROM toss_order_products op,json_each(op.items_json) item
       WHERE op.merchant_id=t.merchant_id AND op.order_id=t.order_id
