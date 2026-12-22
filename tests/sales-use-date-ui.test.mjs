@@ -210,3 +210,12 @@ test('sales cards show space booking counts beside total counts only when provid
   h=harness();await h.hooks.loadSales();
   assert(!h.select('#sl-kpis').innerHTML.includes('공간 예약'));
 });
+
+test('the cumulative total breakdown lists years and undated sources with escaping',async()=>{
+  const h=harness(query=>report(query,{allTimeBreakdown:{years:[{year:'2026',amount:100000},{year:'2025',amount:0}],undated:[{label:'토스 <b>단말기',amount:7000}]}}));
+  await h.hooks.loadSales();
+  const box=h.select('#sl-breakdown');assert.equal(box.hidden,false);
+  assert.match(box.innerHTML,/2026년 \(선택한 연도\)/);assert.match(box.innerHTML,/날짜 없는 결제/);
+  assert(box.innerHTML.includes('토스 &lt;b&gt;단말기'));assert.match(box.innerHTML,/이용일 기준에서는/);
+  const none=harness();await none.hooks.loadSales();assert.equal(none.select('#sl-breakdown').hidden,true);
+});

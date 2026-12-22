@@ -774,3 +774,7 @@ details.help ol { padding-left: 20px; margin-bottom: 0; }
   .input, .select, .textarea { font-size: 16px; }
   .ts-toolbar label { min-width: 0; max-width: 100%; flex-wrap: wrap; }
 }
+#sl-breakdown summary { cursor: pointer; }
+#sl-breakdown ul { margin: 8px 0 0; padding-left: 18px; }
+#sl-breakdown li { margin: 2px 0; }
+#sl-breakdown li > b { font-variant-numeric: tabular-nums; }
