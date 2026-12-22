@@ -72,3 +72,24 @@ test('sales cards count parking sales per payment and margins per vehicle by pay
   assert.equal(withoutOrders.parkingMargin, null);
   assert.equal(withoutOrders.parkingSales, null);
 });
+
+test('sales cards count space bookings separately from parking and pass orders', async (t) => {
+  const { db, env, req, now } = await fixture(t);
+  now(Date.parse('2026-01-15T02:00:00Z'));
+  const booking = db.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,channel,amount,pay_method,pay_status,paid_at)
+    VALUES(?,'confirmed','r1',?,600,660,'테스트','web',30000,'card_offline',?,?)`);
+  booking.run('B1', '2026-01-10', 'paid', '2026-01-10 10:00:00');
+  booking.run('B2', '2026-01-11', 'paid', '2026-01-11 10:00:00');
+  booking.run('B3', '2025-12-20', 'paid', '2025-12-20 10:00:00');
+  booking.run('B4', '2026-01-12', 'unpaid', null);
+  db.prepare(`INSERT INTO orders(oid,product_id,product_name,qty,amount,buyer_name,buyer_phone,status,paid_at,tid,test_mode)
+    VALUES('park','parking-multi','주차권',1,30000,'테스트','01000000000','paid','2026-01-05 12:00:00','park',0)`).run();
+  db.prepare("INSERT INTO payapp_payments(oid,mul_no,nonce,request_id,request_hash,refunded_amount) VALUES('park','park','park','park','park',0)").run();
+  db.prepare("INSERT INTO parking_orders(oid,payment_oid,vehicle_price,ticket,plate,visit_date,terms) VALUES('park-0','park',30000,'daily','123가4567','2026-01-05','{}')").run();
+  const response = await sales({ env, request: req('/api/admin/sales?year=2026&basis=paid', undefined, { authorization: 'Bearer ' + env.ADMIN_KEY }) });
+  const d = await response.json();
+  assert.deepEqual(d.bookings, { allTime: 3, thisMonth: 2, lastMonth: 1, annual: 2 });
+  assert.equal(d.thisMonth.n, 3);
+  const off = await (await sales({ env, request: req('/api/admin/sales?year=2026&basis=paid&orders=0', undefined, { authorization: 'Bearer ' + env.ADMIN_KEY }) })).json();
+  assert.deepEqual(off.bookings, { allTime: 3, thisMonth: 2, lastMonth: 1, annual: 2 });
+});

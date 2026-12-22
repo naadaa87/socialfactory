@@ -208,9 +208,17 @@ export async function onRequestGet({ request, env }) {
     periodTotals(invoiceDate, ONET, BUNDLE,"DISTINCT code")
   );
   const totals = { total: 0, n: 0, thisTotal: 0, thisCount: 0, lastTotal: 0, lastCount: 0 };
-  for (const row of await Promise.all(requests)) {
+  const periodRows = await Promise.all(requests);
+  for (const row of periodRows) {
     for (const key of Object.keys(totals)) totals[key] += Number(row[key]) || 0;
   }
+  // 공간 예약 건수: 예약 장부와 공간대관 일괄 결제만 셉니다. 주차권·이용권·사무실·단말기 결제는 빠집니다.
+  const bookingRows = withOrders ? [periodRows[0], periodRows[periodRows.length - 1]] : [periodRows[0]];
+  const bookingCount = key => bookingRows.reduce((sum, row) => sum + (Number(row[key]) || 0), 0);
+  const bookings = {
+    allTime: bookingCount("n"), thisMonth: bookingCount("thisCount"), lastMonth: bookingCount("lastCount"),
+    annual: Object.keys(PAY_METHODS).reduce((sum, k) => sum + (countBy[k] || 0), 0) + (withOrders ? countBy.room_bundle || 0 : 0)
+  };
   const unpaid = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS s FROM ${SALES_SOURCE} WHERE pay_status = 'unpaid' AND status = 'confirmed'`);
   const sources=[{date:dcol,amount:NET,source:`FROM ${SALES_SOURCE} WHERE ${PAID}`},
     {date:directDate,amount:'amount-refund_amount',source:`FROM ${TOSS_SOURCE} WHERE 1=1`},
@@ -229,6 +237,7 @@ export async function onRequestGet({ request, env }) {
     months, byMethod, countBy, total, n, refunds, unassigned, ...parking,
     bySpace, byChannel, channelTotal: total, ...calendar,
     allTime: { total: Number(totals.total) || 0, n: Number(totals.n) || 0 },
+    bookings,
     unpaid: { n: Number(unpaid.n) || 0, amount: Number(unpaid.s) || 0 },
     thisMonth: { ym: thisYm, total: Number(totals.thisTotal) || 0, n: Number(totals.thisCount) || 0 },
     lastMonth: { ym: lastYm, total: Number(totals.lastTotal) || 0, n: Number(totals.lastCount) || 0 }
