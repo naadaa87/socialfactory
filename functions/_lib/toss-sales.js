@@ -146,9 +146,17 @@ export const MANUAL_CANDIDATE = `(EXISTS (SELECT 1 FROM reservations r
     AND p.amount=t.amount AND ABS(julianday(substr(p.paid_at,1,10))-julianday(substr(t.paid_at,1,10)))<=7
     AND ((p.pay_method='card_offline' AND t.source_type IN ('CARD','BARCODE'))
       OR (p.pay_method='cash' AND t.source_type='CASH') OR (p.pay_method='bank_other' AND t.source_type='ACCOUNT_TRANSFER'))))`;
+// The shared terminal also takes Megaspot charges. A Megaspot product name or
+// admin label keeps a payment out of Social Factory revenue unless an admin
+// explicitly re-included it ('include').
+export const MEGASPOT_MATCH = `(EXISTS (SELECT 1 FROM toss_order_products op
+    WHERE op.merchant_id=t.merchant_id AND op.order_id=t.order_id AND op.items_json LIKE '%메가스팟%')
+  OR EXISTS (SELECT 1 FROM toss_payment_labels label WHERE label.merchant_id=t.merchant_id AND label.payment_id=t.payment_id
+    AND (label.product_name LIKE '%메가스팟%' OR label.memo LIKE '%메가스팟%')))`;
 export const TOSS_SOURCE = `(SELECT t.* FROM toss_payments t
   WHERE t.review_state IN ('auto','include') AND t.source_type <> 'EXTERNAL'
     AND NOT EXISTS (SELECT 1 FROM pass_payments p WHERE ${PASS_MATCH})
+    AND (t.review_state = 'include' OR NOT ${MEGASPOT_MATCH})
     AND (t.review_state = 'include' OR NOT ${MANUAL_CANDIDATE}) )`;
 
 // If a plugin payment is cancelled through Toss outside our plugin, revenue still follows
