@@ -220,15 +220,23 @@ export async function onRequestGet({ request, env }) {
     annual: Object.keys(PAY_METHODS).reduce((sum, k) => sum + (countBy[k] || 0), 0) + (withOrders ? countBy.room_bundle || 0 : 0)
   };
   const unpaid = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS s FROM ${SALES_SOURCE} WHERE pay_status = 'unpaid' AND status = 'confirmed'`);
-  const sources=[{date:dcol,amount:NET,source:`FROM ${SALES_SOURCE} WHERE ${PAID}`},
-    {date:directDate,amount:'amount-refund_amount',source:`FROM ${TOSS_SOURCE} WHERE 1=1`},
-    {date:directDate,amount:'amount-refund_amount',source:`FROM ${PAYAPP_DIRECT} WHERE 1=1`}];
-  if(withOrders)sources.push({date:orderDate,amount:netOrderAmount,source:"FROM orders WHERE status IN ('paid','used','refund_requested') AND test_mode=0"},
-    {date:kioskDate,amount:KNET,source:KIOSK},{date:invoiceDate,amount:ONET,source:OFFICE},{date:invoiceDate,amount:ONET,source:BUNDLE});
+  const sources=[{label:'공간 예약',date:dcol,amount:NET,source:`FROM ${SALES_SOURCE} WHERE ${PAID}`},
+    {label:'토스 일반 단말기',date:directDate,amount:'amount-refund_amount',source:`FROM ${TOSS_SOURCE} WHERE 1=1`},
+    {label:'페이앱 직접 결제',date:directDate,amount:'amount-refund_amount',source:`FROM ${PAYAPP_DIRECT} WHERE 1=1`}];
+  if(withOrders)sources.push({label:'홈페이지 온라인 결제',date:orderDate,amount:netOrderAmount,source:"FROM orders WHERE status IN ('paid','used','refund_requested') AND test_mode=0"},
+    {label:'토스프론트 이용권',date:kioskDate,amount:KNET,source:KIOSK},{label:'독립사무실 페이앱',date:invoiceDate,amount:ONET,source:OFFICE},{label:'공간대관 일괄 결제',date:invoiceDate,amount:ONET,source:BUNDLE});
   const unassigned=basis==='use'?await unassignedSales(one,sources):{n:0,amount:0};
-  const ys=[];
-  for(const source of sources)ys.push(...await all(`SELECT DISTINCT substr(${source.date},1,4) y ${source.source}`));
-  const years = Array.from(new Set(ys.map((r) => r.y).filter((y) => /^\d{4}$/.test(y || "")).concat([today.slice(0, 4), year]))).sort().reverse();
+  // 누적 총매출을 연도별 · 날짜 없는 결제(항목별)로 나눕니다. 합계는 allTime과 같습니다.
+  const ys=[],byYear=new Map(),undated=[];
+  for(const source of sources){
+    for(const r of await all(`SELECT substr(${source.date},1,4) y,COALESCE(SUM(${source.amount}),0) s ${source.source} GROUP BY y`)){
+      const amount=Number(r.s)||0;
+      if(/^\d{4}$/.test(r.y||'')){ys.push(r);byYear.set(r.y,(byYear.get(r.y)||0)+amount);}
+      else if(amount)undated.push({label:source.label,amount});
+    }
+  }
+  const allTimeBreakdown={years:[...byYear].map(([y,amount])=>({year:y,amount})).sort((a,b)=>b.year.localeCompare(a.year)),undated};
+  const years = Array.from(new Set(ys.map((r) => r.y).concat([today.slice(0, 4), year]))).sort().reverse();
 
   const calendar = part === "summary" ? {} : await spacecloudPaymentSummary(env, year);
   return json({
@@ -237,7 +245,7 @@ export async function onRequestGet({ request, env }) {
     months, byMethod, countBy, total, n, refunds, unassigned, ...parking,
     bySpace, byChannel, channelTotal: total, ...calendar,
     allTime: { total: Number(totals.total) || 0, n: Number(totals.n) || 0 },
-    bookings,
+    bookings, allTimeBreakdown,
     unpaid: { n: Number(unpaid.n) || 0, amount: Number(unpaid.s) || 0 },
     thisMonth: { ym: thisYm, total: Number(totals.thisTotal) || 0, n: Number(totals.thisCount) || 0 },
     lastMonth: { ym: lastYm, total: Number(totals.lastTotal) || 0, n: Number(totals.lastCount) || 0 }

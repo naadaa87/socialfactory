@@ -1189,9 +1189,21 @@
     }
     $("#sl-channel-note").textContent = note;
   }
+  function showBreakdown(d) {
+    var box = $("#sl-breakdown"), b = d.allTimeBreakdown;
+    box.hidden = !b;
+    if (!b) return;
+    var undatedTotal = b.undated.reduce(function (sum, x) { return sum + x.amount; }, 0);
+    var row = function (label, amount, extra) { return "<li><span>" + esc(label) + "</span> <b>" + won(amount) + "</b>" + (extra || "") + "</li>"; };
+    box.innerHTML = "<summary><b>누적 총매출 " + won(d.allTime.total) + "</b> 구성 보기 · " + (d.basis === "paid" ? "결제일" : "이용일") + " 기준</summary>"
+      + "<ul>" + b.years.map(function (y) { return row(y.year + "년" + (y.year === d.year ? " (선택한 연도)" : ""), y.amount); }).join("")
+      + (undatedTotal ? row("날짜 없는 결제 (연도별 매출에서 빠짐)", undatedTotal, "<ul>" + b.undated.map(function (x) { return row(x.label, x.amount); }).join("") + "</ul>") : "")
+      + "</ul>" + (d.basis === "paid" ? "" : "<p class=\"tiny muted\">" + "이용일 기준에서는 토스 단말기·페이앱 직접 결제처럼 이용일이 없는 결제가 연도별 매출에 들어가지 않고 누적 총매출에만 더해집니다. ‘결제일’ 기준으로 바꾸면 결제한 해에 나눠 보입니다." + "</p>");
+  }
   function drawSales() {
     var d = SL.data, ms = d.methods || [], cur = todayIso().slice(0, 7);
     showUnassigned("#sl-unassigned", d.unassigned);
+    showBreakdown(d);
     drawSpacecloudPaymentGaps(d);
     $("#sl-year").innerHTML = (d.years || [d.year]).map(function (y) { return '<option value="' + y + '"' + (y === d.year ? " selected" : "") + ">" + y + "년</option>"; }).join("");
     $("#sl-year-label").textContent = d.year + "년 · " + (d.basis === "paid" ? "결제일" : "이용일") + " 기준";

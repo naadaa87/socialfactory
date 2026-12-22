@@ -93,3 +93,30 @@ test('sales cards count space bookings separately from parking and pass orders',
   const off = await (await sales({ env, request: req('/api/admin/sales?year=2026&basis=paid&orders=0', undefined, { authorization: 'Bearer ' + env.ADMIN_KEY }) })).json();
   assert.deepEqual(off.bookings, { allTime: 3, thisMonth: 2, lastMonth: 1, annual: 2 });
 });
+
+test('all-time breakdown splits the cumulative total by year and undated sources and adds up exactly', async (t) => {
+  const { db, env, req, now } = await fixture(t);
+  now(Date.parse('2026-01-15T02:00:00Z'));
+  const booking = db.prepare(`INSERT INTO reservations(code,status,space,date,start_min,end_min,customer_name,channel,amount,pay_method,pay_status,paid_at)
+    VALUES(?,'confirmed','r1',?,600,660,'테스트','web',?,'card_offline','paid',?)`);
+  booking.run('B1', '2026-01-10', 30000, '2026-01-10 10:00:00');
+  booking.run('B2', '2025-12-20', 20000, '2025-12-20 10:00:00');
+  db.prepare(`INSERT INTO orders(oid,product_id,product_name,qty,amount,buyer_name,buyer_phone,status,paid_at,tid,test_mode)
+    VALUES('park','parking-multi','주차권',1,30000,'테스트','01000000000','paid','2026-01-05 12:00:00','park',0)`).run();
+  db.prepare("INSERT INTO payapp_payments(oid,mul_no,nonce,request_id,request_hash,refunded_amount) VALUES('park','park','park','park','park',0)").run();
+  db.prepare("INSERT INTO parking_orders(oid,payment_oid,vehicle_price,ticket,plate,visit_date,terms) VALUES('park-0','park',30000,'daily','123가4567','2026-01-05','{}')").run();
+  const { ensureTossSales } = await import('../functions/_lib/toss-sales.js');
+  await ensureTossSales(env);
+  db.prepare(`INSERT INTO toss_payments(merchant_id,payment_id,order_id,state,source_type,payment_method,amount,refund_amount,approval_no,transaction_id,paid_at,provider_updated,origin)
+    VALUES('42','1','1','APPROVED','CARD','CARD_IC',7000,0,'123','tx1','2025-06-01 10:00:00',1,'import')`).run();
+  const get = async query => (await sales({ env, request: req('/api/admin/sales?year=2026&' + query, undefined, { authorization: 'Bearer ' + env.ADMIN_KEY }) })).json();
+  const sum = b => b.years.reduce((n, y) => n + y.amount, 0) + b.undated.reduce((n, x) => n + x.amount, 0);
+  const use = await get('basis=use');
+  assert.equal(sum(use.allTimeBreakdown), use.allTime.total);
+  assert.deepEqual(use.allTimeBreakdown.years, [{ year: '2026', amount: 60000 }, { year: '2025', amount: 20000 }]);
+  assert.deepEqual(use.allTimeBreakdown.undated, [{ label: '토스 일반 단말기', amount: 7000 }]);
+  const paid = await get('basis=paid');
+  assert.equal(sum(paid.allTimeBreakdown), paid.allTime.total);
+  assert.deepEqual(paid.allTimeBreakdown.years, [{ year: '2026', amount: 60000 }, { year: '2025', amount: 27000 }]);
+  assert.deepEqual(paid.allTimeBreakdown.undated, []);
+});
