@@ -1099,3 +1099,33 @@ test('pre-write timeouts stop in review at the retry limit without issuing or no
     assert.equal(calls.length,0);
   });
 });
+
+test('a paid verification acknowledged near the freshness limit is retried instead of leaving the booking unconfirmed',async()=>withProvider(async()=>{
+  const env=fixture(),{data}=await create(env),code=data.code;await done(env,await nextJob(env));
+  await notify(env,code,'4');
+  const verify=await nextJob(env);assert.equal(verify.action,'verify');
+  // The browser observed the calendar 29 seconds ago; the acknowledgement itself
+  // is accepted, but finalizing a few seconds later sees a stale proof.
+  const realNow=Date.now;let shift=0;Date.now=()=>realNow()+shift;
+  const originalBatch=env.DB.batch;
+  env.DB.batch=async function(statements){const result=await originalBatch.call(this,statements);shift=3000;return result;};
+  try {await done(env,verify,{proof:receipt(verify,{observed_at:realNow()-29000})});}
+  finally {Date.now=realNow;env.DB.batch=originalBatch;}
+  assert.equal((await getBooking(env,code)).payment_status,'paid_verifying');
+  const retry=await nextJob(env);assert.ok(retry,'a fresh verification must be queued');assert.equal(retry.action,'verify');
+  await done(env,retry);
+  assert.equal((await getBooking(env,code)).status,'confirmed');
+}));
+
+test('maintenance re-queues a stalled paid verification so a paid booking is never left unconfirmed',async()=>withProvider(async()=>{
+  const env=fixture(),{data}=await create(env),code=data.code;await done(env,await nextJob(env));
+  await notify(env,code,'4');
+  // Simulate a verification job lost after payment (e.g. acknowledgement failed).
+  env.sqlite.prepare("UPDATE spacecloud_sync_jobs SET state='succeeded',updated_at=? WHERE booking_code=? AND action='verify'").run(Date.now()-5*60000,code);
+  assert.equal((await getBooking(env,code)).payment_status,'paid_verifying');
+  const response=await completeWorker({request:post('/api/internal/spacecloud-sync',{action:'maintenance'},env.SPACECLOUD_WORKER_TOKEN),env});
+  assert.equal(response.status,200);
+  const retry=await nextJob(env);assert.ok(retry,'maintenance must queue a fresh verification');assert.equal(retry.action,'verify');
+  await done(env,retry);
+  assert.equal((await getBooking(env,code)).status,'confirmed');
+}));

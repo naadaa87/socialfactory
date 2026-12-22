@@ -161,8 +161,15 @@ export async function onSyncCompleted(env, code,{recoverCompleted=false,deferFir
     return;
   }
   if(block.state==='blocked' && !block.cancel_requested && booking.status==='awaiting_payment' && booking.payment_status==='paid_verifying') {
-    await requireVerifiedBlock(env,booking);
-    await applyBookingPayment(env,{code,id:booking.payment_id,state:'paid',paid_at:booking.paid_at,external_verified:true});
+    try {
+      await requireVerifiedBlock(env,booking);
+      await applyBookingPayment(env,{code,id:booking.payment_id,state:'paid',paid_at:booking.paid_at,external_verified:true});
+    } catch(error) {
+      // A proof that aged past the freshness limit before finalization must not
+      // leave a paid booking waiting forever: ask the worker for a new check.
+      if(error?.code!=='sync-not-ready')throw error;
+      await enqueueSync(env,await getBooking(env,code),'verify');
+    }
     return;
   }
   if (block.cancel_requested || block.state!=='blocked' || booking.status!=='awaiting_payment' || booking.payment_status!=='sync_pending') return;
@@ -360,6 +367,29 @@ export async function recoverCompletedBookingSync(env) {
         if(await queueUnpaidCheckoutVerification(env,block))outcome.verifying++;else outcome.skipped++;
       }
     }catch(error) {outcome.failed++;console.error('booking-completed-sync-recovery',error?.code || 'recovery-pending');}
+  }
+  return outcome;
+}
+
+// A paid booking waits for a post-payment calendar check. If that check was lost
+// (wake failure, an acknowledgement that failed after the job closed, a worker
+// restart), nothing else asks for it again. Queue one more read-only verify job;
+// the normal completion path still decides confirmation or operator review.
+export const PAID_VERIFY_RETRY_MS=60000;
+export async function recoverPaidVerifyingBookings(env,{now=Date.now()}={}) {
+  const outcome={checked:0,queued:0,failed:0};
+  if(!syncEnabled(env))return outcome;
+  await prepareBookings(env);
+  const {results}=await env.DB.prepare(`SELECT b.code FROM booking_requests b JOIN spacecloud_blocks s ON s.code=b.code
+    WHERE b.status='awaiting_payment' AND b.payment_status='paid_verifying' AND b.payment_id IS NOT NULL
+      AND s.state='blocked' AND s.cancel_requested=0
+      AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=b.code
+        AND (j.state IN ('queued','leased','review') OR (j.action='verify' AND j.updated_at>?1)))
+    ORDER BY b.paid_at,b.code LIMIT 5`).bind(now-PAID_VERIFY_RETRY_MS).all();
+  for(const {code} of results || []) {
+    outcome.checked++;
+    try {await enqueueSync(env,await getBooking(env,code),'verify');outcome.queued++;}
+    catch(error) {outcome.failed++;console.error('booking-paid-verify-recovery',error?.code || 'recovery-pending');}
   }
   return outcome;
 }
