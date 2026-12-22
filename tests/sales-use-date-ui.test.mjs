@@ -200,3 +200,13 @@ test('the full-sales button opens the board year with use dates and restores all
   assert.equal(h.select('#sl-provider').value,'all');
   assert.equal(h.select('#sl-orders').checked,true);
 });
+
+test('sales cards show space booking counts beside total counts only when provided',async()=>{
+  let h=harness(query=>report(query,{bookings:{allTime:2,annual:1,thisMonth:0,lastMonth:1}}));await h.hooks.loadSales();
+  const html=h.select('#sl-kpis').innerHTML;
+  assert.match(html,/전체 기간 3건 · <span class="nw">공간 예약 2건<\/span>/);
+  assert.match(html,/1건 · <span class="nw">공간 예약 1건<\/span>/);
+  assert.match(html,/0건 · <span class="nw">공간 예약 0건<\/span>/);
+  h=harness();await h.hooks.loadSales();
+  assert(!h.select('#sl-kpis').innerHTML.includes('공간 예약'));
+});
