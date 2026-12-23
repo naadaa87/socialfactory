@@ -1218,7 +1218,8 @@
       return '<span><span class="nw"><strong>주차권 마진</strong> ' + won(d.parkingMargin[period]) + "</span>" + sales + "</span>";
     }
     function bookingCount(period) {
-      return d.bookings ? ' · <span class="nw">공간 예약 ' + num(d.bookings[period]) + "건</span>" : "";
+      return (d.bookings ? ' · <span class="nw">공간 예약 ' + num(d.bookings[period]) + "건</span>" : "")
+        + (d.studyCafe ? ' · <span class="nw">스터디카페 ' + num(d.studyCafe[period]) + "건</span>" : "");
     }
     $("#sl-kpis").innerHTML = '<div class="kpi accent"><small>누적 총매출</small><b>' + num(d.allTime.total) + "<em>원</em></b><span>전체 기간 " + num(d.allTime.n) + "건" + bookingCount("allTime") + "</span>" + parkingSalesLine("allTime") + afterParkingCost("allTime", d.allTime.total) + "</div>"
       + '<div class="kpi"><small>' + esc(d.year) + "년 매출</small><b>" + num(d.total) + "<em>원</em></b><span>" + num(d.n) + "건" + bookingCount("annual") + (d.refunds ? " · 환불 " + won(d.refunds) + " 차감" : "") + "</span>" + parkingSalesLine("annual") + afterParkingCost("annual", d.total) + "</div>"
