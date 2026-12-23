@@ -390,6 +390,16 @@
       </div>
 
       <div class="ps-pane" data-pane="jobs" hidden>
+        <section class="card mt-s" id="door-panel" aria-labelledby="door-heading">
+          <h2 id="door-heading">출입문 비밀번호</h2>
+          <p class="muted small">10:00~18:00에는 출입문이 열려 있고, 그 외 시간에는 이 비밀번호로 입장합니다. 고객은 알림톡·결제 완료 화면·예약 상세의 [출입 비밀번호 보기]에서 이용 시작 1시간 전부터 종료 시각까지만 볼 수 있습니다. 비밀번호를 바꾸면 이미 보낸 링크에도 바로 새 비밀번호가 보입니다.</p>
+          <form class="filters" id="door-form">
+            <input class="input" id="door-code" name="code" inputmode="numeric" autocomplete="off" maxlength="16" placeholder="숫자 4~16자리 (* · # 가능)" aria-label="출입문 비밀번호">
+            <button class="btn btn-primary btn-sm" type="submit">비밀번호 저장</button>
+          </form>
+          <p class="tiny muted" id="door-status" role="status" aria-live="polite">불러오는 중…</p>
+          <ul class="tiny muted" id="door-templates"></ul>
+        </section>
         <div class="note" id="pj-status"></div>
         <div class="filters">
           <select class="select" id="pj-filter" aria-label="상태"><option value="">전체</option><option value="queued">보낼 예정</option><option value="sent">보냄</option><option value="logged">기록만 (업체 연결 전)</option><option value="failed">실패</option><option value="cancelled">취소</option></select>
@@ -1027,7 +1037,7 @@
 <script src="js/spacecloud-history.js?v=20261025-1"></script>
 <script src="/toss-front-plugin/ui.js?v=20261030-product-discount"></script>
 <script src="/js/admin-kiosk-ui.js?v=749a2de995"></script>
-<script src="/js/admin-passes.js?v=20261208-payment-review"></script>
+<script src="/js/admin-passes.js?v=20261223-door"></script>
 <script src="/js/admin-kiosk-products.js?v=20261030-products-submenu"></script>
 <script src="/js/admin-board-devices.js?v=20261031-direct"></script>
 <script src="/js/admin-kpi.js?v=sales-use-date-20261202"></script>

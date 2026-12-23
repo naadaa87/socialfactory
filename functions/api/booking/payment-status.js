@@ -1,3 +1,4 @@
+import { doorKey } from '../../_lib/door.js';
 import { bookingBundleOpen, captureBookingBundleContact, checkBookingBundle, getBookingBundle, listBookingBundles, startBookingBundlePayment } from '../../_lib/booking-bundle.js';
 import { json,clean,safeEqual,sameOrigin } from '../../_lib/auth.js';
 import { ensurePayappSchema,payappConfig,validPayappUrl } from '../../_lib/booking-payapp.js';
@@ -90,7 +91,11 @@ export async function onRequestGet({request,env}) {
   const confirmation=bundleItem?{confirmation_state:bundleItem.confirmation_state,registered_sessions:bundleItem.registered_sessions,verified_sessions:bundleItem.verified_sessions,notification_state:bundleItem.notification_state}:{};
   const canCancel=!!(booking && block && ['requested','awaiting_payment'].includes(booking.status)
     && !['creating','paid','paid_verifying','cancelling','replacing','review','refund_pending'].includes(booking.payment_status) && !['review','released','releasing','conflict'].includes(block.state));
-  return json({ok:true,code,kind:row?.kind || (bundle ? 'room_bundle' : 'room'),label:row?.label || bundle?.label || `소셜팩토리 ${booking.room.replace('r','')}번룸 ${booking.date}`,
+  // 출입 링크는 확정된 대관에만 줍니다. 실제 표시 여부(이용 시간·취소)는 /api/door가 다시 확인합니다.
+  const doorReady=bundle ? confirmation.confirmation_state==='confirmed' && status==='paid'
+    : (row?.kind || 'room')==='room' && booking?.status==='confirmed' && !!booking.paid_at;
+  const door_key=doorReady ? (await doorKey(env,bundle ? 'b' : 'q',code)) || null : null;
+  return json({ok:true,code,door_key,kind:row?.kind || (bundle ? 'room_bundle' : 'room'),label:row?.label || bundle?.label || `소셜팩토리 ${booking.room.replace('r','')}번룸 ${booking.date}`,
     sellerName:(row || bundle) ? ((row?.merchant_account || payappConfig(env).account)==='gu'?'주식회사 지유공간개발':'주식회사 블랭크') : null,
     amount:row?.amount ?? bundle?.total ?? booking.amount,refund_amount:row?.refund_amount || 0,status,paid_at:row?.paid_at || null,
     payment_deadline:paymentDeadline,payment_deadline_elapsed:paymentDeadline!==null && deadline<=Date.now(),

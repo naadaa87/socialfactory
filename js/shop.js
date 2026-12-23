@@ -337,6 +337,8 @@
         set("[data-oc-d-validity]", o.scheduledStart && activeLinked.length ? activeLinked[0].starts_at.slice(0,16)+" ~ "+activeLinked[activeLinked.length-1].ends_at.slice(0,16)+" (한국 시간)" : o.validity || "—"); set("[data-oc-d-buyer]", o.buyerName + " · " + o.buyerPhone + (o.buyerEmail ? " · " + o.buyerEmail : ""));
         if(o.refundedAmount) {show("[data-oc-refund-row]");set("[data-oc-refund]",won(o.refundedAmount)+"원");}
         set("[data-oc-d-paid]", o.paidAt || "—");
+        var doorPass=paid?(o.passes||[]).filter(function(p){return p.door_key;})[0]:null,door=$("[data-oc-door]");
+        if(door){door.hidden=!doorPass;if(doorPass)$("[data-oc-door-link]").href="/door?k="+encodeURIComponent(doorPass.door_key);}
         var stEl = $("[data-oc-d-status]"); stEl.textContent = o.statusLabel; stEl.className = "mi-st " + (STATUS_CLASS[o.status] || "");
         try { if (paid) {sessionStorage.removeItem("sf_last_order");sessionStorage.removeItem("sf_payapp_attempt");} } catch (e) { /* 없음 */ }
       });

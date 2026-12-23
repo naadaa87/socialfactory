@@ -1,11 +1,12 @@
-import {approvedWebsiteTemplate,renderAligoMessage,sendAligo} from './aligo.js';
+import {renderAligoMessage,sendAligo} from './aligo.js';
 import {phoneDigits} from './auth.js';
 import {guestSmsConfig,sendAligoSms} from './guest-sms.js';
 import {prepareBookings,kstTimestamp} from './booking.js';
 import {validPayappUrl} from './booking-payapp.js';
 import {bookingPaymentDeadline,bookingPaymentOpen} from './booking-checkout.js';
 import {assertCloudAdmission,HOST_LOGIN_REQUIRED} from './booking-cloud-admission.js';
-import {BOOKING_TEMPLATES} from './booking-templates.js';
+import {BOOKING_TEMPLATES,BOOKING_DOOR_TEMPLATES,bookingDeliveryTemplate} from './booking-templates.js';
+import {doorKey} from './door.js';
 import {selectedBookingOptions} from './booking-options.js';
 import {formatBookingStaffSms} from './booking-staff-sms.js';
 
@@ -211,8 +212,14 @@ function slotTime(minutes) {
 
 const won = amount => Number(amount).toLocaleString('ko-KR');
 
+// 출입 안내판(BOOKING_DOOR_TEMPLATES)은 이용권처럼 예약번호로 서명한 출입키가 필요합니다.
+async function withDoorKey(env,booking,template) {
+  return Object.values(BOOKING_DOOR_TEMPLATES).includes(template) ? {...booking,door_key:await doorKey(env,'q',booking.code)} : booking;
+}
+
 export function bookingCustomerNotice(env, booking, kind, template) {
   return renderAligoMessage(template,{
+    출입키:booking.door_key,
     예약번호:booking.code,
     조회키:booking.checkout_token,
     공간:booking.room.slice(1)+'번룸'+(booking.laptop_fee>0 ? ' · 노트북 1대('+won(booking.laptop_fee)+'원) 포함' : ''),
@@ -301,8 +308,8 @@ export async function recoverBookingCustomerNotice(env,code) {
   const prior=await readNotice();
   if(prior && (prior.last4!==last4 || prior.message_id || !['queued','skipped'].includes(prior.state)))
     return result('existing-delivery');
-  const template=BOOKING_TEMPLATES.confirmed;
-  if(!await approvedWebsiteTemplate(env,template))
+  const template=await bookingDeliveryTemplate(env,'confirmed');
+  if(!template)
     throw failure('booking-customer-template','승인된 예약 확정 알림톡 템플릿을 확인해 주세요.',503);
   // A skipped row has never reached the provider. Accepted, failed, test and
   // uncertain rows retain their original delivery key and are never requeued.
@@ -324,7 +331,7 @@ export async function recoverBookingCustomerNotice(env,code) {
   }
   let sent;
   try {
-    sent=await sendAligo({...env,ALIGO_TEST_MODE:'N'},{phone},bookingCustomerNotice(env,booking,'confirmed',template),template);
+    sent=await sendAligo({...env,ALIGO_TEST_MODE:'N'},{phone},bookingCustomerNotice(env,await withDoorKey(env,booking,template),'confirmed',template),template);
   }catch(error){
     await update(error.retryable===false?'unknown':'failed');
     return result();
@@ -385,12 +392,12 @@ async function processBookingNotifications(env,{limit=15,code=null,checkIntegrat
 
   const results=staffOnly ? [] : (await env.DB.prepare(`SELECT DISTINCT kind FROM booking_notifications
     WHERE state='queued' AND recipient='customer' AND (?1 IS NULL OR code=?1) AND kind<>?2`).bind(code,paymentSmsKind).all()).results;
-  const approvals=new Set();
+  const approvals=new Map();
   if(customer && !staffOnly)await Promise.all(results.map(async ({kind})=>{
-    const template=BOOKING_TEMPLATES[kind];
-    if(template && (env[template.env] || template.code) && await approvedWebsiteTemplate(env,template))approvals.add(kind);
+    const template=await bookingDeliveryTemplate(env,kind);
+    if(template)approvals.set(kind,template);
   }));
-  const allowedKinds=JSON.stringify([...approvals,paymentSmsKind]);
+  const allowedKinds=JSON.stringify([...approvals.keys(),paymentSmsKind]);
   const activeRecipients=JSON.stringify(targets.map(target=>target.key));
   const {results:jobs}=await env.DB.prepare(`SELECT * FROM booking_notifications WHERE state='queued'
     AND (?1 IS NULL OR code=?1) AND recipient IN (SELECT value FROM json_each(?2))
@@ -429,8 +436,8 @@ async function processBookingNotifications(env,{limit=15,code=null,checkIntegrat
     let result;
     try {
       if(isCustomer) {
-        const template=BOOKING_TEMPLATES[job.kind];
-        const message=bookingCustomerNotice(env,booking,job.kind,template);
+        const template=approvals.get(job.kind) || BOOKING_TEMPLATES[job.kind];
+        const message=bookingCustomerNotice(env,await withDoorKey(env,booking,template),job.kind,template);
         result=isAlimtalk
           ? await sendAligo(sendEnv,{phone},message,template)
           : await sendAligoSms(env,phone,message.fallbackText

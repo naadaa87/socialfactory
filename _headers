@@ -82,6 +82,16 @@ https://:version.:project.pages.dev/*
 /parking-purchase
   Cache-Control: no-store
 
+/door
+  X-Robots-Tag: noindex, nofollow, noarchive
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+
+/door.html
+  X-Robots-Tag: noindex, nofollow, noarchive
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer
+
 /booking-status
   X-Robots-Tag: noindex, nofollow, noarchive
   Cache-Control: no-store
