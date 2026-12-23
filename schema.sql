@@ -27,7 +27,8 @@ CREATE TABLE IF NOT EXISTS inquiries (
   page           TEXT,
   ip_hash        TEXT,                                               -- 접속 IP의 해시 일부 (스팸·중복 방지용, 원본 IP는 저장하지 않음)
   notify_status  TEXT,                                               -- 운영자 알림 전송 결과 (sent | failed:... | skipped)
-  member_id      INTEGER                                             -- 로그인한 회원이 보낸 문의면 회원 번호
+  member_id      INTEGER,                                            -- 로그인한 회원이 보낸 문의면 회원 번호
+  admin_memo     TEXT                                                -- 운영 메모 (통화 · 안내 기록, 관리자만 봄)
 );
 
 CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC);

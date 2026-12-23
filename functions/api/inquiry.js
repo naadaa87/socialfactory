@@ -3,7 +3,7 @@
  * ------------------------------------------------------------------
  * POST  /api/inquiry : 문의 저장 (D1 바인딩 DB 필요) → 접수번호 반환 → 운영자 알림(선택)
  * GET   /api/inquiry : 최근 문의 200건 조회 (관리자용, Authorization: Bearer ADMIN_KEY)
- * PATCH /api/inquiry : 처리 상태 변경 (관리자용) { id, status }
+ * PATCH /api/inquiry : 처리 상태 · 운영 메모 변경 (관리자용) { id, status?, memo? } — 메모는 고객에게 보이지 않습니다
  *
  * 설정 (Cloudflare Pages → Settings → Bindings / Variables and Secrets)
  *  - D1 database binding : 이름 "DB"  (schema.sql 로 테이블 생성)
@@ -202,7 +202,7 @@ export async function onRequestGet({ request, env }) {
       ? env.DB.prepare(`SELECT ${c} FROM inquiries WHERE status = ?1 ORDER BY id DESC LIMIT ?2`).bind(status, limit)
       : env.DB.prepare(`SELECT ${c} FROM inquiries ORDER BY id DESC LIMIT ?1`).bind(limit)).all();
     let results;
-    try { results = (await run(cols + ", member_id")).results; } catch { results = (await run(cols)).results; }
+    try { results = (await run(cols + ", member_id, admin_memo")).results; } catch { results = (await run(cols)).results; }
     return json({ ok: true, count: results.length, results });
   } catch (e) {
     console.error("list", e && e.message);
@@ -216,10 +216,12 @@ export async function onRequestPatch({ request, env }) {
   let body;
   try { body = await request.json(); } catch { return json({ ok: false, error: "bad-json" }, 400); }
   const id = parseInt(body && body.id, 10);
-  const status = clean(body && body.status, 20);
-  if (!id || !STATUSES.includes(status)) return json({ ok: false, error: "invalid" }, 400);
+  const hasStatus = !!body && body.status !== undefined, hasMemo = !!body && body.memo !== undefined;
+  const status = hasStatus ? clean(body.status, 20) : null;
+  if (!id || (!hasStatus && !hasMemo) || (hasStatus && !STATUSES.includes(status)) || (hasMemo && typeof body.memo !== "string")) return json({ ok: false, error: "invalid" }, 400);
   try {
-    await env.DB.prepare("UPDATE inquiries SET status = ?1 WHERE id = ?2").bind(status, id).run();
+    if (hasStatus) await env.DB.prepare("UPDATE inquiries SET status = ?1 WHERE id = ?2").bind(status, id).run();
+    if (hasMemo) await env.DB.prepare("UPDATE inquiries SET admin_memo = ?1 WHERE id = ?2").bind(clean(body.memo, 2000), id).run();
     return json({ ok: true });
   } catch (e) {
     console.error("patch", e && e.message);

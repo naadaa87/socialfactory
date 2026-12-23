@@ -1265,15 +1265,17 @@
   });
 
   /* =================== 문의 =================== */
+  // 메모는 입력칸을 벗어나거나 저장 버튼을 누르면 저장합니다. 저장하지 못한 글은 INQ_DRAFT 에 남겨 목록을 다시 불러와도 지워지지 않습니다.
+  var INQ_DRAFT = {}, INQ_SAVING = Promise.resolve();
   var INQ = [], IST = { new: ["새 문의", "blue"], in_progress: ["진행 중", "warn"], done: ["처리 완료", "ok"] };
   function loadInq() {
     $("#inq-count").textContent = "불러오는 중…";
     var f = $("#inq-filter").value;
-    api("/api/inquiry?limit=300" + (f ? "&status=" + f : "")).then(function (j) {
+    INQ_SAVING.then(function () { return api("/api/inquiry?limit=300" + (f ? "&status=" + f : "")); }).then(function (j) {
       INQ = j.results || []; INQ.forEach(function (q) { INQ_CACHE[q.id] = q; });
       $("#inq-count").textContent = INQ.length + "건";
       $("#inq-rows").innerHTML = INQ.length ? INQ.map(function (r) {
-        var tel = String(r.phone || "").replace(/[^0-9+]/g, ""), n = r.notify_status || "";
+        var tel = String(r.phone || "").replace(/[^0-9+]/g, ""), n = r.notify_status || "", draft = INQ_DRAFT[r.id];
         return "<tr><td><b class=\"mono\">" + esc(r.receipt) + "</b>" + (r.member_id ? '<br><span class="st blue">회원 #' + esc(r.member_id) + "</span>" : "") + (n && !/^sent/.test(n) ? '<br><span class="st ' + (/^failed/.test(n) ? "bad" : "gray") + '" title="운영자 알림">' + esc(n.slice(0, 20)) + "</span>" : "") + "</td>"
           + '<td class="nw">' + esc(String(r.created_at || "").slice(0, 16)) + "<small>" + esc(ago(r.created_at)) + "</small></td>"
           + '<td><select class="select select-sm" data-inq-st="' + r.id + '">' + Object.keys(IST).map(function (k) { return '<option value="' + k + '"' + (r.status === k ? " selected" : "") + ">" + IST[k][0] + "</option>"; }).join("") + "</select></td>"
@@ -1281,17 +1283,38 @@
           + "<td><b>" + esc(r.name) + "</b>" + (r.company ? "<small>" + esc(r.company) + "</small>" : "") + (tel ? '<small><a href="tel:' + esc(tel) + '">' + esc(r.phone) + "</a></small>" : "") + (r.email ? '<small><a href="mailto:' + esc(r.email) + '">' + esc(r.email) + "</a></small>" : "") + "</td>"
           + "<td>" + esc(r.when_text || "-") + "<small>" + esc(r.people || "") + "</small>" + (r.schedule ? "<small>" + esc(r.schedule) + "</small>" : "") + (r.consent ? "" : '<br><span class="st bad">동의 없음</span>') + "</td>"
           + '<td class="msgcell">' + esc(r.message) + "</td>"
+          + '<td><textarea class="memo" maxlength="2000" data-inq-memo="' + r.id + '" aria-label="메모 ' + esc(r.receipt) + '" placeholder="예: 12/23 14:00 통화, 홍길동이 5번룸 요금 안내">' + esc(draft == null ? r.admin_memo || "" : draft) + '</textarea><div class="memo-act"><button class="btn btn-light btn-xs" type="button" data-inq-memo-save>메모 저장</button><small role="status">' + (draft == null ? "" : "아직 저장되지 않음") + "</small></div></td>"
           + '<td class="nw"><button class="btn btn-light btn-xs" type="button" data-inq-res="' + r.id + '">예약 등록</button></td></tr>';
-      }).join("") : '<tr><td colspan="8">' + emptyMsg("문의가 없습니다.") + "</td></tr>";
+      }).join("") : '<tr><td colspan="9">' + emptyMsg("문의가 없습니다.") + "</td></tr>";
     }).catch(function (e) { if (!guard(e)) $("#inq-count").textContent = e.message; });
   }
+  function saveInqMemo(t) {
+    var id = +t.dataset.inqMemo, value = t.value, note = t.parentNode.querySelector("small");
+    if (INQ_DRAFT[id] == null) return; // 바뀐 내용이 없음
+    note.textContent = "저장 중…";
+    INQ_SAVING = INQ_SAVING.then(function () {
+      if (INQ_DRAFT[id] !== value) return; // 이미 저장했거나 그사이 더 고침
+      return api("/api/inquiry", { method: "PATCH", body: { id: id, memo: value } }).then(function () {
+        INQ.forEach(function (r) { if (r.id === id) r.admin_memo = value; });
+        if (INQ_DRAFT[id] === value) { delete INQ_DRAFT[id]; note.textContent = "저장됨"; }
+      }).catch(function (x) { note.textContent = "저장하지 못했습니다. 다시 눌러 주세요."; if (!guard(x)) toast(x.message); });
+    });
+  }
+  $("#inq-rows").addEventListener("input", function (e) {
+    var t = e.target.closest("[data-inq-memo]"); if (!t) return;
+    INQ_DRAFT[t.dataset.inqMemo] = t.value; t.parentNode.querySelector("small").textContent = "아직 저장되지 않음";
+  });
+  $("#inq-rows").addEventListener("click", function (e) {
+    var b = e.target.closest("[data-inq-memo-save]"); if (b) saveInqMemo(b.closest("td").querySelector("[data-inq-memo]"));
+  });
   $("#inq-rows").addEventListener("change", function (e) {
+    var t = e.target.closest("[data-inq-memo]"); if (t) { saveInqMemo(t); return; }
     var s = e.target.closest("[data-inq-st]"); if (!s) return;
     api("/api/inquiry", { method: "PATCH", body: { id: +s.dataset.inqSt, status: s.value } }).then(function () { toast("문의 상태를 '" + IST[s.value][0] + "'(으)로 바꿨습니다."); refreshCounts(); }).catch(function (x) { if (!guard(x)) toast(x.message); });
   });
   $("#inq-reload").addEventListener("click", loadInq); $("#inq-filter").addEventListener("change", loadInq);
   $("#inq-csv").addEventListener("click", function () {
-    var cols = ["receipt", "created_at", "status", "purpose", "space", "name", "phone", "email", "company", "when_text", "people", "schedule", "message", "consent", "notice_version", "notify_status"];
+    var cols = ["receipt", "created_at", "status", "purpose", "space", "name", "phone", "email", "company", "when_text", "people", "schedule", "message", "admin_memo", "consent", "notice_version", "notify_status"];
     csvDownload("소셜팩토리_문의.csv", cols, INQ.map(function (r) { return cols.map(function (k) { return r[k]; }); }));
   });
 
