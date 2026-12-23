@@ -358,7 +358,10 @@ button.kpi:hover { border-color: var(--blue); }
 .ls-table { min-width: 860px; table-layout: fixed; }
 .ls-table td { overflow-wrap: anywhere; }
 .ls-table td:first-child { white-space: nowrap; font-weight: 800; }
-#inq-table { min-width: 980px; }
+#inq-table { min-width: 1080px; }
+#inq-table .memo { min-width: 170px; min-height: 84px; }
+#inq-table .memo-act { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
+#inq-table .memo-act small { margin: 0; }
 #ord-table { min-width: 1080px; }
 #mem-table { min-width: 860px; }
 td.msgcell { max-width: 380px; white-space: pre-wrap; }

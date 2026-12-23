@@ -39,7 +39,7 @@ export const dayIndex = (iso) => Math.round(Date.parse(iso + "T00:00:00Z") / 864
 /* ---------- 표 자동 준비 ---------- */
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS kiosk_catalog_deleted (kind TEXT NOT NULL, id TEXT NOT NULL, deleted_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')), PRIMARY KEY(kind,id))`,
-  `CREATE TABLE IF NOT EXISTS inquiries (id INTEGER PRIMARY KEY AUTOINCREMENT, receipt TEXT NOT NULL UNIQUE, submission_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')), status TEXT NOT NULL DEFAULT 'new', purpose TEXT NOT NULL, space TEXT, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT, company TEXT, when_text TEXT, people TEXT, schedule TEXT, message TEXT NOT NULL, consent INTEGER NOT NULL DEFAULT 0, notice_version TEXT, page TEXT, ip_hash TEXT, notify_status TEXT, member_id INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS inquiries (id INTEGER PRIMARY KEY AUTOINCREMENT, receipt TEXT NOT NULL UNIQUE, submission_id TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')), status TEXT NOT NULL DEFAULT 'new', purpose TEXT NOT NULL, space TEXT, name TEXT NOT NULL, phone TEXT NOT NULL, email TEXT, company TEXT, when_text TEXT, people TEXT, schedule TEXT, message TEXT NOT NULL, consent INTEGER NOT NULL DEFAULT 0, notice_version TEXT, page TEXT, ip_hash TEXT, notify_status TEXT, member_id INTEGER, admin_memo TEXT)`,
   `CREATE INDEX IF NOT EXISTS idx_inquiries_created ON inquiries (created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_inquiries_status ON inquiries (status)`,
   `CREATE TABLE IF NOT EXISTS members (id INTEGER PRIMARY KEY AUTOINCREMENT, provider TEXT NOT NULL DEFAULT 'email', email TEXT, password_hash TEXT, kakao_id TEXT UNIQUE, name TEXT NOT NULL, phone TEXT NOT NULL, marketing INTEGER NOT NULL DEFAULT 0, marketing_at TEXT, terms_version TEXT, privacy_version TEXT, agreed_at TEXT, status TEXT NOT NULL DEFAULT 'active', must_change_pw INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now', '+9 hours')), last_login_at TEXT)`,
@@ -77,7 +77,7 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_kiosk_error_logs_payment ON kiosk_error_logs (payment_key, device_id, kind)`
 ];
 // 예전에 만든 표에 나중에 추가한 칸 — 이미 있으면 오류가 나므로 하나씩 실행하고 오류는 무시합니다.
-const MIGRATIONS = ["ALTER TABLE inquiries ADD COLUMN member_id INTEGER", "ALTER TABLE customers ADD COLUMN notify_off INTEGER NOT NULL DEFAULT 0"];
+const MIGRATIONS = ["ALTER TABLE inquiries ADD COLUMN member_id INTEGER", "ALTER TABLE inquiries ADD COLUMN admin_memo TEXT", "ALTER TABLE customers ADD COLUMN notify_off INTEGER NOT NULL DEFAULT 0"];
 let schemaReady = false;
 export async function ensureSchema(env) {
   if (schemaReady || !env.DB) return;
