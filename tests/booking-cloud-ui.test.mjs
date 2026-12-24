@@ -46,7 +46,7 @@ test('pricing URL fills an available overnight interval once, preserves excess p
   await flush();assert.equal(h.fields.start_min.value,'1380');assert.equal(h.fields.end_min.value,'1560');assert.equal(h.fields.people.value,'99');
   assert.equal(h.nodes.get('[data-start-time-grid]').children.find(button=>button.value==='1380').attributes['aria-pressed'],'true');
   assert.equal(h.fields.purpose.value,'other');assert.equal(h.fields.purpose_detail.required,true);assert.equal(h.fields.purpose_detail.value,'<b>test</b>');assert.equal(h.fields.requests.value.length,1000);
-  assert.equal(h.fields.consent.checked,false);assert.equal(h.nodes.get('[data-submit]').disabled,true);assert(h.nodes.get('[data-schedule-error]').textContent.includes('최대 16명'));
+  assert.equal(h.fields.consent.checked,false);assert.equal(h.nodes.get('[data-submit]').disabled,true);assert(h.nodes.get('[data-people-error]').textContent.includes('최대 16명'));assert(h.nodes.get('[data-people-error]').textContent.includes('여러 방'));assert.equal(h.fields.people.attributes['aria-invalid'],'true');
   assert.notEqual(h.nodes.get('[data-summary-amount]').textContent,'1원');assert(calls.every(call=>!call.options?.method));
   h.fields.start_min.value='600';h.fields.start_min.events.change();h.fields.end_min.value='720';await h.hooks.loadAvailability();
   assert.equal(h.fields.start_min.value,'600');assert.equal(h.fields.end_min.value,'720','initial interval must not overwrite later choices');
@@ -293,7 +293,7 @@ test('visible minute and focus updates clear expired selections without requests
   const grid=h.nodes.get('[data-start-time-grid]'),button=grid.children.find(item=>item.value==='780');button.click();assert.equal(h.fields.start_min.value,'780');
   h.advanceClock(120000);assert.equal(h.intervals.length,1);assert.equal(h.intervals[0].ms,60000);h.intervals[0].fn();
   assert.equal(grid.children.find(item=>item.value==='780'),button);assert.equal(button.disabled,true);assert.equal(button.attributes['aria-pressed'],'false');assert.equal(h.fields.start_min.value,'');assert.equal(h.fields.end_min.value,'');
-  assert(h.nodes.get('[data-summary-time]').textContent.includes('날짜·시간'));assert(h.nodes.get('[data-schedule-error]').textContent.includes('지났습니다'));
+  assert(h.nodes.get('[data-summary-time]').textContent.includes('시간을 골라'));assert(!h.nodes.get('[data-summary-time]').textContent.includes('13:00'));assert(h.nodes.get('[data-schedule-error]').textContent.includes('지났습니다'));
   grid.children.find(item=>item.value==='840').click();h.advanceClock(3600000);h.windowEvents.focus();assert.equal(h.fields.start_min.value,'');assert.equal(reads,1);
 });
 
@@ -505,7 +505,7 @@ test('request failure help uses the official chat directly and does not encode c
     assert(snippet.includes('href="https://pf.kakao.com/_uTiFX/chat"'));assert(snippet.includes('rel="noopener noreferrer"'));
     assert(!snippet.includes('onclick='));assert(!snippet.includes('chat?'));
   }
-  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/laptop-option-20261224/);
+  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/booking-ux-20261224/);
 });
 
 
@@ -539,4 +539,54 @@ test('the laptop option adds its listed price to the total, is submitted as a fl
   await h.form.events.submit({preventDefault(){}});
   assert.equal(sent.laptop,true);assert.equal(sent.amount,undefined);
   assert(h.nodes.get('[data-success-summary]').children.some(row=>row.children[0].textContent==='선택 옵션'&&/노트북 대여 1대/.test(row.children[1].textContent)));
+});
+
+test('rooms come first without a preselection, and times appear only after both a room and a date are chosen',async()=>{
+  const html=readFileSync(new URL('../booking.html',import.meta.url),'utf8');
+  assert(!/name="room" value="r\d" checked/.test(html),'no room is chosen for the customer');
+  for(const n of [1,2,3,4,5]) assert(html.includes(`<strong class="booking-room-no">${n}번룸</strong>`),n);
+  assert(!html.includes('data-room-picker'));assert(!html.includes('name="hours"'));
+  assert(html.indexOf('name="room"')<html.indexOf('name="date"'));assert(html.indexOf('name="end_min"')<html.indexOf('name="people"'),'people is asked with the contact details, not before the schedule');
+  assert(html.includes('data-calendar'));assert(html.includes('js/booking-ui.js?v=booking-ux-20261224'));
+  let reads=0;const h=harness(async()=>{reads++;return {ok:true,json:async()=>({ok:true,blocked:[],step_minutes:30})};});
+  h.radios.forEach(radio=>radio.checked=false);h.fields.date.value='2027-06-07';await h.hooks.loadAvailability();
+  assert.equal(reads,0);assert.equal(h.nodes.get('[data-time-area]').hidden,true);
+  assert.match(h.nodes.get('[data-availability-message]').textContent,/방을 고르면/);
+  assert.equal(h.nodes.get('[data-summary-room]').textContent,'방을 골라 주세요');assert.equal(h.nodes.get('[data-submit]').disabled,true);
+  h.radios[0].checked=true;h.radios[0].events.change();await flush();
+  assert.equal(reads,1);assert.equal(h.nodes.get('[data-time-area]').hidden,false);
+  assert.equal(h.nodes.get('[data-summary-room]').textContent,'1번룸 · 최대 36명');
+  const grid=h.nodes.get('[data-start-time-grid]').children,at=minute=>grid.find(button=>button.value===String(minute));
+  assert.equal(at(0).attributes['data-band'],'새벽 00~07시 · 시간당 15,000원');
+  assert.equal(at(420).attributes['data-band'],'오전 07~12시 · 시간당 15,000원');
+  assert.equal(at(720).attributes['data-band'],'오후·저녁 12~24시 · 시간당 20,000원');
+  assert.equal(at(60).attributes['data-period'],'dawn');assert.equal(at(450).attributes['data-band'],undefined);
+  at(840).click();at(1080).click();
+  assert.match(at(840).className,/is-start/);assert.match(at(1080).className,/is-end/);assert.match(at(900).className,/is-range/);
+  assert.equal(h.nodes.get('[data-inline-total]').textContent,'14:00 ~ 18:00 · 4시간 · 예상 대관료 80,000원');
+  assert.equal(h.nodes.get('[data-summary-time]').textContent,'6월 7일 (월) 14:00 ~ 18:00');
+  assert.equal(h.nodes.get('[data-bar-amount]').textContent,'예상 80,000원');assert.equal(h.nodes.get('[data-bar-label]').textContent,'1번룸 · 6월 7일(월) 14:00~18:00');
+});
+
+test('dawn hours stay folded until asked for or needed, and a selected dawn start keeps them open',async()=>{
+  const h=harness(async()=>({ok:true,json:async()=>({ok:true,blocked:[],step_minutes:60})}));
+  h.fields.date.value='2027-06-07';await h.hooks.loadAvailability();
+  const grid=h.nodes.get('[data-start-time-grid]'),toggle=h.nodes.get('[data-early-toggle]');
+  assert.equal(grid.attributes['data-show-early'],'false');assert.equal(toggle.attributes['aria-expanded'],'false');
+  toggle.events.click();assert.equal(grid.attributes['data-show-early'],'true');assert.equal(toggle.textContent,'새벽 시간 접기');
+  grid.children.find(button=>button.value==='120').click();assert.equal(h.fields.start_min.value,'120');
+  toggle.events.click();assert.equal(grid.attributes['data-show-early'],'true','a chosen dawn start is never hidden');
+  grid.children.find(button=>button.value==='120').click();toggle.events.click();assert.equal(grid.attributes['data-show-early'],'false');
+});
+
+test('a group larger than the room is told at the people field which rooms fit, and the message clears after switching rooms',async()=>{
+  const h=harness(async()=>({ok:true,json:async()=>({ok:true,blocked:[]})}),'?room=r3&date=2027-06-06&start_min=600&end_min=720');
+  await flush();
+  h.fields.people.value='20';h.fields.people.events.input();
+  const error=h.nodes.get('[data-people-error]');
+  assert.equal(error.hidden,false);assert.match(error.textContent,/3번룸은 최대 16명입니다\. 1번룸\(최대 36명\)으로 바꾸거나/);
+  assert.equal(h.nodes.get('[data-schedule-error]').hidden,true,'the schedule area stays free of people messages');
+  assert.equal(h.nodes.get('[data-submit]').disabled,true);
+  h.radios.forEach(radio=>radio.checked=radio.value==='r1');h.radios[0].events.change();await flush();
+  assert.equal(error.hidden,true);assert.equal(h.fields.people.attributes['aria-invalid'],'false');
 });

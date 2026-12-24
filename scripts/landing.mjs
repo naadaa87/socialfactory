@@ -13,15 +13,16 @@
 import { ROOMS, LAYOUTS } from '../content/landing/rooms.mjs';
 import { USES } from '../content/landing/uses.mjs';
 import { COWORKING, OFFICE } from '../content/landing/work.mjs';
+import { VISIT } from '../content/landing/visit.mjs';
 
 const SITE = 'https://socialfactory.co.kr';
 const SRC = 'content/landing';
 /* 내용을 크게 고치면 이 날짜를 바꿉니다 (사이트맵 · RSS 의 수정일) */
-export const LANDING_LASTMOD = '2026-11-27';
+export const LANDING_LASTMOD = '2026-12-24';
 
 /* 매거진 본문에서 링크할 수 있는 주소 (scripts/magazine.mjs 의 검사 목록에 더해집니다) */
 export const LANDING_ROUTES = [
-  ...ROOMS.map((r) => `/rooms/${r.n}`), ...USES.map((u) => `/for/${u.slug}`), '/coworking', '/office'
+  ...ROOMS.map((r) => `/rooms/${r.n}`), ...USES.map((u) => `/for/${u.slug}`), '/coworking', '/office', '/location'
 ];
 
 /* 매거진 글 끝 '이어지는 안내' — 글의 제목 · 검색어에 맞는 안내 페이지를 최대 3개 고릅니다.
@@ -38,6 +39,8 @@ const HUBS = [
   ['/for/meeting', '회의실 안내', /회의실|회의|면접|회고/g],
   ['/for/workshop', '워크숍 장소 안내', /워크숍|조별|팀빌딩/g],
   ['/for/gathering', '모임공간 안내', /독서모임|소모임|모임 장소|모임공간|송년회|연말 모임|모임장|아이스브레이킹/g],
+  ['/for/training', '교육장 · 설명회 장소 안내', /사내 교육|기업 교육|직무 교육|교육장|사업설명회|채용설명회/g],
+  ['/for/student', '대학생 동아리 · 팀플 공간 안내', /대학생|동아리|팀플|조별 과제|총회/g],
   ['/coworking', '24시간 코워킹 · 스터디카페', /코워킹|스터디카페|공부/g],
   ['/office', '1인 사무실 · 독립사무실', /사무실|창업/g]
 ];
@@ -121,7 +124,7 @@ export function landingPages(data, posts, h) {
   </div>
 </section>`;
   const useCard = (u) => `<a class="use-card" href="/for/${u.slug}"><span class="uc-tag">${u.tag}</span><h3>${esc(u.name)}</h3><p>${esc(u.lead.split('. ')[0].replace(/\.$/, ''))}.</p><span class="uc-more">${esc(u.name)} 안내 보기 →</span></a>`;
-  const address = { '@type': 'PostalAddress', streetAddress: '화양동 10-1 한아름건물 4층', addressLocality: '광진구', addressRegion: '서울특별시', addressCountry: 'KR' };
+  const address = { '@type': 'PostalAddress', streetAddress: '능동로13길 39 한아름건물 4층 (화양동 10-1)', addressLocality: '광진구', addressRegion: '서울특별시', addressCountry: 'KR' };
   const place = { '@id': `${SITE}/#place` };
   const roomByKey = Object.fromEntries(ROOMS.map((r) => [r.key, r]));
   const pages = [];
@@ -147,7 +150,7 @@ export function landingPages(data, posts, h) {
     <h1 class="mt-16">${esc(r.h1)}</h1>
     <p class="lead">${esc(r.lead)}</p>
     <div class="actions"><a class="btn btn-primary btn-lg" href="/booking?room=${r.key}">${r.n}번룸 예약 신청</a><a class="btn btn-outline btn-lg" href="/pricing?room=${r.key}#estimate">예상 금액 계산</a>${kk('카카오톡 문의')}</div>
-    ${facts([['최대 인원', `{{rate.${r.key}.max}}명`], ['면적', r.area], ['화면 · 판서', r.screen], ['시간당 요금', `{{rate.${r.key}.wdEarly}}~{{rate.${r.key}.hdStd}}원`], ['예약', `24시간 · 최소 {{booking.minHours}}시간`], ['위치', '건대입구역 도보권 · 4층']])}
+    ${facts([['최대 인원', `{{rate.${r.key}.max}}명`], ['면적', r.area], ['화면 · 판서', r.screen], ['시간당 요금', `{{rate.${r.key}.wdEarly}}~{{rate.${r.key}.hdStd}}원`], ['예약', `24시간 · 최소 {{booking.minHours}}시간`], ['위치', '건대입구역 도보 약 7분 · 4층']])}
   </div>
 </section>
 <section class="section tight" id="photos">
@@ -339,7 +342,7 @@ ${cta('어떤 방이 맞을지 <br>고민되시나요', '일자 · 시간 · 인
     <span class="eyebrow">소셜팩토리 건대 · 24시간 · 50석</span>
     <h1 class="mt-16">${esc(c.h1)}</h1>
     <p class="lead">${esc(c.lead)}</p>
-    <div class="actions"><a class="btn btn-primary btn-lg" href="#pass">이용권 보기</a><a class="btn btn-outline btn-lg" href="/guide#location">오시는 길</a>${kk('코워킹 카톡 문의')}</div>
+    <div class="actions"><a class="btn btn-primary btn-lg" href="#pass">이용권 보기</a><a class="btn btn-outline btn-lg" href="/location">오시는 길</a>${kk('코워킹 카톡 문의')}</div>
     ${facts(c.facts)}
   </div>
 </section>
@@ -394,7 +397,7 @@ ${cta('어떤 방이 맞을지 <br>고민되시나요', '일자 · 시간 · 인
     </div>
   </div>
 </section>
-${cta('처음 오시나요', '건물 입구에서 4층으로 올라오면 복도 입구에 소셜팩토리 안내가 있습니다. 길을 찾기 어려우면 카카오톡으로 알려 주세요.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/guide#location">오시는 길</a><a class="btn btn-outline btn-lg" href="/parking">주차 안내</a>`)}`;
+${cta('처음 오시나요', '건물 입구에서 4층으로 올라오면 복도 입구에 소셜팩토리 안내가 있습니다. 길을 찾기 어려우면 카카오톡으로 알려 주세요.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/location">오시는 길</a><a class="btn btn-outline btn-lg" href="/parking">주차 안내</a>`)}`;
     const ld = [
       pageLd(url, c, { '@id': `${url}#service` }, c.photos[0][0]),
       { '@type': 'Service', '@id': `${url}#service`, name: '소셜팩토리 건대 코워킹 · 스터디카페', serviceType: '코워킹 스페이스 · 스터디카페', description: c.lead, url, provider: place,
@@ -476,7 +479,7 @@ ${cta('처음 오시나요', '건물 입구에서 4층으로 올라오면 복도
     </div>
   </div>
 </section>
-${cta('입주 시기와 인원을 <br>알려 주세요', '지금 이용할 수 있는 호실과 계약 기간별 조건을 확인해 드립니다. 이용 기간이 정해지지 않았어도 괜찮습니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/contact?purpose=office#inquiry">문의 남기기</a><a class="btn btn-outline btn-lg" href="/guide#location">오시는 길</a>`)}`;
+${cta('입주 시기와 인원을 <br>알려 주세요', '지금 이용할 수 있는 호실과 계약 기간별 조건을 확인해 드립니다. 이용 기간이 정해지지 않았어도 괜찮습니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/contact?purpose=office#inquiry">문의 남기기</a><a class="btn btn-outline btn-lg" href="/location">오시는 길</a>`)}`;
     const ld = [
       pageLd(url, o, { '@id': `${url}#service` }, o.rooms[0][4]),
       { '@type': 'Service', '@id': `${url}#service`, name: '소셜팩토리 건대 독립사무실', serviceType: '1인 사무실 · 소규모 사무실 이용', description: o.lead, url, provider: place,
@@ -486,6 +489,69 @@ ${cta('입주 시기와 인원을 <br>알려 주세요', '지금 이용할 수 �
       faqLd(url, o.faq)
     ];
     add('office.html', 'work.mjs', o, main, ld, { priority: '0.9', images: [o.hero[0], ...o.rooms.map((r) => r[4])] });
+  }
+
+  /* ------------------------------------------------------------------------
+     오시는 길
+     ------------------------------------------------------------------------ */
+  {
+    const v = VISIT; const url = `${SITE}/location`; const geo = data.cfg.geo;
+    const main = `<section class="page-hero lp-hero">
+  <div class="container">
+    ${crumbs([['Guide', '/guide'], ['오시는 길']])}
+    <span class="eyebrow">Location</span>
+    <h1 class="mt-16">${esc(v.h1)}</h1>
+    <p class="lead">${esc(v.lead)}</p>
+    <div class="actions"><a class="btn btn-primary btn-lg" data-map="kakao" href="${data.cfg.maps.kakao}" target="_blank" rel="noopener">카카오맵 열기</a><a class="btn btn-outline btn-lg" data-map="naver" href="https://map.naver.com/p/search/%ED%95%9C%EC%95%84%EB%A6%84%EA%B1%B4%EB%AC%BC" target="_blank" rel="noopener">네이버 지도 열기</a>${kk('카카오톡 문의')}</div>
+    ${facts(v.facts)}
+  </div>
+</section>
+<section class="section tight" id="walk">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">${esc(v.stepsTitle)}</h2><p class="lead">도보 시간은 카카오맵 길찾기로 확인한 값입니다.</p></div>
+    <div class="lp-two">
+      <ol class="lp-checks">${v.steps.map(([t, d]) => `<li><strong>${esc(t)}</strong><br>${esc(d)}</li>`).join('')}</ol>
+      <figure class="lp-visit-photo">${img(v.hero[0], v.hero[1], { sizes: '(max-width: 1024px) 100vw, 560px' })}<figcaption class="note mt-8">한아름건물 외관입니다. 1층 GS THE FRESH를 찾으시면 됩니다.</figcaption></figure>
+    </div>
+  </div>
+</section>
+<section class="section tight bg" id="parking">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">차로 오신다면</h2><p class="lead">{{cfg.parking}}</p></div>
+    <p class="lp-links"><a href="/parking#parking-route">주차장 들어오는 길 사진으로 보기 →</a><a href="/parking#walking-route">주차 후 4층 가는 길 →</a><a href="/parking">주차권 요금과 구매 →</a></p>
+  </div>
+</section>
+<section class="section tight" id="invite">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">${esc(v.checksTitle)}</h2></div>
+    <ol class="lp-checks">${v.checks.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
+  </div>
+</section>
+<section class="section tight bg" id="faq">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">자주 묻는 질문</h2></div>
+    ${faq(v.faq)}
+    <p class="lp-links"><a href="/guide#faq">이용 안내의 전체 질문 보기 →</a><a href="/space#floorplan">4층 평면도 보기 →</a><a href="/tour">3D로 둘러보기 →</a></p>
+  </div>
+</section>
+<section class="section tight" id="more">
+  <div class="container">
+    <div class="lp-next" style="margin-top:0">
+      <h3>4층에서 이용할 수 있는 공간</h3>
+      <div class="use-grid"><a class="use-card" href="/space#rooms"><span class="uc-tag">룸 5개 · 최대 {{stat.minCap}}~{{stat.maxCap}}명</span><h3>공간 대관</h3><p>세미나실과 강의실, 회의실로 쓰는 룸 5개를 시간 단위로 빌립니다.</p><span class="uc-more">방 비교하기 →</span></a><a class="use-card" href="/coworking"><span class="uc-tag">50석 · 24시간</span><h3>코워킹 · 스터디카페</h3><p>예약 없이 와서 키오스크로 결제하고 바로 앉는 자유석입니다.</p><span class="uc-more">이용권 보기 →</span></a><a class="use-card" href="/office"><span class="uc-tag">1~3인 · 월 단위</span><h3>독립사무실</h3><p>개별 도어락이 있는 작은 사무실 4실입니다.</p><span class="uc-more">호실 보기 →</span></a></div>
+    </div>
+  </div>
+</section>
+${cta('날짜를 정하셨다면 <br>방부터 골라 보세요', '방과 날짜, 시간을 고르면 예상 대관료가 바로 나옵니다.', `<a class="btn btn-primary btn-lg" href="/booking">예약 신청</a><a class="btn btn-outline btn-lg" href="/pricing#estimate">예상 금액 계산</a>`)}`;
+    const ld = [
+      pageLd(url, v, place, v.hero[0]),
+      { '@type': 'LocalBusiness', '@id': `${SITE}/#place`, name: '소셜팩토리 건대', url: `${SITE}/`, image: abs('images/og-image.jpg'), address,
+        geo: { '@type': 'GeoCoordinates', latitude: geo.lat, longitude: geo.lng }, hasMap: data.cfg.maps.kakao,
+        openingHoursSpecification: [{ '@type': 'OpeningHoursSpecification', dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], opens: '00:00', closes: '23:59' }] },
+      crumbLd(url, [['이용 안내', `${SITE}/guide`], ['오시는 길', url]]),
+      faqLd(url, v.faq)
+    ];
+    add('location.html', 'visit.mjs', v, main, ld, { priority: '0.8', images: [v.hero[0]] });
   }
 
   return pages;
@@ -505,7 +571,8 @@ export function llmsTxt(data) {
 
 ## 기본 정보
 
-- 주소: ${c.address}
+- 주소: ${c.roadAddress} (지번: 화양동 10-1)
+- 지도: ${c.maps.kakao}
 - 오시는 길: ${c.directions}
 - 운영: 룸 ${c.hours.rooms} · 코워킹 ${c.hours.coworking} · 독립사무실 ${c.hours.office} (상주 직원 없이 운영)
 - 룸 요금: 시간당 ${won(data.stat.from)}~${won(data.stat.top)}원, 부가세 포함, 인원 추가 요금 없음(룸 단위 요금)
@@ -535,6 +602,7 @@ ${USES.map((u) => `- [${u.name}](${SITE}/for/${u.slug})`).join('\n')}
 - [이용 요금](${SITE}/pricing): 시간대별 요금표, 예상 금액 계산기, 취소 · 환불 기준
 - [예약 신청](${SITE}/booking): 방 · 날짜 · 시간 선택
 - [이용 안내 · 자주 묻는 질문](${SITE}/guide): 예약부터 퇴실까지, 이용 원칙, 오시는 길
+- [오시는 길](${SITE}/location): 주소, 역에서 걸어오는 시간, 4층까지 오는 순서, 주차
 - [주차 안내](${SITE}/parking)
 - [모임 도구 · 게임](${SITE}/play): 타이머, 팀 나누기, 대화 카드 등 가입 없이 쓰는 진행 도구
 - [매거진](${SITE}/magazine): 공간 고르는 법과 모임 진행 노하우 (RSS: ${SITE}/rss.xml)

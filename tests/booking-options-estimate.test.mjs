@@ -13,8 +13,8 @@ function estimate() {
       querySelector:selector=>node(selector),querySelectorAll:()=>[]};nodes.set(key,value);return value;
   }
   const form=node('.est-form'),action=node('[data-es-action]');
-  form.elements=Object.fromEntries(['date','start','hours','holiday','people','type','opt-laptop','opt-cafe'].map(key=>[key,node(key)]));
-  Object.assign(form.elements.date,{value:'2027-06-07'});form.elements.start.value='10';form.elements.hours.value='2';form.elements.people.value='4';form.elements.type.value='회의 · 면접';
+  form.elements=Object.fromEntries(['date','start','end','holiday','people','type','opt-laptop','opt-cafe'].map(key=>[key,node(key)]));
+  Object.assign(form.elements.date,{value:'2027-06-07'});form.elements.start.value='10';form.elements.end.value='12';form.elements.people.value='4';form.elements.type.value='회의 · 면접';
   form.querySelector=()=>({value:'r3'});
   const root={querySelector:selector=>node(selector),querySelectorAll:selector=>selector==='[data-es-action]'?[action]:[]};
   const document={querySelector:()=>root,querySelectorAll:()=>[],body:{classList},documentElement:{classList}};
@@ -48,7 +48,7 @@ test('half-hour estimates match the server rate calculation across noon, midnigh
 });
 
 test('half-hour estimates display exact times and duration, preserve selected options and pass exact minutes without a trusted amount',()=>{
-  const h=estimate();h.fields.date.value='2026-11-06';h.fields.start.value='11.5';h.fields.hours.value='2.5';
+  const h=estimate();h.fields.date.value='2026-11-06';h.fields.start.value='11.5';h.fields.end.value='14';
   h.fields['opt-laptop'].value='2';h.render();
   assert.match(h.nodes.get('[data-when]').textContent,/11:30 ~ 14:00/);
   assert.match(h.nodes.get('[data-when]').textContent,/2시간 30분/);
@@ -58,7 +58,7 @@ test('half-hour estimates display exact times and duration, preserve selected op
   assert.equal(h.url().searchParams.get('start_min'),'690');assert.equal(h.url().searchParams.get('end_min'),'840');
   assert.deepEqual(h.url().searchParams.getAll('options'),[]);
   assert.match(h.url().searchParams.get('requests'),/노트북 대여 2대/);assert.equal(h.url().searchParams.has('amount'),false);
-  h.fields.start.value='23.5';h.fields.hours.value='24';h.render();
+  h.fields.start.value='23.5';h.fields.end.value='47.5';h.render();
   assert.match(h.nodes.get('[data-when]').textContent,/23:30 ~ 11월 7일\(토\) 23:30/);
   assert.equal(h.url().searchParams.get('start_min'),'1410');assert.equal(h.url().searchParams.get('end_min'),'2850');
   assert(!h.nodes.get('[data-when]').textContent.includes('23.5'));
@@ -68,19 +68,33 @@ test('estimate rejects fractional non-half-hour values and durations outside one
   const h=estimate(),calculator=h.window.SF_ESTIMATE,date=calculator.parse('2027-06-07');
   for(const [start,hours] of [[10.25,2],[10,2.25],[10,0.5],[10,24.5],[24,2],[NaN,2],[10,Infinity]]){
     assert.equal(calculator.calcRoom({room:'r3',date,start,hours,holiday:false}),null);
-    h.fields.start.value=String(start);h.fields.hours.value=String(hours);h.render();
+    h.fields.start.value=String(start);h.fields.end.value=String(start+hours);h.render();
     assert.equal(h.nodes.get('[data-es-action]').href,undefined);
     assert.equal(h.nodes.get('[data-es-action]').attributes['aria-disabled'],'true');
   }
 });
 
-test('pricing controls offer every half-hour start and every half-hour duration within the booking limits',()=>{
+test('pricing controls offer every half-hour start and an end time from one to twenty-four hours later',()=>{
   const html=readFileSync(new URL('../pricing.html',import.meta.url),'utf8');
   const values=name=>[...html.match(new RegExp('<select name="'+name+'">([\\s\\S]*?)</select>'))[1]
     .matchAll(/<option value="([\d.]+)"[^>]*>([^<]+)<\/option>/g)].map(match=>({value:Number(match[1]),label:match[2]}));
-  const starts=values('start'),hours=values('hours');
+  const starts=values('start'),ends=values('end');
   assert.equal(starts.length,48);assert.equal(starts[1].label,'00:30');assert.equal(starts.at(-1).label,'23:30');
-  assert.equal(hours.length,47);assert.equal(hours[0].value,1);assert.equal(hours[1].label,'1시간 30분');assert.equal(hours.at(-1).value,24);
-  assert(starts.every((option,index)=>option.value===index/2));assert(hours.every((option,index)=>option.value===1+index/2));
-  assert.match(html,/estimate\.js\?v=laptop-option-20261224/);
+  assert.equal(ends.length,47);assert.equal(ends[0].value,15);assert.equal(ends[0].label,'15:00');assert.equal(ends[1].label,'15:30');
+  assert.equal(ends.at(-1).value,38);assert.equal(ends.at(-1).label,'다음 날 14:00');
+  assert(starts.every((option,index)=>option.value===index/2));assert(ends.every((option,index)=>option.value===15+index/2));
+  assert(!/<select name="hours">/.test(html));assert.match(html,/<option value="16" selected>16:00<\/option>/);
+  assert.match(html,/estimate\.js\?v=start-end-estimate-20261224/);
+});
+
+test('moving the start time keeps the chosen length and rebuilds end choices up to twenty-four hours',()=>{
+  const h=estimate();
+  h.fields.start.value='14';h.window.SF_ESTIMATE.syncEnd();assert.equal(h.fields.end.value,'16','the initial two-hour length moves with the start');
+  h.fields.end.value='17';
+  h.fields.start.value='20.5';h.window.SF_ESTIMATE.syncEnd();
+  assert.equal(h.fields.end.value,'23.5');
+  assert.match(h.fields.end.innerHTML,/<option value="21.5">21:30<\/option>/);
+  assert.match(h.fields.end.innerHTML,/<option value="44.5">다음 날 20:30<\/option>/);
+  assert(!h.fields.end.innerHTML.includes('value="45"'));
+  h.render();assert.match(h.nodes.get('[data-when]').textContent,/20:30 ~ 23:30/);assert.equal(h.url().searchParams.get('end_min'),'1410');
 });

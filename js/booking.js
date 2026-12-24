@@ -9,6 +9,8 @@
   var duration = function (minutes) { var hours = Math.floor(minutes / 60), rest = minutes % 60; return (hours ? hours + "시간" : "") + (rest ? (hours ? " " : "") + rest + "분" : ""); };
   var overlaps = function (s, e, blocked) { return blocked.some(function (b) { return s < b.end_min && b.start_min < e; }); };
   var money = function (v) { return Math.round(v).toLocaleString("ko-KR") + "원"; };
+  var DOW = ["일", "월", "화", "수", "목", "금", "토"];
+  var md = function (date) { var d = new Date(date + "T00:00:00Z"); return (d.getUTCMonth() + 1) + "월 " + d.getUTCDate() + "일 (" + DOW[d.getUTCDay()] + ")"; };
   var dateTime = function (date, minute) { return addDays(date, Math.floor(minute / 1440)).replace(/-/g, ".") + " " + hm(minute % 1440); };
   var quote = function (pricing, room, date, start, end) {
     if (!dateIsReal(date) || !pricing.rooms || !pricing.rooms[room] || !Number.isFinite(start) || !Number.isFinite(end) || end <= start || start % 30 || end % 30) return null;
@@ -39,8 +41,12 @@
   var submit = $("[data-submit]"), scheduleError = $("[data-schedule-error]"), submitError = $("[data-submit-error]"), phoneError = $("[data-phone-error]");
   var bookingHelp=$("[data-booking-help]"),availabilityContact=$("[data-availability-contact]");
   var availabilityRetry = $("[data-retry-availability]");
+  var timeArea = $("[data-time-area]"), earlyToggle = $("[data-early-toggle]"), peopleError = $("[data-people-error]");
+  var bar = $("[data-booking-bar]"), showEarly = false;
+  var DAWN_END = 420, NOON = 720;
   var bookingClosedMessage = "온라인 예약을 준비 중입니다. 잠시 후 다시 확인하거나 담당자에게 문의해 주세요.";
   var room = function () { return (form.querySelector("[name=room]:checked") || {}).value || "r3"; };
+  var hasRoom = function () { return !!form.querySelector("[name=room]:checked"); };
   var capacity = function () { return +((pricing.rooms || {})[room()] || {}).max || { r1: 36, r2: 40, r3: 16, r4: 48, r5: 30 }[room()]; };
   var val = function (key) { return String(fields[key].value || "").trim(); };
   var freeOptionLabels = { microphone: "마이크 대여", mirror: "전신거울 대여" };
@@ -101,10 +107,24 @@
       setError(scheduleError, message);
     }
   };
+  var isHoliday = function (day) { var dow = new Date(day + "T00:00:00Z").getUTCDay(); return dow === 0 || dow === 6 || (pricing.holidays || []).indexOf(day) !== -1; };
+  var bandLabels = function () {
+    var date = val("date"), rates = (pricing.rooms || {})[room()] || {}, labels = { 0: "새벽 00~07시", 420: "오전 07~12시", 720: "오후·저녁 12~24시" };
+    if (!dateIsReal(date) || !hasRoom()) return labels;
+    var hol = isHoliday(date), keys = { 0: isHoliday(addDays(date, -1)) && hol ? "hdEarly" : "wdEarly", 420: (hol ? "hd" : "wd") + "Early", 720: (hol ? "hd" : "wd") + "Std" };
+    Object.keys(labels).forEach(function (key) { if (Number.isFinite(+rates[keys[key]])) labels[key] += " · 시간당 " + money(+rates[keys[key]]); });
+    return labels;
+  };
   var syncTimeGrid = function () {
     refreshStartOptions(kstNow());
     var s = selectedMinutes(), hasStart = Number.isFinite(s.start), choosingEnd = hasStart && !Number.isFinite(s.end);
     var gridDisabled = busy || finished || fields.start_min.disabled;
+    var dateReady = dateIsReal(val("date")) && val("date") >= fields.date.min && val("date") <= fields.date.max;
+    if (timeArea) timeArea.hidden = !(hasRoom() && dateReady);
+    if (hasStart && s.start < DAWN_END) showEarly = true;
+    if (startGrid) startGrid.setAttribute("data-show-early", showEarly ? "true" : "false");
+    if (earlyToggle) { earlyToggle.setAttribute("aria-expanded", showEarly ? "true" : "false"); earlyToggle.textContent = showEarly ? "새벽 시간 접기" : "새벽 00:00~07:00도 보기"; }
+    var labels = bandLabels();
     var endOptions = new Map(Array.from(fields.end_min.options).map(function (item) { return [+item.value, item]; }));
     var showNextDay = false, hasSameDayEnd = false;
     timeButtons.forEach(function (item) {
@@ -126,7 +146,11 @@
         if (!item.button.hidden) showNextDay = true;
       }
       item.button.disabled = gridDisabled || disabled;
-      item.button.className = "booking-time" + (selected ? " is-selected" : "");
+      var isStart = hasStart && minute === s.start, isEnd = Number.isFinite(s.end) && minute === s.end;
+      item.button.className = "booking-time" + (selected ? " is-selected" : "") + (isStart ? " is-start" : "") + (isEnd ? " is-end" : "")
+        + (selected && !isStart && !isEnd ? " is-range" : "") + (choosingEnd && endChoice && !item.button.disabled ? " is-end-option" : "")
+        + (!selected && reason === "예약 마감" ? " is-full" : "");
+      if (item.band !== undefined) item.button.setAttribute("data-band", labels[item.band]);
       item.button.setAttribute("aria-pressed", selected ? "true" : "false");
       var status = selected ? minute === s.start ? "시작" : minute === s.end ? "종료" : "선택됨" : reason;
       item.button.setAttribute("aria-label", hm(minute) + " · " + status + (hasStart && minute === s.start ? " · 다시 누르면 초기화" : ""));
@@ -138,9 +162,9 @@
       else if (choosingEnd ? !hasSameDayEnd : s.end >= 1440) nextTimePicker.open = true;
     }
     if (timeGridNote) {
-      var hint = choosingEnd ? "종료 시간을 눌러 주세요. 시작 시간을 다시 누르면 선택이 초기화됩니다."
-        : Number.isFinite(s.end) ? "다른 종료 시간을 누르면 시작 시간은 그대로 두고 변경됩니다. 시작 시간을 다시 누르면 선택이 초기화됩니다."
-        : "시작 시간과 종료 시간을 차례로 누르면 전체 구간이 선택됩니다.";
+      var hint = choosingEnd ? "이제 끝나는 시간을 눌러 주세요. 시작 시간을 다시 누르면 취소됩니다."
+        : Number.isFinite(s.end) ? "다른 시간을 누르면 끝나는 시간만 바뀝니다. 처음부터 다시 고르려면 시작 시간을 한 번 더 누르세요."
+        : "시작 시간을 누른 뒤 끝나는 시간을 누르세요.";
       if (timeGridNote.textContent !== hint) timeGridNote.textContent = hint;
     }
   };
@@ -148,6 +172,11 @@
     var button = document.createElement("button"), label = document.createElement("span"), status = document.createElement("span");
     button.type = "button"; button.value = minute; label.className = "booking-time-label"; label.textContent = hm(minute % 1440); status.className = "booking-time-status";
     button.appendChild(label); button.appendChild(status);
+    var band;
+    if (startOption) {
+      button.setAttribute("data-period", minute < DAWN_END ? "dawn" : minute < NOON ? "morning" : "day");
+      if (minute === 0 || minute === DAWN_END || minute === NOON) band = minute;
+    }
     button.addEventListener("click", function () {
       syncTimeGrid();
       if (button.disabled || button.hidden) return;
@@ -161,7 +190,7 @@
       fields.start_min.value = Number.isFinite(s.start) && minute === s.start ? "" : String(minute);
       buildEndTimes("");
     });
-    grid.appendChild(button); timeButtons.push({ button: button, minute: minute, startOption: startOption, status: status });
+    grid.appendChild(button); timeButtons.push({ button: button, minute: minute, startOption: startOption, status: status, band: band });
   };
   var renderTimeGrid = function () {
     if (!startGrid) return;
@@ -175,8 +204,27 @@
     }
     syncTimeGrid();
   };
-  var scheduleProblem = function () {
+  var biggerRooms = function (people) {
+    return Object.keys(roomNames).filter(function (key) { return key !== room() && +(((pricing.rooms || {})[key] || {}).max) >= people; })
+      .sort(function (a, b) { return pricing.rooms[a].max - pricing.rooms[b].max; });
+  };
+  var peopleProblem = function () {
+    var raw = val("people");
+    if (raw === "") return "";
+    if (!/^\d+$/.test(raw) || +raw < 1) return "이용 인원을 숫자로 적어 주세요.";
+    if (+raw <= capacity()) return "";
+    var bigger = biggerRooms(+raw);
+    return roomNames[room()] + "은 최대 " + capacity() + "명입니다. " + (bigger.length ? bigger.slice(0, 2).map(function (key) { return roomNames[key] + "(최대 " + pricing.rooms[key].max + "명)"; }).join(", ") + "으로 바꾸거나 인원을 확인해 주세요." : "여러 방을 함께 쓰는 방법은 카카오톡으로 상담해 드립니다.");
+  };
+  var setPeopleError = function (message) {
+    setError(peopleError, message);
+    fields.people.setAttribute("aria-invalid", message ? "true" : "false");
+  };
+  var syncPeople = function () { setPeopleError(peopleProblem()); };
+  var scheduleProblem = function () { return timeProblem() || peopleProblem(); };
+  var timeProblem = function () {
     var s = selectedMinutes(), date = val("date"), now = kstNow();
+    if (!hasRoom()) return "방을 먼저 골라 주세요.";
     if (availability.open === false) return bookingClosedMessage;
     if (!availability.ready || availability.loading) return "이용 가능한 일정을 먼저 확인해 주세요.";
     if (!dateIsReal(date) || date < now.date) return "이용 날짜를 확인해 주세요.";
@@ -185,23 +233,37 @@
     if (pastReason) return pastReason === "외부 확보 시간 경과" ? externalStartMessage : "이미 지난 시간은 신청할 수 없습니다. 시작 시간을 다시 골라 주세요.";
     if (s.start < 0 || s.start >= 1440 || s.start % availability.step || s.end % availability.step || s.end - s.start < availability.minimum || s.end - s.start > 1440) return "최소 " + duration(availability.minimum) + "부터 최대 24시간까지, " + availability.step + "분 단위로 선택해 주세요.";
     if (overlaps(s.start, s.end, availability.blocked)) return "선택하신 시간에 다른 신청 또는 예약이 있습니다. 다른 시간을 골라 주세요.";
-    if (!Number.isInteger(+val("people")) || +val("people") < 1 || +val("people") > capacity()) return roomNames[room()] + "은 1~" + capacity() + "명까지 신청할 수 있습니다.";
     return "";
   };
   var renderSummary = function () {
     syncTimeGrid();
     var s = selectedMinutes(), validTimes = dateIsReal(val("date")) && Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start;
-    $("[data-summary-room]").textContent = roomNames[room()];
-    $("[data-summary-people]").textContent = val("people") ? val("people") + "명" : "인원을 입력해 주세요";
-    $("[data-summary-time]").textContent = validTimes ? dateTime(val("date"), s.start) + " ~ " + dateTime(val("date"), s.end) : "날짜·시간을 골라 주세요";
+    var roomText = hasRoom() ? roomNames[room()] + " · 최대 " + capacity() + "명" : "방을 골라 주세요";
+    var hasDate = dateIsReal(val("date"));
+    var whenText = validTimes ? md(val("date")) + " " + hm(s.start) + " ~ " + hm(s.end) : hasDate ? md(val("date")) + " · 시간을 골라 주세요" : "날짜·시간을 골라 주세요";
+    $("[data-summary-room]").textContent = roomText;
+    $("[data-summary-people]").textContent = val("people") ? val("people") + "명" : "예약 정보에서 입력";
+    $("[data-summary-time]").textContent = whenText;
     $("[data-summary-duration]").textContent = validTimes ? duration(s.end - s.start) : "—";
-    var amount = validTimes ? quote(pricing, room(), val("date"), s.start, s.end) : null;
+    var amount = validTimes && hasRoom() ? quote(pricing, room(), val("date"), s.start, s.end) : null;
+    var payable = amount === null ? null : amount + (fields.laptop.checked ? laptopFee : 0);
     $("[data-summary-options]").textContent = fields.laptop.checked ? laptopLabel : "선택 없음";
-    $("[data-summary-amount]").textContent = amount === null ? "—" : money(amount + (fields.laptop.checked ? laptopFee : 0));
-    var inlineText = amount === null ? "" : duration(s.end - s.start) + " · 예상 대관료 " + money(amount);
+    $("[data-summary-amount]").textContent = payable === null ? "—" : money(payable);
+    var inlineText = amount !== null ? hm(s.start) + " ~ " + hm(s.end) + " · " + duration(s.end - s.start) + " · 예상 대관료 " + money(amount)
+      : Number.isFinite(s.start) ? "시작 " + hm(s.start) + " · 끝나는 시간을 골라 주세요" : "";
     if (inlineTotal.textContent !== inlineText) inlineTotal.textContent = inlineText;
     var problem = scheduleProblem();
     submit.disabled = busy || finished || !!problem;
+    var infoDone = val("name") && val("phone") && val("people") && val("purpose");
+    var next = !hasRoom() ? ["#booking-room", "방 고르기"] : !hasDate ? ["#booking-when", "날짜 고르기"] : !validTimes ? ["#booking-time", "시간 고르기"]
+      : !infoDone ? ["#booking-info", "예약 정보 입력"] : ["#booking-confirm", "확인하고 신청하기"];
+    $$("[data-next-step]").forEach(function (link) { link.setAttribute("href", next[0]); if (link.textContent !== next[1]) link.textContent = next[1]; });
+    if (bar) {
+      var barText = (hasRoom() ? roomNames[room()] : "방 선택 전") + " · " + (validTimes ? md(val("date")).replace(/ \(/, "(") + " " + hm(s.start) + "~" + hm(s.end) : hasDate ? "시간 선택 전" : "날짜 선택 전");
+      var barLabel = $("[data-bar-label]"), barAmount = $("[data-bar-amount]");
+      if (barLabel.textContent !== barText) barLabel.textContent = barText;
+      barAmount.textContent = payable === null ? "예상 결제금액 —" : "예상 " + money(payable);
+    }
   };
   var option = function (select, value, label, disabled) { var o = document.createElement("option"); o.value = value; o.textContent = label; o.disabled = !!disabled; select.appendChild(o); return o; };
   var buildEndTimes = function (preferred) {
@@ -246,7 +308,8 @@
     $("[data-blocked-times]").textContent = ""; availabilityRetry.hidden = true;
     if(availabilityContact)availabilityContact.hidden=true;
     buildTimes();
-    if (!dateIsReal(date) || date < fields.date.min || date > fields.date.max) { $("[data-availability-message]").textContent = date ? "오늘부터 1년 이내의 이용 날짜를 골라 주세요." : "날짜를 선택하면 신청 가능한 시간을 확인합니다."; $("[data-availability-panel]").setAttribute("aria-busy", "false"); return; }
+    if (!dateIsReal(date) || date < fields.date.min || date > fields.date.max) { $("[data-availability-message]").textContent = date ? "오늘부터 1년 이내의 이용 날짜를 골라 주세요." : hasRoom() ? "달력에서 날짜를 고르면 예약할 수 있는 시간이 바로 나옵니다." : "방과 날짜를 고르면 예약할 수 있는 시간이 바로 나옵니다."; $("[data-availability-panel]").setAttribute("aria-busy", "false"); return; }
+    if (!hasRoom()) { $("[data-availability-message]").textContent = "위에서 방을 고르면 이 날짜에 예약할 수 있는 시간을 바로 확인합니다."; $("[data-availability-panel]").setAttribute("aria-busy", "false"); return; }
     availability.loading = true;
     syncTimeGrid();
     $("[data-availability-panel]").setAttribute("aria-busy", "true"); $("[data-availability-message]").textContent = "신청 가능한 시간을 확인하고 있습니다…";
@@ -293,7 +356,7 @@
         }
       } else buildTimes();
       retryTimePreference = null;
-      if (+val("people") > capacity() && scheduleError.hidden) setError(scheduleError, roomNames[room()] + "은 최대 " + capacity() + "명입니다. 인원을 확인해 주세요.");
+      syncPeople();
     } catch (error) {
       if (serial !== availability.serial) return;
       availability.loading = false; availability.ready = false;
@@ -304,10 +367,9 @@
     } finally { clearTimeout(timer); if (serial === availability.serial) { availability.loading = false; $("[data-availability-panel]").setAttribute("aria-busy", "false"); renderSummary(); } }
   };
   var syncRoom = function () {
-    $("[data-selected-room]").textContent = roomNames[room()];
-    $("[data-selected-capacity]").textContent = "최대 " + capacity() + "명";
-    fields.people.max = capacity(); $("[data-capacity-note]").textContent = "선택한 방 최대 " + capacity() + "명 · 인원 추가요금 없음";
-    if (+val("people") > capacity()) setError(scheduleError, roomNames[room()] + "은 최대 " + capacity() + "명입니다. 인원을 확인해 주세요.");
+    fields.people.max = capacity();
+    $("[data-capacity-note]").textContent = hasRoom() ? roomNames[room()] + " 최대 " + capacity() + "명 · 인원 추가요금 없음" : "방마다 최대 인원이 다릅니다 · 인원 추가요금 없음";
+    if (val("people")) syncPeople();
     loadAvailability();
   };
   var receiptCheck = $("[data-check-booking-receipt]");
@@ -322,7 +384,7 @@
     return { room: room(), date: val("date"), start_min: s.start, end_min: s.end, people: +val("people"), name: val("name"), phone: val("phone"), company: val("company"), email: val("email"), purpose: val("purpose"), purpose_detail: val("purpose_detail"), requests: val("requests"), laptop: fields.laptop.checked, consent: fields.consent.checked && fields.conditions.checked, website: val("website") };
   };
   var showSuccess = function (data, payload, recovered) {
-    finished = true; form.hidden = true;
+    finished = true; form.hidden = true; if (bar) bar.hidden = true;
     var success = $("[data-booking-success]"); success.hidden = false;
     $("[data-receipt]").textContent = "접수번호 " + data.code;
     var summary = $("[data-success-summary]"); summary.textContent = "";
@@ -373,8 +435,10 @@
     var phoneValid = validatePhone();
     if (!form.reportValidity()) return;
     if (!phoneValid) { fields.phone.focus(); return; }
-    var problem = scheduleProblem();
+    var problem = timeProblem();
     if (problem) { setError(scheduleError, problem); fields.start_min.focus(); return; }
+    var crowd = peopleProblem();
+    if (crowd) { setPeopleError(crowd); fields.people.focus(); return; }
     var payload = requestPayload();
     if (!submissionId) {
       submissionId = requestId();
@@ -413,8 +477,14 @@
   $$("[name=room]").forEach(function (input) { input.addEventListener("change", function () { initialTimePreference = null; clearSelectedTimes(); syncRoom(); }); });
   fields.date.addEventListener("change", function () { initialTimePreference = null; clearSelectedTimes(); loadAvailability(); });
   fields.start_min.addEventListener("change", function () { setError(scheduleError, ""); refreshStartOptions(kstNow()); buildEndTimes(); });
-  fields.end_min.addEventListener("change", function () { setError(scheduleError, scheduleProblem()); renderSummary(); });
-  fields.people.addEventListener("input", function () { var people = +val("people"); setError(scheduleError, people > capacity() ? roomNames[room()] + "은 최대 " + capacity() + "명입니다." : ""); renderSummary(); });
+  fields.end_min.addEventListener("change", function () { setError(scheduleError, timeProblem()); renderSummary(); });
+  fields.people.addEventListener("input", function () { syncPeople(); renderSummary(); });
+  ["name", "phone", "purpose"].forEach(function (key) { fields[key].addEventListener("input", function () { renderSummary(); }); });
+  if (earlyToggle) earlyToggle.addEventListener("click", function () {
+    var s = selectedMinutes();
+    showEarly = !showEarly || (Number.isFinite(s.start) && s.start < DAWN_END);
+    syncTimeGrid();
+  });
   fields.phone.addEventListener("invalid", validatePhone);
   fields.phone.addEventListener("blur", function () { if (val("phone")) validatePhone(); });
   fields.phone.addEventListener("input", function () { if (!phoneError.hidden) validatePhone(); });
@@ -424,10 +494,7 @@
   availabilityRetry.addEventListener("click", loadAvailability);
   var params = new URLSearchParams(window.location.search), initialRoom = params.get("room");
   var initialRoomInput = $$("[name=room]").find(function (input) { return input.value === initialRoom; });
-  if (initialRoomInput) {
-    initialRoomInput.checked = true;
-    $("[data-room-picker]").open = false;
-  }
+  if (initialRoomInput) initialRoomInput.checked = true;
   syncDateBounds(kstNow());
   var initialDate = params.get("date"); if (dateIsReal(initialDate) && initialDate >= fields.date.min && initialDate <= fields.date.max) fields.date.value = initialDate;
   var initialPeople = params.get("people");
