@@ -25,6 +25,15 @@ function fixture(t){
  return {db,env,req,order,pay,buy};
 }
 
+// 반드시 첫 시험: ensureSchema는 한 번 준비하면 같은 실행 안에서 다시 표를 만들지 않습니다.
+test('키오스크 표가 아직 없는 새 DB에서도 목록을 만들고 주문할 수 있음',async t=>{
+ const f=fixture(t);
+ for(const name of ['kiosk_products','kiosk_categories','kiosk_product_images','kiosk_catalog_deleted','kiosk_payment_terms'])f.db.exec('DROP TABLE IF EXISTS '+name);
+ const r=await passesApi({env:f.env});const j=await r.json();
+ assert.equal(r.status,200,JSON.stringify(j));assert(j.products.length>0);assert(!j.products.some(p=>p.id.includes('friend')));
+ const {r:o}=await f.buy(t,{...buyer});assert.equal(o.status,200);
+});
+
 test('홈페이지 이용권 목록은 키오스크 상품과 같고 친구 동반 할인은 빠짐',async t=>{
  const f=fixture(t);const kiosk=await getKioskProducts(f.env);
  const j=await(await passesApi({env:f.env})).json();

@@ -8,6 +8,7 @@
  */
 import { getKioskProducts, getKioskProduct } from "./kiosk-catalog.js";
 import { durationText } from "./kiosk.js";
+import { ensureSchema } from "./admin.js";
 
 export const WEB_PREFIX = "k-";
 const SELLABLE = p => p && !p.friend && p.category !== "friend" && p.price > 0;
@@ -18,12 +19,15 @@ function publicProduct(p) {
     category: p.categoryName || p.category, duration: durationText(p.duration), group: p.group };
 }
 /** 판매 중인 키오스크 상품 (홈페이지 공개용, 키오스크 진열 순서) */
+// 키오스크 표가 아직 없는 DB(새 미리보기 등)에서도 동작하도록 먼저 표를 준비합니다.
 export async function webKioskProducts(env) {
+  await ensureSchema(env);
   return (await getKioskProducts(env)).filter(SELLABLE).map(publicProduct);
 }
 /** 주문할 수 있는 상품이면 { product, terms }, 아니면 null */
 export async function webKioskProduct(env, webId) {
   if (!isKioskWebId(webId)) return null;
+  await ensureSchema(env);
   const p = await getKioskProduct(env, webId.slice(WEB_PREFIX.length));
   if (!SELLABLE(p)) return null;
   return { product: { ...publicProduct(p), kioskId: p.id }, terms: kioskWebTerms(p) };
