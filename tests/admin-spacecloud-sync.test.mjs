@@ -197,6 +197,24 @@ test('a review in one day does not stall another day in the same room',async()=>
   assert.equal(await claimSyncJob(env),null);
 });
 
+test('an uncertain website release stalls its room only until the reserved time has passed',async t=>{
+  let clock=Date.parse('2026-12-20T16:59:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();
+  await enqueueSync(env,{code:'B261220-STUCK01',room:'r1',date:'2026-12-20',start_min:810,end_min:1020},'release');
+  await ack(env,await claimSyncJob(env),'review');
+  const dates=['2027-02-15','2027-02-22'];
+  dates.forEach((date,i)=>insert(env,{code:'RADMIN0'+i,space:'r1',date,start_min:840,end_min:960}));
+  await reconcileAdminReservations(env);
+  assert.equal(await claimSyncJob(env),null);
+  clock=Date.parse('2026-12-20T17:01:00+09:00');
+  const claimed=[];
+  for(let i=0;i<dates.length;i++){const job=await claimSyncJob(env);assert.equal(job.action,'block');claimed.push(job.date);await ack(env,job);}
+  assert.deepEqual(claimed.sort(),dates);
+  assert.equal(await claimSyncJob(env),null);
+  assert(links(env).every(link=>link.state==='blocked'));
+  assert.equal((await getSync(env,'B261220-STUCK01')).state,'review');
+});
+
 test('a missing manual hold is reconciled once with its original marker after two read-only checks',async t=>{
   let clock=Date.now();t.mock.method(Date,'now',()=>++clock);
   const env=await fixture();insert(env,{start_min:630,end_min:810});

@@ -294,6 +294,8 @@ export async function claimSyncJob(env) {
   await ensureSyncSchema(env);
   const now=Date.now(); await quarantineExpired(env,now);
   // The partial unique index is the final arbiter when two worker polls race.
+  // An uncertain website hold stalls its whole room only until its time has passed;
+  // afterwards it stays in review for an operator but blocks overlapping work only.
   const token=randomToken(),until=now+LEASE_MS;
   try {
     await env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='leased',lease_token=?1,lease_until=?2,attempts=attempts+1,updated_at=?3
@@ -303,7 +305,8 @@ export async function claimSyncJob(env) {
         AND NOT EXISTS (SELECT 1 FROM spacecloud_sync_jobs l
           LEFT JOIN spacecloud_blocks uncertain ON uncertain.code=l.booking_code
           WHERE l.room=j.room AND (l.state='leased' OR (l.state='review'
-            AND (uncertain.code IS NULL OR NOT EXISTS(SELECT 1 FROM spacecloud_admin_links a WHERE a.sync_code=uncertain.code)
+            AND (uncertain.code IS NULL OR (NOT EXISTS(SELECT 1 FROM spacecloud_admin_links a WHERE a.sync_code=uncertain.code)
+                AND (unixepoch(uncertain.date)-32400+uncertain.end_min*60)*1000>?3)
               OR (${overlaps('uncertain','b')})))))
         ORDER BY CASE j.action WHEN 'release' THEN 0 WHEN 'verify' THEN 1 ELSE 2 END,CASE WHEN j.booking_code LIKE 'BADM%' THEN 1 ELSE 0 END,j.created_at,j.id LIMIT 1)
         AND state='queued'`).bind(token,until,now).run();
