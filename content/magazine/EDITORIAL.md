@@ -33,10 +33,10 @@ socialfactory.co.kr/magazine 에 매일 낮 12시 한 편씩 올리는 글의 �
 9. `PLAN.md` 의 그 주제를 `- [x] YYYY-MM-DD · /magazine/<slug> · 제목` 으로 바꿉니다.
 10. 커밋하고 main 에 바로 올립니다 (Cloudflare Pages 가 1~2분 안에 배포).
     ```
-    git add content/magazine content/seo magazine magazine.html index.html sitemap.xml rss.xml llms.txt images/og story.html founder.html rooms for coworking.html office.html
+    git add content/magazine content/seo magazine magazine.html index.html sitemap.xml rss.xml llms.txt images/og story.html founder.html rooms for coworking.html office.html location.html en.html
     git commit -m "매거진: <글 제목>"
     git fetch origin main && git rebase origin/main
-    node scripts/magazine.mjs && git add -A magazine magazine.html index.html sitemap.xml rss.xml llms.txt rooms for coworking.html office.html && git diff --cached --quiet || git commit -m "매거진 생성 파일 갱신"
+    node scripts/magazine.mjs && git add -A magazine magazine.html index.html sitemap.xml rss.xml llms.txt rooms for coworking.html office.html location.html en.html && git diff --cached --quiet || git commit -m "매거진 생성 파일 갱신"
     git push origin HEAD:main
     ```
     rebase 충돌이 생성 파일(magazine/*.html, rooms/*.html, for/*.html, coworking.html, office.html, index.html, sitemap.xml, rss.xml, llms.txt)에서 나면, 원격 쪽을 받아들인 뒤 `node scripts/magazine.mjs` 로 다시 만들면 됩니다. 다른 사람이 고친 파일은 되돌리지 않습니다.
@@ -60,7 +60,7 @@ socialfactory.co.kr/magazine 에 매일 낮 12시 한 편씩 올리는 글의 �
   - `{{cfg.pricing.coworkingPasses.0.price}}` 처럼 `site-config.js` 의 값은 `cfg.` 로 시작합니다. `{{cfg.pricing.cancel}}` 은 취소 기준 한 줄입니다.
   - 계산: `{{= rate.r3.wdEarly * 3 }}`, `{{= ceil(cfg.pricing.coworkingPasses.2.price / cfg.pricing.coworkingPasses.1.price) }}` (반올림 · 쉼표 자동)
 - 지난 수치(2015~2021)는 **연도와 '당시 자체 집계'를 함께** 씁니다. 340곳은 '2015~2026 자체 집계', 1,500곳은 '내부 집계'입니다.
-- 위치는 '지하철 2 · 7호선 건대입구역 도보권'까지만 씁니다. 출구 번호와 도보 시간은 아직 확인되지 않았습니다(`site-config.js` 의 `directions` 가 바뀌면 그 값을 씁니다). 승강기 정보도 확인 전입니다.
+- 위치는 '지하철 2 · 7호선 건대입구역에서 걸어서 약 7분(약 485m)'으로 씁니다(2026-12-24 카카오맵 도보 길찾기로 확인, 원본은 `site-config.js` 의 `directions`). 주소는 도로명 '능동로13길 39', 지번 '화양동 10-1'이 같은 곳입니다. 출구 번호는 아직 확인되지 않아 쓰지 않습니다. 찾아오는 길을 설명할 때는 `/location` 으로 링크합니다.
 - 코워킹의 15일권 · 3개월권 · 친구 동반 할인은 '현장 키오스크에서 확인'으로만 씁니다.
 - 바깥 정보(시험 일정, 제도, 통계 등)를 쓸 때는 공식 출처를 웹에서 확인하고, 확인하지 못하면 쓰지 않습니다. 글 끝에 출처 링크를 둡니다.
 
@@ -103,7 +103,7 @@ cta: rooms
 - 본문 문법: `## 소제목`, `### 작은 소제목`, 문단, `- 목록`, `1. 번호 목록`, `**굵게**`, `[글자](/space#rooms)`, 표(`| a | b |` + `| --- | --- |`), 안내 상자(`> **제목**` 다음 줄부터 `> 내용`), 인용(`> 내용`), 이미지(`![설명](/images/... "캡션")`). html 은 쓰지 않습니다.
 - `summary` 는 글을 다 읽지 않아도 답을 얻을 수 있는 **사실 문장**으로 씁니다. '~를 정리했습니다' 같은 소개 문장이 아니라 '3번룸은 최대 {{rate.r3.max}}명이 쓰는 회의실입니다'처럼 씁니다. 숫자는 여기서도 자리표시를 씁니다. 검색 결과와 AI 검색이 이 상자를 가장 먼저 읽습니다.
 - 글 끝에는 '소셜팩토리 건대 한눈에 보기'(위치 · 공간 · 요금 · 예약 · 코워킹)와 '이 글과 이어지는 안내' 링크가 자동으로 붙습니다. 본문에서 같은 내용을 다시 길게 쓰지 않아도 됩니다.
-- 쓸 수 있는 내부 주소: `/` `/space` `/pricing` `/booking` `/guide` `/contact` `/about` `/story` `/founder` `/history` `/family` `/shop` `/program` `/parking` `/tour` `/play` `/community` `/magazine` `/magazine/<다른 글>`, 그리고 안내 페이지 `/rooms/1`~`/rooms/5`(방별) · `/for/seminar` `/for/class` `/for/study` `/for/meeting` `/for/workshop` `/for/gathering`(용도별) · `/coworking` · `/office`. 방이나 코워킹 · 사무실을 소개할 때는 `/space#room-3` 보다 `/rooms/3`, `/coworking`, `/office` 를 먼저 씁니다. 자주 쓰는 위치: `/space#rooms` `/space#room-1`~`#room-5` `/space#layouts` `/space#floorplan` `/space#coworking` `/space#office` `/pricing#estimate` `/pricing#office` `/pricing#refund` `/guide#rules` `/guide#location` `/guide#faq` `/program#host` `/contact?purpose=partner#inquiry` `/contact?purpose=proposal#inquiry`
+- 쓸 수 있는 내부 주소: `/` `/space` `/pricing` `/booking` `/guide` `/contact` `/about` `/story` `/founder` `/history` `/family` `/shop` `/program` `/parking` `/tour` `/play` `/community` `/magazine` `/magazine/<다른 글>`, 그리고 안내 페이지 `/rooms/1`~`/rooms/5`(방별) · `/for/seminar` `/for/class` `/for/study` `/for/meeting` `/for/workshop` `/for/gathering` `/for/training` `/for/student`(용도별) · `/for/size`(인원별) · `/location`(오시는 길) · `/coworking` · `/office`. 방이나 코워킹 · 사무실을 소개할 때는 `/space#room-3` 보다 `/rooms/3`, `/coworking`, `/office` 를 먼저 씁니다. 자주 쓰는 위치: `/space#rooms` `/space#room-1`~`#room-5` `/space#layouts` `/space#floorplan` `/space#coworking` `/space#office` `/pricing#estimate` `/pricing#office` `/pricing#refund` `/guide#rules` `/guide#location` `/guide#faq` `/program#host` `/contact?purpose=partner#inquiry` `/contact?purpose=proposal#inquiry`
 - 검사(`node scripts/magazine.mjs --check`)가 막는 것: 머리말 빠짐, 설명 길이, 본문 1,500자 미만, 소제목 3개 미만, 내부 링크 3개 미만, 없는 주소 · 이미지, 금지 표현, summary 줄 수 · 길이. seoTitle 이 42자를 넘거나 summary 가 없으면 경고합니다.
 
 ### 검색과 AI 검색에 잘 읽히게 쓰는 법
@@ -146,7 +146,7 @@ cta: rooms
 - [ ] 제목만 보고 무엇을 얻는 글인지 알 수 있나
 - [ ] 숫자는 모두 자리표시이거나, 저장소 · 공식 출처에서 확인한 값인가
 - [ ] 지어낸 후기 · 인용 · 사례 · 통계가 없나
-- [ ] 위치를 '건대입구역 도보권'보다 자세히 쓰지 않았나 (출구 · 도보 시간 미확정)
+- [ ] 도보 시간은 약 7분으로 썼나, 확인되지 않은 출구 번호를 쓰지 않았나
 - [ ] 주류 · 최상급 표현 · 다른 사람 이름 · 매출 이야기가 없나
 - [ ] 소리 내 읽었을 때 어색한 문장, 같은 어미가 세 번 넘게 이어지는 곳이 없나
 - [ ] 내부 링크 3개 이상, 그중 하나는 예약 · 문의 · 요금 중 하나인가

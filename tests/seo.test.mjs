@@ -28,8 +28,8 @@ function d1() {
   return { DB, sqlite };
 }
 
-test('안내 페이지 13개가 만들어지고 저장소 파일과 같습니다', () => {
-  assert.equal(landing.length, 13);
+test('안내 페이지 18개가 만들어지고 저장소 파일과 같습니다', () => {
+  assert.equal(landing.length, 18);
   for (const { file } of landing) {
     assert.ok(result.contents.has(file), `${file} 가 만들어지지 않았습니다`);
     assert.equal(read(file), result.contents.get(file), `${file} 가 원본과 다릅니다 — node scripts/magazine.mjs 를 실행하세요`);
@@ -45,7 +45,8 @@ test('안내 페이지: 제목 · 설명 · 대표 주소 · h1 · 자리표시 
     assert.ok(!html.includes('{{'), `${file}: 채워지지 않은 자리표시가 있습니다`);
     const title = /<title>(.*?)<\/title>/.exec(html)[1];
     assert.ok(title.length >= 20 && title.length <= 60, `${file}: 제목 길이 ${title.length}`);
-    assert.ok(/건대/.test(title) && /소셜팩토리 건대$/.test(title), `${file}: 제목에 지역과 상호`);
+    if (route === '/en') assert.ok(/Konkuk/.test(title) && /Social Factory Kondae$/.test(title), `${file}: 영문 제목에 지역과 상호`);
+    else assert.ok(/건대/.test(title) && /소셜팩토리 건대$/.test(title), `${file}: 제목에 지역과 상호`);
     assert.ok(!titles.has(title), `${file}: 제목이 겹칩니다`); titles.add(title);
     const desc = /<meta name="description" content="([^"]*)"/.exec(html)[1];
     assert.ok(desc.length >= 60 && desc.length <= 160, `${file}: 설명 길이 ${desc.length}`);
@@ -223,4 +224,36 @@ test('커뮤니티 사이트맵: 공개된 글만 넣습니다', async () => {
   assert.ok(xml.includes(`<loc>${SITE}/community/1</loc><lastmod>2026-11-01</lastmod>`));
   for (const id of [2, 3, 4]) assert.ok(!xml.includes(`/community/${id}<`), `글 ${id} 는 빠져야 합니다`);
   assert.ok((await (await communitySitemap({ env: {} })).text()).includes('<urlset'));
+});
+
+test('인원별 안내는 요금표의 최대 인원으로 구간을 만들고, 영문 안내는 같은 숫자를 씁니다', () => {
+  const size = textOf(result.contents.get('for/size.html'));
+  const caps = Object.values(data.rate).map((r) => r.max).sort((a, b) => a - b);
+  assert.ok(size.includes(`${caps[0]}명까지`));
+  for (let i = 1; i < caps.length; i++) assert.ok(size.includes(`${caps[i - 1] + 1}~${caps[i]}명`), `구간 ${caps[i - 1] + 1}~${caps[i]}명`);
+  assert.ok(size.includes(`${caps.at(-1) + 1}명 이상`));
+  const html = result.contents.get('en.html'); const en = textOf(html);
+  assert.ok(html.includes('<div lang="en">'));
+  for (const [key, r] of Object.entries(data.rate)) assert.ok(en.includes(`Room ${key.slice(1)}`) && en.includes(`${r.wdEarly.toLocaleString('en-US')}–${r.hdStd.toLocaleString('en-US')}`), `영문 요금 ${key}`);
+  for (const t of data.cfg.pricing.refund.filter((x) => x.rate > 0 && x.rate < 100)) assert.ok(en.includes(`${t.rate}% when ${t.minDays}–`), `영문 환불 ${t.rate}%`);
+  assert.ok(ldOf(html)['@graph'].find((n) => n['@type'] === 'WebPage').inLanguage === 'en');
+  const visit = textOf(result.contents.get('location.html'));
+  for (const s of ['성수역', '구의역', '어린이대공원역', '자양역', '잠실역']) assert.ok(visit.includes(s), `오시는 길에 ${s}`);
+});
+
+test('요금 페이지의 질문 · 답은 화면과 표기가 같고 요금표 값과 맞습니다', () => {
+  const html = read('pricing.html'); const text = textOf(html); const r = data.rate; const won = (n) => n.toLocaleString('en-US');
+  const faq = ldOf(html)['@graph'].find((n) => n['@type'] === 'FAQPage');
+  assert.ok(faq && faq.mainEntity.length >= 5);
+  for (const q of faq.mainEntity) { assert.ok(text.includes(q.name), q.name); assert.ok(text.includes(q.acceptedAnswer.text), `화면과 다른 답 — ${q.name}`); }
+  const all = faq.mainEntity.map((q) => q.acceptedAnswer.text).join(' ');
+  assert.ok(all.includes(`시간당 ${won(data.stat.from)}원부터 ${won(data.stat.top)}원까지`));
+  assert.ok(all.includes(`3번룸(최대 ${r.r3.max}명)은 ${won(r.r3.wdEarly)}~${won(r.r3.hdStd)}원`) && all.includes(`4번룸(최대 ${r.r4.max}명)은 ${won(r.r4.wdEarly)}~${won(r.r4.hdStd)}원`));
+  assert.ok(all.includes(`평일 ${won(r.r3.wdStd)}원, 주말 · 공휴일 ${won(r.r3.hdStd)}원`));
+  const gaps = Object.values(r).flatMap((x) => [x.hdEarly - x.wdEarly, x.hdStd - x.wdStd]);
+  assert.ok(all.includes(`주말과 공휴일이 평일보다 시간당 ${won(Math.min(...gaps))}~${won(Math.max(...gaps))}원 높습니다`));
+  const early = Object.values(r).map((x) => x.wdStd - x.wdEarly);
+  assert.ok(all.includes(`오후 · 저녁(12~24시)보다 시간당 ${won(Math.min(...early))}~${won(Math.max(...early))}원 낮습니다`));
+  assert.ok(all.includes(`최소 ${data.booking.minHours}시간부터 ${data.booking.stepMinutes}분 단위`));
+  assert.ok(all.includes(`대당 ${won(data.cfg.pricing.options[0].price)}원`));
 });

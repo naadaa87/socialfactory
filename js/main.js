@@ -261,7 +261,8 @@
   var addr = text(get("address"));
   $$("[data-map]").forEach(function (a) {
     var q = encodeURIComponent(addr || "한아름건물 화양동 10-1");
-    a.href = a.getAttribute("data-map") === "kakao" ? "https://map.kakao.com/?q=" + q : "https://map.naver.com/p/search/" + q;
+    var kind = a.getAttribute("data-map"), direct = (CFG.maps || {})[kind];
+    a.href = direct || (kind === "kakao" ? "https://map.kakao.com/?q=" + q : "https://map.naver.com/p/search/" + q);
     a.target = "_blank"; a.rel = "noopener";
   });
 

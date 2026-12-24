@@ -13,15 +13,17 @@
 import { ROOMS, LAYOUTS } from '../content/landing/rooms.mjs';
 import { USES } from '../content/landing/uses.mjs';
 import { COWORKING, OFFICE } from '../content/landing/work.mjs';
+import { VISIT } from '../content/landing/visit.mjs';
+import { SIZE, EN } from '../content/landing/extra.mjs';
 
 const SITE = 'https://socialfactory.co.kr';
 const SRC = 'content/landing';
 /* 내용을 크게 고치면 이 날짜를 바꿉니다 (사이트맵 · RSS 의 수정일) */
-export const LANDING_LASTMOD = '2026-11-27';
+export const LANDING_LASTMOD = '2026-12-24';
 
 /* 매거진 본문에서 링크할 수 있는 주소 (scripts/magazine.mjs 의 검사 목록에 더해집니다) */
 export const LANDING_ROUTES = [
-  ...ROOMS.map((r) => `/rooms/${r.n}`), ...USES.map((u) => `/for/${u.slug}`), '/coworking', '/office'
+  ...ROOMS.map((r) => `/rooms/${r.n}`), ...USES.map((u) => `/for/${u.slug}`), '/coworking', '/office', '/location', '/for/size', '/en'
 ];
 
 /* 매거진 글 끝 '이어지는 안내' — 글의 제목 · 검색어에 맞는 안내 페이지를 최대 3개 고릅니다.
@@ -38,6 +40,9 @@ const HUBS = [
   ['/for/meeting', '회의실 안내', /회의실|회의|면접|회고/g],
   ['/for/workshop', '워크숍 장소 안내', /워크숍|조별|팀빌딩/g],
   ['/for/gathering', '모임공간 안내', /독서모임|소모임|모임 장소|모임공간|송년회|연말 모임|모임장|아이스브레이킹/g],
+  ['/for/size', '인원별 방 고르기', /\d+명 (?:이상|넘는|모임|세미나|행사)|인원별|몇 명/g],
+  ['/for/training', '교육장 · 설명회 장소 안내', /사내 교육|기업 교육|직무 교육|교육장|사업설명회|채용설명회/g],
+  ['/for/student', '대학생 동아리 · 팀플 공간 안내', /대학생|동아리|팀플|조별 과제|총회/g],
   ['/coworking', '24시간 코워킹 · 스터디카페', /코워킹|스터디카페|공부/g],
   ['/office', '1인 사무실 · 독립사무실', /사무실|창업/g]
 ];
@@ -121,7 +126,7 @@ export function landingPages(data, posts, h) {
   </div>
 </section>`;
   const useCard = (u) => `<a class="use-card" href="/for/${u.slug}"><span class="uc-tag">${u.tag}</span><h3>${esc(u.name)}</h3><p>${esc(u.lead.split('. ')[0].replace(/\.$/, ''))}.</p><span class="uc-more">${esc(u.name)} 안내 보기 →</span></a>`;
-  const address = { '@type': 'PostalAddress', streetAddress: '화양동 10-1 한아름건물 4층', addressLocality: '광진구', addressRegion: '서울특별시', addressCountry: 'KR' };
+  const address = { '@type': 'PostalAddress', streetAddress: '능동로13길 39 한아름건물 4층 (화양동 10-1)', addressLocality: '광진구', addressRegion: '서울특별시', addressCountry: 'KR' };
   const place = { '@id': `${SITE}/#place` };
   const roomByKey = Object.fromEntries(ROOMS.map((r) => [r.key, r]));
   const pages = [];
@@ -147,7 +152,7 @@ export function landingPages(data, posts, h) {
     <h1 class="mt-16">${esc(r.h1)}</h1>
     <p class="lead">${esc(r.lead)}</p>
     <div class="actions"><a class="btn btn-primary btn-lg" href="/booking?room=${r.key}">${r.n}번룸 예약 신청</a><a class="btn btn-outline btn-lg" href="/pricing?room=${r.key}#estimate">예상 금액 계산</a>${kk('카카오톡 문의')}</div>
-    ${facts([['최대 인원', `{{rate.${r.key}.max}}명`], ['면적', r.area], ['화면 · 판서', r.screen], ['시간당 요금', `{{rate.${r.key}.wdEarly}}~{{rate.${r.key}.hdStd}}원`], ['예약', `24시간 · 최소 {{booking.minHours}}시간`], ['위치', '건대입구역 도보권 · 4층']])}
+    ${facts([['최대 인원', `{{rate.${r.key}.max}}명`], ['면적', r.area], ['화면 · 판서', r.screen], ['시간당 요금', `{{rate.${r.key}.wdEarly}}~{{rate.${r.key}.hdStd}}원`], ['예약', `24시간 · 최소 {{booking.minHours}}시간`], ['위치', '건대입구역 도보 약 7분 · 4층']])}
   </div>
 </section>
 <section class="section tight" id="photos">
@@ -339,7 +344,7 @@ ${cta('어떤 방이 맞을지 <br>고민되시나요', '일자 · 시간 · 인
     <span class="eyebrow">소셜팩토리 건대 · 24시간 · 50석</span>
     <h1 class="mt-16">${esc(c.h1)}</h1>
     <p class="lead">${esc(c.lead)}</p>
-    <div class="actions"><a class="btn btn-primary btn-lg" href="#pass">이용권 보기</a><a class="btn btn-outline btn-lg" href="/guide#location">오시는 길</a>${kk('코워킹 카톡 문의')}</div>
+    <div class="actions"><a class="btn btn-primary btn-lg" href="#pass">이용권 보기</a><a class="btn btn-outline btn-lg" href="/location">오시는 길</a>${kk('코워킹 카톡 문의')}</div>
     ${facts(c.facts)}
   </div>
 </section>
@@ -394,7 +399,7 @@ ${cta('어떤 방이 맞을지 <br>고민되시나요', '일자 · 시간 · 인
     </div>
   </div>
 </section>
-${cta('처음 오시나요', '건물 입구에서 4층으로 올라오면 복도 입구에 소셜팩토리 안내가 있습니다. 길을 찾기 어려우면 카카오톡으로 알려 주세요.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/guide#location">오시는 길</a><a class="btn btn-outline btn-lg" href="/parking">주차 안내</a>`)}`;
+${cta('처음 오시나요', '건물 입구에서 4층으로 올라오면 복도 입구에 소셜팩토리 안내가 있습니다. 길을 찾기 어려우면 카카오톡으로 알려 주세요.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/location">오시는 길</a><a class="btn btn-outline btn-lg" href="/parking">주차 안내</a>`)}`;
     const ld = [
       pageLd(url, c, { '@id': `${url}#service` }, c.photos[0][0]),
       { '@type': 'Service', '@id': `${url}#service`, name: '소셜팩토리 건대 코워킹 · 스터디카페', serviceType: '코워킹 스페이스 · 스터디카페', description: c.lead, url, provider: place,
@@ -476,7 +481,7 @@ ${cta('처음 오시나요', '건물 입구에서 4층으로 올라오면 복도
     </div>
   </div>
 </section>
-${cta('입주 시기와 인원을 <br>알려 주세요', '지금 이용할 수 있는 호실과 계약 기간별 조건을 확인해 드립니다. 이용 기간이 정해지지 않았어도 괜찮습니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/contact?purpose=office#inquiry">문의 남기기</a><a class="btn btn-outline btn-lg" href="/guide#location">오시는 길</a>`)}`;
+${cta('입주 시기와 인원을 <br>알려 주세요', '지금 이용할 수 있는 호실과 계약 기간별 조건을 확인해 드립니다. 이용 기간이 정해지지 않았어도 괜찮습니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/contact?purpose=office#inquiry">문의 남기기</a><a class="btn btn-outline btn-lg" href="/location">오시는 길</a>`)}`;
     const ld = [
       pageLd(url, o, { '@id': `${url}#service` }, o.rooms[0][4]),
       { '@type': 'Service', '@id': `${url}#service`, name: '소셜팩토리 건대 독립사무실', serviceType: '1인 사무실 · 소규모 사무실 이용', description: o.lead, url, provider: place,
@@ -486,6 +491,245 @@ ${cta('입주 시기와 인원을 <br>알려 주세요', '지금 이용할 수 �
       faqLd(url, o.faq)
     ];
     add('office.html', 'work.mjs', o, main, ld, { priority: '0.9', images: [o.hero[0], ...o.rooms.map((r) => r[4])] });
+  }
+
+  /* ------------------------------------------------------------------------
+     오시는 길
+     ------------------------------------------------------------------------ */
+  {
+    const v = VISIT; const url = `${SITE}/location`; const geo = data.cfg.geo;
+    const main = `<section class="page-hero lp-hero">
+  <div class="container">
+    ${crumbs([['Guide', '/guide'], ['오시는 길']])}
+    <span class="eyebrow">Location</span>
+    <h1 class="mt-16">${esc(v.h1)}</h1>
+    <p class="lead">${esc(v.lead)}</p>
+    <div class="actions"><a class="btn btn-primary btn-lg" data-map="kakao" href="${data.cfg.maps.kakao}" target="_blank" rel="noopener">카카오맵 열기</a><a class="btn btn-outline btn-lg" data-map="naver" href="https://map.naver.com/p/search/%ED%95%9C%EC%95%84%EB%A6%84%EA%B1%B4%EB%AC%BC" target="_blank" rel="noopener">네이버 지도 열기</a>${kk('카카오톡 문의')}</div>
+    ${facts(v.facts)}
+  </div>
+</section>
+<section class="section tight" id="walk">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">${esc(v.stepsTitle)}</h2><p class="lead">도보 시간은 카카오맵 길찾기로 확인한 값입니다.</p></div>
+    <div class="lp-two">
+      <ol class="lp-checks">${v.steps.map(([t, d]) => `<li><strong>${esc(t)}</strong><br>${esc(d)}</li>`).join('')}</ol>
+      <figure class="lp-visit-photo">${img(v.hero[0], v.hero[1], { sizes: '(max-width: 1024px) 100vw, 560px' })}<figcaption class="note mt-8">한아름건물 외관입니다. 1층 GS THE FRESH를 찾으시면 됩니다.</figcaption></figure>
+    </div>
+  </div>
+</section>
+<section class="section tight bg" id="nearby">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">${esc(v.nearbyTitle)}</h2><p class="lead">${esc(v.nearbyLead)}</p></div>
+    ${xHint}<div class="table-wrap lp-table"><table class="table"><thead><tr><th>출발하는 곳</th><th>지하철</th><th>건대입구역까지</th></tr></thead><tbody>${v.nearby.map(([from, line, stops]) => `<tr><td class="strong">${esc(from)}</td><td>${esc(line)}</td><td>${esc(stops)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note mt-16">${esc(v.nearbyNote)}</p>
+  </div>
+</section>
+<section class="section tight" id="parking">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">차로 오신다면</h2><p class="lead">{{cfg.parking}}</p></div>
+    <p class="lp-links"><a href="/parking#parking-route">주차장 들어오는 길 사진으로 보기 →</a><a href="/parking#walking-route">주차 후 4층 가는 길 →</a><a href="/parking">주차권 요금과 구매 →</a></p>
+  </div>
+</section>
+<section class="section tight bg" id="invite">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">${esc(v.checksTitle)}</h2></div>
+    <ol class="lp-checks">${v.checks.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
+  </div>
+</section>
+<section class="section tight" id="faq">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">자주 묻는 질문</h2></div>
+    ${faq(v.faq)}
+    <p class="lp-links"><a href="/guide#faq">이용 안내의 전체 질문 보기 →</a><a href="/space#floorplan">4층 평면도 보기 →</a><a href="/tour">3D로 둘러보기 →</a></p>
+  </div>
+</section>
+<section class="section tight bg" id="more">
+  <div class="container">
+    <div class="lp-next" style="margin-top:0">
+      <h3>4층에서 이용할 수 있는 공간</h3>
+      <div class="use-grid"><a class="use-card" href="/space#rooms"><span class="uc-tag">룸 5개 · 최대 {{stat.minCap}}~{{stat.maxCap}}명</span><h3>공간 대관</h3><p>세미나실과 강의실, 회의실로 쓰는 룸 5개를 시간 단위로 빌립니다.</p><span class="uc-more">방 비교하기 →</span></a><a class="use-card" href="/coworking"><span class="uc-tag">50석 · 24시간</span><h3>코워킹 · 스터디카페</h3><p>예약 없이 와서 키오스크로 결제하고 바로 앉는 자유석입니다.</p><span class="uc-more">이용권 보기 →</span></a><a class="use-card" href="/office"><span class="uc-tag">1~3인 · 월 단위</span><h3>독립사무실</h3><p>개별 도어락이 있는 작은 사무실 4실입니다.</p><span class="uc-more">호실 보기 →</span></a></div>
+    </div>
+  </div>
+</section>
+${cta('날짜를 정하셨다면 <br>방부터 골라 보세요', '방과 날짜, 시간을 고르면 예상 대관료가 바로 나옵니다.', `<a class="btn btn-primary btn-lg" href="/booking">예약 신청</a><a class="btn btn-outline btn-lg" href="/pricing#estimate">예상 금액 계산</a>`)}`;
+    const ld = [
+      pageLd(url, v, place, v.hero[0]),
+      { '@type': 'LocalBusiness', '@id': `${SITE}/#place`, name: '소셜팩토리 건대', url: `${SITE}/`, image: abs('images/og-image.jpg'), address,
+        geo: { '@type': 'GeoCoordinates', latitude: geo.lat, longitude: geo.lng }, hasMap: data.cfg.maps.kakao,
+        openingHoursSpecification: [{ '@type': 'OpeningHoursSpecification', dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], opens: '00:00', closes: '23:59' }] },
+      crumbLd(url, [['이용 안내', `${SITE}/guide`], ['오시는 길', url]]),
+      faqLd(url, v.faq)
+    ];
+    add('location.html', 'visit.mjs', v, main, ld, { priority: '0.8', images: [v.hero[0]] });
+  }
+
+  /* ------------------------------------------------------------------------
+     인원별 안내 — 구간과 금액은 요금표(js/booking-rates.js)에서 계산합니다
+     ------------------------------------------------------------------------ */
+  {
+    const z = SIZE; const url = `${SITE}/for/size`; const won = (n) => Number(n).toLocaleString('en-US');
+    const bySize = [...ROOMS].sort((a, b) => data.rate[a.key].max - data.rate[b.key].max);
+    const max = (r) => data.rate[r.key].max;
+    const bands = bySize.map((r, i) => ({ room: r, from: i ? max(bySize[i - 1]) + 1 : 1, to: max(r), bigger: bySize.slice(i + 1) }));
+    const bandName = (b) => (b.from === 1 ? `${b.to}명까지` : `${b.from}~${b.to}명`);
+    const roomLink = (r) => `<a href="/rooms/${r.n}">${r.n}번룸</a>`;
+    const rows = bands.map((b) => `<tr><td class="strong">${bandName(b)}</td><td>${roomLink(b.room)} · ${esc(b.room.kind)} (최대 ${max(b.room)}명)</td><td>${b.bigger.length ? b.bigger.map((r) => `${roomLink(r)}(${max(r)}명)`).join(' · ') : '여러 룸을 함께 쓰기'}</td><td class="num">${won(data.rate[b.room.key].wdEarly)}~${won(data.rate[b.room.key].hdStd)}원</td></tr>`).join('')
+      + `<tr><td class="strong">${data.stat.maxCap + 1}명 이상</td><td>여러 룸을 나눠 쓰거나 4층 전체 이용</td><td>같은 건물 2층 메가스팟(최대 200명)</td><td class="num">문의</td></tr>`;
+    const costRows = bands.map((b) => { const fee = data.rate[b.room.key].wdStd * 2; const n = b.to;
+      return `<tr><td class="strong">${n}명</td><td>${b.room.n}번룸 · 평일 19~21시 (2시간)</td><td class="num">${won(fee)}원</td><td class="num">약 ${won(Math.round(fee / n / 10) * 10)}원</td></tr>`; }).join('');
+    const pick = (n) => bands.find((b) => n <= b.to);
+    const answer = (n) => { const b = pick(n); const r = b.room; const next = b.bigger[0];
+      return `${n}명이면 최대 ${max(r)}명이 쓰는 ${r.n}번룸(${r.kind})이 맞습니다. 평일 오전 · 심야는 시간당 ${won(data.rate[r.key].wdEarly)}원, 평일 오후 · 저녁은 ${won(data.rate[r.key].wdStd)}원입니다.${next ? ` 책상을 넉넉히 놓거나 인원이 늘 수 있다면 ${next.n}번룸(최대 ${max(next)}명)도 함께 보세요.` : ''}`; };
+    const qa = [
+      ['건대에서 10명 안팎이 모일 회의실이 있나요?', answer(10)],
+      ['20명이 모일 수 있는 건대 모임 장소는 어디인가요?', answer(20)],
+      ['30명 세미나는 어느 방이 맞나요?', answer(30)],
+      ['40명이 들어가는 강의실이 있나요?', answer(40)],
+      [`${data.stat.maxCap + 2}명이 넘는 행사는 어떻게 하나요?`, `한 방의 최대 인원은 4번룸 ${data.stat.maxCap}명입니다. 그보다 많으면 여러 룸을 나눠 쓰거나 4층 전체를 함께 쓰는 방법이 있고, 한곳에 모두 모여야 한다면 같은 건물 2층의 대형 행사장 메가스팟(최대 200명)이 더 맞을 수 있습니다.`],
+      ['인원이 늘면 요금도 오르나요?', '아니요. 요금은 방과 시간으로만 정해지고 인원 추가 요금은 없습니다. 다만 방마다 최대 인원이 있어, 넘길 것 같으면 큰 방으로 바꿔 예약해야 합니다.']
+    ];
+    const main = `<section class="page-hero lp-hero with-media">
+  <div class="container">
+    ${crumbs([['Space', '/space'], ['인원별 안내']])}
+    <span class="eyebrow">인원별 안내 · 최대 {{stat.minCap}}~{{stat.maxCap}}명</span>
+    <h1 class="mt-16">${esc(z.h1)}</h1>
+    <p class="lead">${esc(z.lead)}</p>
+    <div class="actions"><a class="btn btn-primary btn-lg" href="/booking">방과 일정 골라 예약 신청</a><a class="btn btn-outline btn-lg" href="/pricing#estimate">예상 금액 계산</a>${kk('카카오톡 문의')}</div>
+    <div class="hero-media img-wrap">${img(z.hero[0], z.hero[1], { sizes: '(max-width: 1180px) 100vw, 1180px', eager: true })}</div>
+    <p class="note mt-8">${esc(z.heroNote)}</p>
+  </div>
+</section>
+<section class="section tight" id="table">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">몇 명이 모이나요</h2><p class="lead">모이는 인원이 들어가는 가장 작은 방을 먼저 적었습니다. 시간당 요금은 평일 오전부터 주말 오후까지의 범위이고 부가세 포함입니다.</p></div>
+    ${xHint}<div class="table-wrap lp-table"><table class="table"><thead><tr><th>모이는 인원</th><th>먼저 볼 방</th><th>더 넓게 쓰려면</th><th class="num">시간당 요금</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="lp-links"><a href="/space#rooms">방 5개의 크기와 사진 비교하기 →</a><a href="/space#layouts">배치 사진 보기 →</a><a href="/space#floorplan">4층 평면도 →</a></p>
+  </div>
+</section>
+<section class="section tight bg" id="rule">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">최대 인원은 이렇게 읽습니다</h2></div>
+    <ul class="lp-points">${z.rule.map(([t, d]) => `<li><strong>${esc(t)}</strong><span>${esc(d)}</span></li>`).join('')}</ul>
+  </div>
+</section>
+<section class="section tight" id="cost">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">인원으로 나눈 비용</h2><p class="lead">평일 저녁에 2시간을 쓰고, 그 방의 최대 인원이 모였을 때의 금액입니다. 인원이 적으면 1인당 금액은 그만큼 올라갑니다.</p></div>
+    ${xHint}<div class="table-wrap lp-table"><table class="table"><thead><tr><th>인원</th><th>방 · 이용 시간</th><th class="num">대관료</th><th class="num">1인당</th></tr></thead><tbody>${costRows}</tbody></table></div>
+    <p class="lp-links"><a href="/pricing#estimate">날짜와 시간을 넣어 계산하기 →</a><a href="/magazine/room-rate-by-time">시간대별 요금 보는 법 →</a></p>
+  </div>
+</section>
+<section class="section tight bg" id="check">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">방을 정하기 전에</h2></div>
+    <ol class="lp-checks">${z.checks.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
+  </div>
+</section>
+<section class="section tight" id="faq">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">자주 묻는 질문</h2></div>
+    ${faq(qa)}
+    <p class="lp-links"><a href="/guide#faq">이용 안내의 전체 질문 보기 →</a></p>
+  </div>
+</section>
+<section class="section tight bg" id="more">
+  <div class="container">
+    <div class="lp-head"><h2 class="h3">함께 읽어 보면 좋은 글</h2><a class="btn btn-ghost" href="/magazine">매거진 전체 보기 →</a></div>
+    ${postCards(z.posts)}
+    <div class="lp-next">
+      <h3>모임 종류로 고르려면</h3>
+      <div class="use-grid">${['seminar', 'training', 'gathering'].map((s) => useCard(USES.find((x) => x.slug === s))).join('')}</div>
+    </div>
+  </div>
+</section>
+${cta('인원과 날짜를 <br>알려 주세요', '일자 · 시간 · 인원 · 모임 유형 네 가지만 알려 주시면 맞는 방과 예상 금액을 안내해 드립니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/booking">예약 신청</a>`)}`;
+    const ld = [
+      pageLd(url, z, place, z.hero[0]),
+      { '@type': 'ItemList', '@id': `${url}#rooms`, name: '인원별로 맞는 방', itemListElement: bands.map((b, i) => ({ '@type': 'ListItem', position: i + 1, name: `${bandName(b)} — 소셜팩토리 건대 ${b.room.n}번룸`, url: `${SITE}/rooms/${b.room.n}` })) },
+      crumbLd(url, [['공간 안내', `${SITE}/space`], ['인원별 안내', url]]),
+      faqLd(url, qa)
+    ];
+    add('for/size.html', 'extra.mjs', z, main, ld, { priority: '0.7', images: [z.hero[0]] });
+  }
+
+  /* ------------------------------------------------------------------------
+     영문 안내 — 해외 이용자와 영어로 묻는 AI 검색을 위한 한 페이지 요약
+     ------------------------------------------------------------------------ */
+  {
+    const e = EN; const url = `${SITE}/en`; const won = (n) => Number(n).toLocaleString('en-US'); const c = data.cfg;
+    const passes = c.pricing.coworkingPasses, offices = c.pricing.officeRooms, refund = c.pricing.refund;
+    const tiers = refund.filter((x) => typeof x.minDays === 'number');
+    const refundText = `A full refund is given within 2 hours of booking, or until ${tiers[0].minDays} days before the date of use. After that the refund is ${tiers.slice(1).filter((x) => x.rate > 0).map((x, i) => `${x.rate}% when ${x.minDays}–${tiers[i].minDays - 1} days remain`).join(', ')}. There is no refund on the day before or on the day of use.`;
+    const qa = e.faq.map(([q, a]) => (q === 'What is the cancellation policy?' ? [q, refundText] : [q, a]));
+    const efacts = [
+      ['Address', '4F Hanareum Building, 39 Neungdong-ro 13-gil, Gwangjin-gu, Seoul'],
+      ['Subway', 'Konkuk Univ. Station (Lines 2 and 7), about a 7-minute walk'],
+      ['Rooms', `Five rooms for up to ${data.stat.minCap}–${data.stat.maxCap} people`],
+      ['Room rates', `KRW ${won(data.stat.from)}–${won(data.stat.top)} per hour, VAT included`],
+      ['Hours', 'Rooms by reservation 24 hours a day; coworking open 24 hours'],
+      ['Booking', `From ${data.booking.minHours} hour, in ${data.booking.stepMinutes}-minute steps`]
+    ];
+    const roomRows = ROOMS.map((r) => `<tr><td class="strong"><a href="/rooms/${r.n}">Room ${r.n}</a></td><td>${esc(e.roomUse[r.key])}</td><td class="num">${data.rate[r.key].max}</td><td class="num">${r.areaNum} m²</td><td>${esc(e.roomGear[r.key])}</td><td class="num">${won(data.rate[r.key].wdEarly)}–${won(data.rate[r.key].hdStd)}</td></tr>`).join('');
+    const main = `<div lang="en">
+<section class="page-hero lp-hero with-media">
+  <div class="container">
+    ${crumbs([['English']])}
+    <span class="eyebrow">Social Factory Kondae · Seoul</span>
+    <h1 class="mt-16">${esc(e.h1)}</h1>
+    <p class="lead">${esc(e.lead)}</p>
+    <div class="actions"><a class="btn btn-primary btn-lg" href="/booking">Book a room (Korean)</a><a class="btn btn-outline btn-lg" href="${c.maps.kakao}" target="_blank" rel="noopener">Open in KakaoMap</a><a class="btn btn-outline btn-lg" href="mailto:${c.contact.inquiryEmail}">Email us</a></div>
+    ${facts(efacts)}
+    <div class="hero-media img-wrap">${img(e.hero[0], e.hero[1], { sizes: '(max-width: 1180px) 100vw, 1180px', eager: true })}</div>
+  </div>
+</section>
+<section class="section tight" id="rooms">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">Five rooms, rented by the hour</h2><p class="lead">Every room comes with Wi-Fi, heating and air conditioning, tables and chairs. Rates are in Korean won per hour and include VAT. The lowest rate applies on weekday mornings and late nights, the highest on weekend and public holiday afternoons and evenings.</p></div>
+    <p class="x-hint">Swipe sideways to see the whole table.</p><div class="table-wrap lp-table"><table class="table"><thead><tr><th>Room</th><th>Good for</th><th class="num">Max. people</th><th class="num">Size</th><th>Equipment</th><th class="num">KRW per hour</th></tr></thead><tbody>${roomRows}</tbody></table></div>
+    <p class="lp-links"><a href="/space#rooms">Photos and floor plan (Korean) →</a><a href="/pricing">Full price list (Korean) →</a><a href="/tour">3D tour →</a></p>
+  </div>
+</section>
+<section class="section tight bg" id="work">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">Coworking and private offices</h2></div>
+    <ul class="lp-points">
+      <li><strong>24-hour coworking, 50 seats</strong><span>Open seating with no reservation. Pay at the self-service kiosk on the 4th floor: 2-hour pass KRW ${won(passes[0].price)}, 24-hour pass KRW ${won(passes[1].price)}, monthly pass KRW ${won(passes[2].price)}, VAT included.</span></li>
+      <li><strong>Private offices for 1–3 people</strong><span>Four lockable offices rented by the month, from KRW ${won(Math.min(...offices.map((o) => o.monthly)))} to KRW ${won(Math.max(...offices.map((o) => o.monthly)))} per month before VAT, with 24-hour access.</span></li>
+      <li><strong>Not a lease</strong><span>The offices are a right to use the space, not a tenancy. They cannot be used as a registered business address or for receiving mail.</span></li>
+    </ul>
+    <p class="lp-links"><a href="/coworking">Coworking details (Korean) →</a><a href="/office">Private office details (Korean) →</a></p>
+  </div>
+</section>
+<section class="section tight" id="book">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">How to book</h2></div>
+    <div class="steps lp-steps three">${e.steps.map(([t, d]) => `<div class="step"><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('')}</div>
+    <p class="note mt-16">${esc(e.bookingNote)}</p>
+  </div>
+</section>
+<section class="section tight bg" id="rules">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">Good to know before you come</h2></div>
+    <ol class="lp-checks">${e.rules.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>
+    <p class="lp-links"><a href="/location">Directions and parking (Korean) →</a><a href="/guide">House rules (Korean) →</a></p>
+  </div>
+</section>
+<section class="section tight" id="faq">
+  <div class="container">
+    <div class="section-head"><h2 class="h2">Frequently asked questions</h2></div>
+    ${faq(qa)}
+  </div>
+</section>
+</div>
+${cta('한국어 안내가 <br>필요하신가요', '방별 사진과 요금, 예약 신청은 한국어 페이지에서 볼 수 있습니다.', `<a class="btn btn-primary btn-lg" href="/booking">예약 신청</a><a class="btn btn-outline btn-lg" href="/space">공간 안내</a>`)}`;
+    const ld = [
+      { ...pageLd(url, e, place, e.hero[0]), inLanguage: 'en' },
+      { '@type': 'LocalBusiness', '@id': `${SITE}/#place`, name: '소셜팩토리 건대', alternateName: ['Social Factory Kondae', 'SOCIAL FACTORY'], url: `${SITE}/`, image: abs('images/og-image.jpg'),
+        address, geo: { '@type': 'GeoCoordinates', latitude: c.geo.lat, longitude: c.geo.lng }, hasMap: c.maps.kakao, priceRange: `₩${won(data.stat.from)}~₩${won(data.stat.top)}` },
+      { '@type': 'BreadcrumbList', '@id': `${url}#breadcrumb`, itemListElement: [['Home', `${SITE}/`], ['English', url]].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) },
+      { ...faqLd(url, qa), inLanguage: 'en' }
+    ];
+    add('en.html', 'extra.mjs', e, main, ld, { priority: '0.6', images: [e.hero[0]] });
   }
 
   return pages;
@@ -505,8 +749,10 @@ export function llmsTxt(data) {
 
 ## 기본 정보
 
-- 주소: ${c.address}
+- 주소: ${c.roadAddress} (지번: 화양동 10-1)
+- 지도: ${c.maps.kakao}
 - 오시는 길: ${c.directions}
+- 주변 역: 2호선 성수역 · 구의역, 7호선 어린이대공원역(세종대) · 자양역에서 각각 1정거장, 잠실역 · 왕십리역에서 4정거장
 - 운영: 룸 ${c.hours.rooms} · 코워킹 ${c.hours.coworking} · 독립사무실 ${c.hours.office} (상주 직원 없이 운영)
 - 룸 요금: 시간당 ${won(data.stat.from)}~${won(data.stat.top)}원, 부가세 포함, 인원 추가 요금 없음(룸 단위 요금)
 - 예약: 홈페이지에서 방 · 날짜 · 시간을 골라 신청 → 시간 확보 → 결제 → 확정. 최소 ${data.booking.minHours}시간, ${data.booking.stepMinutes}분 단위
@@ -535,6 +781,9 @@ ${USES.map((u) => `- [${u.name}](${SITE}/for/${u.slug})`).join('\n')}
 - [이용 요금](${SITE}/pricing): 시간대별 요금표, 예상 금액 계산기, 취소 · 환불 기준
 - [예약 신청](${SITE}/booking): 방 · 날짜 · 시간 선택
 - [이용 안내 · 자주 묻는 질문](${SITE}/guide): 예약부터 퇴실까지, 이용 원칙, 오시는 길
+- [오시는 길](${SITE}/location): 주소, 역에서 걸어오는 시간, 주변 역에서 오는 정거장 수, 4층까지 오는 순서, 주차
+- [인원별 안내](${SITE}/for/size): 10명 · 20명 · 30명 · 40명 모임에 맞는 방과 1인당 비용
+- [English](${SITE}/en): summary in English — rooms, rates, how to book
 - [주차 안내](${SITE}/parking)
 - [모임 도구 · 게임](${SITE}/play): 타이머, 팀 나누기, 대화 카드 등 가입 없이 쓰는 진행 도구
 - [매거진](${SITE}/magazine): 공간 고르는 법과 모임 진행 노하우 (RSS: ${SITE}/rss.xml)
