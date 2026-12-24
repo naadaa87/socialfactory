@@ -29,7 +29,7 @@ test('estimate carries laptop and catering requests without retired options or a
   const h=estimate();h.fields['opt-laptop'].value='2';h.fields['opt-cafe'].checked=true;h.render();
   const target=h.url();assert.equal(target.pathname,'/booking');assert.deepEqual(target.searchParams.getAll('options'),[]);
   assert(target.searchParams.get('requests').includes('노트북 대여 2대'));assert(target.searchParams.get('requests').includes('음료 · 다과'));
-  assert.equal(target.searchParams.has('amount'),false);assert.equal(target.searchParams.has('laptop_fee'),false);
+  assert.equal(target.searchParams.has('amount'),false);assert.equal(target.searchParams.has('laptop_fee'),false);assert.equal(target.searchParams.get('laptop'),'1');
   assert.equal(h.nodes.get('[data-es-total]').textContent,'40,000원');
   const pricing=readFileSync(new URL('../pricing.html',import.meta.url),'utf8');
   assert(!/opt-(?:microphone|mirror|speaker)|마이크 대여|전신거울/.test(pricing));
@@ -82,5 +82,5 @@ test('pricing controls offer every half-hour start and every half-hour duration 
   assert.equal(starts.length,48);assert.equal(starts[1].label,'00:30');assert.equal(starts.at(-1).label,'23:30');
   assert.equal(hours.length,47);assert.equal(hours[0].value,1);assert.equal(hours[1].label,'1시간 30분');assert.equal(hours.at(-1).value,24);
   assert(starts.every((option,index)=>option.value===index/2));assert(hours.every((option,index)=>option.value===1+index/2));
-  assert.match(html,/estimate\.js\?v=one-hour-estimate-20261205/);
+  assert.match(html,/estimate\.js\?v=laptop-option-20261224/);
 });

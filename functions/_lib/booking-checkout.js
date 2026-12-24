@@ -5,6 +5,7 @@ import { payappPaymentConfig } from './payapp.js';
 import { syncEnabled, getSync, enqueueSync, queueRelease, requireVerifiedBlock,requireCurrentCheckoutRead,syncError,bookingSegments,ensureUnpaidBookingSync } from './booking-spacecloud-sync.js';
 import { assertCloudAdmission } from './booking-cloud-admission.js';
 import {abandonUnwrittenPaidResize,paidBookingShorteningActive,paidResizeReleaseCandidates} from './booking-paid-resize.js';
+import {LAPTOP_FEE} from './booking-options.js';
 import { bookingHoldScope,bookingHoldMatchesSql,holdStartSql,holdEndSql } from './booking-hold-scope.js';
 
 export const bookingPaymentHoldMinutes = env => Math.max(5,Math.min(60,Number(env.BOOKING_PAYMENT_HOLD_MINUTES) || 60));
@@ -27,7 +28,7 @@ export function bookingPaymentOpen(env, booking, synchronized) {
 
 export const syncStatusUrl = row => '/booking-status?code='+encodeURIComponent(row.code)+'&t='+encodeURIComponent(row.access_token);
 
-export const LAPTOP_FEE=10000;
+export {LAPTOP_FEE};
 
 /** Replace the invoice without changing the reservation or its external hold. */
 export async function addBookingLaptop(env, code, expectedAmount) {

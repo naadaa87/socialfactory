@@ -35,6 +35,11 @@ const staffUrgentSql = listSql(staffUrgentKinds);
 const paidDelayMs = 120000;
 const syncDelayMs = 300000;
 
+// Staff adding a laptop later replaces the invoice and contacts the customer directly.
+// A laptop chosen on the booking form is part of the first invoice and is announced normally.
+const originalInvoice = `(laptop_fee=0 OR NOT EXISTS(
+        SELECT 1 FROM booking_payapp_requests replaced WHERE replaced.replaced_for=candidates.code))`;
+
 // Re-evaluate the current state both when enqueueing and just before sending.
 // D1 allows at most five compound SELECT terms. Materialize the five lifecycle
 // branches so the optimizer cannot flatten them into the three outer branches.
@@ -49,11 +54,11 @@ const bookingEvents = `
     LEFT JOIN spacecloud_payment_checks checks ON checks.code=b.code
   ), lifecycle_events AS MATERIALIZED (
     SELECT code,'received',0,created_at,NULL,NULL FROM candidates
-      WHERE payment_link_mode='automatic' AND reissued_from IS NULL AND laptop_fee=0 AND status IN ('requested','awaiting_payment') AND payment_status IN ('unpaid','sync_pending','creating','pending')
+      WHERE payment_link_mode='automatic' AND reissued_from IS NULL AND ${originalInvoice} AND status IN ('requested','awaiting_payment') AND payment_status IN ('unpaid','sync_pending','creating','pending')
         AND (sync_state IS NULL OR sync_state IN ('pending','blocking','blocked'))
     UNION ALL
     SELECT code,'payment_ready',0,updated_at,token,pay_url FROM candidates
-      WHERE payment_link_mode='automatic' AND reissued_from IS NULL AND laptop_fee=0 AND status='awaiting_payment' AND payment_status='pending' AND provider_status IN ('requested','pending')
+      WHERE payment_link_mode='automatic' AND reissued_from IS NULL AND ${originalInvoice} AND status='awaiting_payment' AND payment_status='pending' AND provider_status IN ('requested','pending')
         AND paid_at IS NULL AND provider_paid_at IS NULL AND token IS NOT NULL AND payment_id=mul_no
         AND (sync_code IS NULL OR (sync_state='blocked' AND cancel_requested=0))
         AND (payment_expires_at IS NULL OR payment_expires_at>${kst})
