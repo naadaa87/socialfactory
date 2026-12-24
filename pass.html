@@ -29,7 +29,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
   <link rel="stylesheet" href="css/style.css?v=desktop-nav-20261207">
-  <link rel="stylesheet" href="css/pass.css?v=pass-20261224">
+  <link rel="stylesheet" href="css/pass.css?v=pass-20261224b">
   </head>
 <body>
 <a class="skip-link" href="#main">본문으로 바로가기</a>
@@ -99,7 +99,7 @@
       <li><b>와이파이 · 콘센트 · 냉난방</b>휴게 · 대기 공간도 함께 씁니다.</li>
       <li><b>출입</b>10:00~18:00에는 출입문이 열려 있고, 그 외 시간에는 결제 후 안내되는 비밀번호로 입장합니다.</li>
     </ul>
-    <p class="note" data-pass-status role="status" aria-live="polite">이용권을 불러오고 있습니다…</p>
+    <p class="pass-status" data-pass-status role="status" aria-live="polite">이용권을 불러오고 있습니다…</p>
     <form class="pass-form" data-pass-form hidden novalidate>
       <fieldset class="pass-choices">
         <legend>이용권 선택</legend>
@@ -109,7 +109,7 @@
       <p class="small muted">결제한 시각부터 시작합니다. 같은 휴대폰 번호로 이용 중인 이용권이 있으면 그 종료 시각에 이어서 연장됩니다.</p>
       <label class="f">이름<input class="input" name="name" autocomplete="name" maxlength="30" required><span class="field-err" data-err="name" hidden></span></label>
       <label class="f">휴대폰 번호<input class="input" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" maxlength="20" placeholder="010-0000-0000" required><span class="field-err" data-err="phone" hidden></span></label>
-      <p class="small muted">이용권은 이 번호로 발급되고, 구매 완료 · 만료 예정 알림톡이 이 번호로 갑니다.</p>
+      <p class="small muted" data-pay-note>이용권은 이 번호로 발급되고, 구매 완료 · 만료 예정 알림톡이 이 번호로 갑니다.</p>
       <input type="text" name="website" tabindex="-1" autocomplete="off" hidden aria-hidden="true">
       <div class="pass-agree">
         <label class="chk"><input type="checkbox" data-agree-all> 전체 동의</label>
@@ -120,9 +120,10 @@
       </div>
       <p class="auth-notice err" data-pass-notice hidden></p>
       <button class="btn btn-primary btn-lg pass-submit" type="submit" data-pass-submit><span><span data-pass-total>0</span>원 결제하기</span></button>
-      <p class="small muted">결제는 페이앱(카드 · 간편결제)으로 진행합니다.</p>
+      <p class="small muted" data-pay-note>결제는 페이앱(카드 · 간편결제)으로 진행합니다.</p>
     </form>
-    <div class="actions mt-24"><a class="btn btn-outline" href="/booking">공간대관 예약하기</a><a class="btn btn-kakao" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener">카카오톡 문의</a></div>
+    <div class="actions mt-24"><a class="btn btn-kakao" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener">카카오톡 문의</a></div>
+    <p class="small muted mt-16">여럿이 쓰는 룸이 필요하면 <a href="/booking">공간대관 예약</a>을 이용해 주세요. 스터디카페 이용권과는 다른 상품입니다.</p>
   </div>
 </section>
 </main>
@@ -212,7 +213,7 @@
 <script src="/js/booking-rates.js?v=customer-audit-20261106"></script>
 <script src="js/site-config.js?v=footer-emails-20261116"></script>
 <script src="js/main.js?v=desktop-nav-20261207"></script>
-<script src="js/pass.js?v=pass-20261224"></script>
+<script src="js/pass.js?v=pass-20261224b"></script>
 <script defer src="https://choisijun.com/k1.js" integrity="sha384-E7Xl7wiU1vNu5AUY41kJB1uV52L+UEvqwYRzRj4zdaBGAeyRfCll926ETRo39Jm6" crossorigin="anonymous"></script>
 </body>
 </html>

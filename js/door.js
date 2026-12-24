@@ -6,7 +6,7 @@
   // 구매 안내에 키오스크와 같은 이용권 목록·가격을 보여 줍니다 (QR로 들어온 경우와 만료·잘못된 링크).
   fetch("/api/shop/passes", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
     var list = $("door-passes");
-    if (!list || !j || !j.ok || !j.ready) return;
+    if (!list || !j || !j.ok) return;
     list.innerHTML = (j.products || []).map(function (p) {
       var name = String(p.name).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
       return '<li><a href="/pass?p=' + encodeURIComponent(p.id) + '">' + name + "</a><b>" + Number(p.price).toLocaleString("ko-KR") + "원</b></li>";

@@ -9,7 +9,7 @@
   var wanted = new URLSearchParams(location.search).get("p") || "";
   var products = [];
   var MSG = {
-    "pay-off": "지금은 온라인 결제를 준비하고 있습니다. 카카오톡으로 문의해 주세요.",
+    "pay-off": "지금은 온라인 결제를 잠시 쓸 수 없습니다. 아래 이용권은 4층 현장 키오스크에서 같은 가격으로 바로 구매할 수 있습니다.",
     "rate-limit": "잠시 후 다시 시도해 주세요.",
     "request-conflict": "주문 내용이 바뀌었습니다. 화면을 새로고침한 뒤 다시 시도해 주세요.",
     "pay-rejected": "결제 요청이 거절되었습니다. 잠시 후 다시 시도해 주세요.",
@@ -23,8 +23,7 @@
 
   fetch("/api/shop/passes", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
     products = (j && j.products) || [];
-    if (!j || !j.ok || !products.length) { status.textContent = "지금 온라인으로 판매 중인 이용권이 없습니다. 카카오톡으로 문의해 주세요."; return; }
-    if (!j.ready) { status.textContent = MSG["pay-off"]; return; }
+    if (!j || !j.ok || !products.length) { status.textContent = "이용권 목록을 불러오지 못했습니다. 4층 현장 키오스크에서 구매하거나 카카오톡으로 문의해 주세요."; return; }
     var groups = [];
     products.forEach(function (p) { var g = groups.filter(function (x) { return x.name === p.category; })[0]; if (!g) groups.push(g = { name: p.category, items: [] }); g.items.push(p); });
     $("[data-pass-list]").innerHTML = groups.map(function (g) {
@@ -36,8 +35,11 @@
     if (first) first.checked = true;
     $$('input[name="productId"]', form).forEach(function (r) { r.addEventListener("change", function () { err("productId", ""); total(); }); });
     total();
-    status.hidden = true; form.hidden = false;
-  }).catch(function () { status.textContent = "이용권을 불러오지 못했습니다. 잠시 후 다시 열어 주세요."; });
+    form.hidden = false;
+    // 결제가 꺼져 있으면 목록과 가격만 보여 주고 현장 키오스크로 안내합니다.
+    if (!j.ready) { status.textContent = MSG["pay-off"]; form.classList.add("is-off"); $$('input[name="productId"]', form).forEach(function (r) { r.disabled = true; }); return; }
+    status.hidden = true;
+  }).catch(function () { status.textContent = "이용권 목록을 불러오지 못했습니다. 잠시 후 다시 열거나, 4층 현장 키오스크에서 구매해 주세요."; });
 
   var reqs = ["agreeTerms", "agreePrivacy", "agreeRefund"].map(function (n) { return form.elements[n]; });
   var all = $("[data-agree-all]", form);
@@ -48,6 +50,7 @@
   var attempt = null;
   form.addEventListener("submit", function (e) {
     e.preventDefault(); notice("");
+    if (form.classList.contains("is-off")) return;
     var el = form.elements, ok = true, p = selected();
     if (!p) { err("productId", "이용권을 골라 주세요."); ok = false; }
     if (!el.name.value.trim()) { err("name", "이름을 적어 주세요."); ok = false; }

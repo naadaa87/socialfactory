@@ -8,6 +8,9 @@
 .pass-facts b { display: block; font-size: 15.5px; margin-bottom: 2px; }
 .pass-form { display: grid; gap: 16px; margin-top: 18px; }
 .pass-form[hidden] { display: none; }
+.pass-status { margin: 18px 0 0; padding: 14px 16px; border-radius: 14px; background: #FFF6E0; color: #6B4A00; font-weight: 600; line-height: 1.6; }
+.pass-status[hidden] { display: none; }
+.pass-form.is-off .f, .pass-form.is-off .pass-agree, .pass-form.is-off .pass-submit, .pass-form.is-off [data-pay-note] { display: none; }
 .pass-choices { border: 0; padding: 0; margin: 0; }
 .pass-choices legend { font-weight: 700; font-size: 18px; margin-bottom: 10px; }
 .pass-group-title { margin: 14px 0 8px; font-size: 13px; font-weight: 700; color: #637083; }
