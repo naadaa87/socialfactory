@@ -89,7 +89,7 @@
     var room = (form.querySelector("input[name=room]:checked") || {}).value || "";
     return {
       room: room, date: parse(el.date.value), start: el.start.value === "" ? NaN : Number(el.start.value),
-      hours: el.hours.value === "" ? NaN : Number(el.hours.value), holiday: el.holiday.checked,
+      hours: el.end.value === "" || el.start.value === "" ? NaN : Number(el.end.value) - Number(el.start.value), holiday: el.holiday.checked,
       people: parseInt(el.people.value, 10) || 0, type: el.type.value
     };
   };
@@ -259,12 +259,12 @@
       actionText = shortText = "예약 가능 시간 확인";
       if (s.hours < MIN_HOURS) { actionText = "온라인 예약은 " + duration(MIN_HOURS) + "부터 가능합니다"; shortText = "최소 " + duration(MIN_HOURS); }
       else if (s.hours > 24) { actionText = "온라인 예약은 24시간까지 가능합니다"; shortText = "최대 24시간"; }
-      else if (!validRoomTime(s)) { actionText = "시작·이용 시간을 30분 단위로 골라 주세요"; shortText = "시간 선택 확인"; }
+      else if (!validRoomTime(s)) { actionText = "시작·종료 시간을 30분 단위로 골라 주세요"; shortText = "시간 선택 확인"; }
       paymentNote = "선택한 방과 일정은 예약 화면으로 이어집니다. 가능한 시간과 대관료를 다시 확인해 주세요. 노트북은 1대까지 함께 결제하고, 추가분과 다과는 별도로 안내합니다.";
       if (!form.elements.date.validity.valid) paymentNote = "오늘부터 365일 이내의 날짜를 골라 주세요.";
-      else if (s.hours < MIN_HOURS) paymentNote = "대관은 최소 " + duration(MIN_HOURS) + "입니다. 이용 시간을 다시 골라 주세요.";
-      else if (s.hours > 24) paymentNote = "대관은 1회 최대 24시간입니다. 이용 시간을 다시 골라 주세요.";
-      else if (!validRoomTime(s)) paymentNote = "시작 시간과 이용 시간은 30분 단위로 선택해 주세요.";
+      else if (s.hours < MIN_HOURS) paymentNote = "대관은 최소 " + duration(MIN_HOURS) + "입니다. 종료 시간을 다시 골라 주세요.";
+      else if (s.hours > 24) paymentNote = "대관은 1회 최대 24시간입니다. 종료 시간을 다시 골라 주세요.";
+      else if (!validRoomTime(s)) paymentNote = "시작 시간과 종료 시간은 30분 단위로 선택해 주세요.";
     }
     $$("[data-es-action]").forEach(function (button) {
       button.textContent = button.hasAttribute("data-es-action-short") ? shortText : actionText;
@@ -374,9 +374,22 @@
       });
     });
   });
-  form.addEventListener("input", render);
+  /* 시작 시간을 바꾸면 쓰던 이용 시간은 그대로 두고 종료 시간 목록을 다시 만듭니다. */
+  var endLabel = function (hours) { return (hours >= 24 ? "다음 날 " : "") + time(hours); };
+  var lastStart = Number(form.elements.start.value);
+  var syncEnd = function () {
+    var el = form.elements, start = Number(el.start.value);
+    if (el.start.value === "" || !Number.isFinite(start) || start === lastStart) return;
+    var kept = Number(el.end.value) - lastStart;
+    if (!(kept >= MIN_HOURS && kept <= 24)) kept = MIN_HOURS;
+    var html = "";
+    for (var h = start + MIN_HOURS; h <= start + 24; h += 0.5) html += '<option value="' + h + '"' + (h === start + kept ? " selected" : "") + ">" + endLabel(h) + "</option>";
+    el.end.innerHTML = html; el.end.value = String(start + kept); lastStart = start;
+  };
+  form.addEventListener("input", function (e) { if (e.target && e.target.name === "start") syncEnd(); render(); });
   form.addEventListener("change", function (e) {
     if (e.target && e.target.name === "date") form.elements.holiday.dataset.autoFor = "";
+    if (e.target && e.target.name === "start") syncEnd();
     render();
   });
 
@@ -399,5 +412,5 @@
     new IntersectionObserver(function (es) { es.forEach(function (e) { formVisible = e.isIntersecting; }); syncBar(); }, { threshold: 0 }).observe(form);
     new IntersectionObserver(function (es) { es.forEach(function (e) { sumVisible = e.isIntersecting; }); syncBar(); }, { threshold: 0.15 }).observe(sum);
   }
-  window.SF_ESTIMATE = { calcRoom: calcRoom, parse: parse, render: render };
+  window.SF_ESTIMATE = { calcRoom: calcRoom, parse: parse, render: render, syncEnd: syncEnd };
 })();
