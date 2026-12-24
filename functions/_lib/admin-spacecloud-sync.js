@@ -11,7 +11,7 @@ const current = `EXISTS(SELECT 1 FROM reservations r WHERE r.code=l.reservation_
 // Must match the 'verify-public-available' stage label in integrations/spacecloud-worker/safety.mjs.
 const PUBLIC_CHECK_FAILED='고객용 예약 가능 시간 조회 실패';
 // SpaceCloud opens dates about 90 days ahead; farther dates are only probed daily.
-const BOOKING_WINDOW_MS=90*86400000,OPEN_RETRY_MS=3*3600000,CLOSED_RETRY_MS=24*3600000;
+const BOOKING_WINDOW_MS=90*86400000,OPEN_RETRY_MS=30*60000,CLOSED_RETRY_MS=24*3600000;
 const mayRelease = `NOT EXISTS(SELECT 1 FROM spacecloud_admin_links n JOIN spacecloud_blocks b ON b.code=n.sync_code
   WHERE n.reservation_code=l.reservation_code AND n.desired=1 AND b.state<>'blocked')`;
 
