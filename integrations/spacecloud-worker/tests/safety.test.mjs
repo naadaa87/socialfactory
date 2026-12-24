@@ -411,3 +411,13 @@ test('an overnight removal missing from the first host refresh is reread without
   assert.deepEqual(driver.removed,records);
   assert.equal(driver.publicChecks.length,2);
 });
+
+test('an unsubmitted early hold is reported as safe to retry only when nothing was written',async()=>{
+  const code='BADM'+'b'.repeat(32),job=end=>({id:'early',lease_token:'t',action:'block',room:'r1',code,marker:'SFWEB:'+code,date:'2027-04-05',start_min:840,end_min:end});
+  const refuse=()=>Object.assign(new Error('date not selectable'),{notSubmitted:true});
+  const first=fakeDriver();first.createSegment=async()=>{throw refuse();};
+  assert.match((await executeJob(job(960),first,async()=>{})).message,/^아직 열리지 않은 날짜의 시간 미리 확보 실패\. 최신 일정/);
+  const second=fakeDriver(),create=second.createSegment.bind(second);let calls=0;
+  second.createSegment=async segment=>{if(calls++)throw refuse();return create(segment);};
+  assert.match((await executeJob(job(1560),second,async()=>{})).message,/^외부 시간 확보 요청 실패\. 변경 반영 여부/);
+});

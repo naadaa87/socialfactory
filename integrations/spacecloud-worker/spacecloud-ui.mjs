@@ -282,6 +282,18 @@ export class SpacecloudUI {
   }
   async createSegment(segment) {
     if(!this.config.allowWrites)throw new ReviewRequired('외부 예약 쓰기가 비활성 상태입니다.');
+    try {await this.fillSegment(segment);}
+    catch(error) {
+      // Nothing was submitted, e.g. the host form refuses dates this far ahead.
+      if(this.unopenedDate===segment.date && error && typeof error==='object')error.notSubmitted=true;
+      throw error;
+    }
+    await this.click(this.host.locator('a#_addExternalSchedule'),'외부예약 등록 확인');
+    await this.host.locator('#reserve_name').waitFor({state:'hidden'});
+    // The dialog can close before the host's calendar request finishes.
+    await this.settle(this.host);
+  }
+  async fillSegment(segment) {
     await this.click(this.host.getByText('예약추가',{exact:true}),'외부예약 추가 열기');
     await this.host.locator('#reserve_name').waitFor({state:'visible'});
     await this.chooseFormDate(segment.date);
@@ -296,10 +308,6 @@ export class SpacecloudUI {
       ||await this.host.locator('#reserve_memo').inputValue()!==memoFor(segment))throw new ReviewRequired('외부 예약 표식 입력을 확인하지 못했습니다.');
     await this.beforeWrite();
     if(this.config.publicAvailabilityMode===PUBLIC_AVAILABILITY_MODE){await this.assertPublicAvailable(segment);await this.beforeWrite();}
-    await this.click(this.host.locator('a#_addExternalSchedule'),'외부예약 등록 확인');
-    await this.host.locator('#reserve_name').waitFor({state:'hidden'});
-    // The dialog can close before the host's calendar request finishes.
-    await this.settle(this.host);
   }
   async removeSegment(segment,record) {
     if(!this.config.allowWrites)throw new ReviewRequired('외부 예약 쓰기가 비활성 상태입니다.');
@@ -380,10 +388,14 @@ export class SpacecloudUI {
     if(this.config.publicAvailabilityMode!==PUBLIC_AVAILABILITY_MODE)throw new ReviewRequired('공개 예약 가능 시간 조회 모드를 확인해 주세요.');
     if(!Number.isInteger(segment.start_min) || !Number.isInteger(segment.end_min) || segment.start_min<0 || segment.end_min>1440
       || segment.start_min>=segment.end_min || segment.start_min%60 || segment.end_min%60)throw new ReviewRequired('공개 예약 시간 확인은 같은 날짜의 1시간 단위만 지원합니다.');
-    return fetchPublicAvailability({room:this.room,date:segment.date});
+    // Operator reservations may be held on the host calendar before SpaceCloud opens
+    // the date to guests. Website payments still require a fully readable open day.
+    return fetchPublicAvailability({room:this.room,date:segment.date},{allowUnopened:/^BADM[a-f0-9]{32}$/.test(this.job?.code || '')});
   }
   async assertPublicAvailable(segment) {
     const snapshot=await this.readPublicAvailability(segment);
+    this.unopenedDate=snapshot.unopened===true?segment.date:null;
+    if(this.unopenedDate)return;
     if(snapshot.day_available!==true)throw new ReviewRequired('공개 예약 화면에서 이용할 수 없는 날짜로 확인되어 등록과 결제를 보류합니다.');
     for(const slot of publicSlotExpectations(segment,this.managedRecords || []))if(!slot.disabled && snapshot.hours[slot.index]!==true)throw new ReviewRequired('공개 예약 화면에서 이미 이용할 수 없는 시간이 확인되어 등록과 결제를 보류합니다.');
   }
@@ -393,6 +405,8 @@ export class SpacecloudUI {
     for(let attempt=0;attempt<3;attempt++) {
       this.publicAttempt=attempt+1;
       const snapshot=await this.publicStep('slots','read',()=>this.readPublicAvailability(segment));
+      // No hour of an unopened date can be booked; the host calendar was already checked.
+      if(snapshot.unopened===true)return;
       let matches=true;this.publicProgress('slots','compare-before');
       for(const slot of expected) {
         const selectable=snapshot.day_available && snapshot.hours[slot.index],disabled=!selectable;

@@ -25,7 +25,7 @@ export function publicAvailabilityURL(room,date) {
   if(!Object.hasOwn(PUBLIC_AVAILABILITY_PRODUCTS,room) || !pair)throw fail('등록되지 않은 방입니다.');
   return `https://api.spacecloud.kr/products/${pair.product}/prices?reservation_type_id=${pair.type}&year=${target.year}&month=${String(target.month).padStart(2,'0')}`;
 }
-export function parsePublicAvailability(data,{room,date}) {
+export function parsePublicAvailability(data,{room,date},{allowUnopened=false}={}) {
   publicAvailabilityURL(room,date);const target=dateParts(date);
   const monthStart=Date.parse(date.slice(0,7)+'-01T00:00:00Z'),nextMonth=new Date(monthStart);
   nextMonth.setUTCMonth(nextMonth.getUTCMonth()+1);
@@ -44,10 +44,13 @@ export function parsePublicAvailability(data,{room,date}) {
       || typeof day.available!=='boolean')throw fail('달력 날짜가 중복되거나 범위를 벗어났습니다.');
     // SpaceCloud omits hourly data on closed dates: past days and days beyond
     // its rolling booking window. The requested day itself must stay complete.
-    if(!Array.isArray(day.times) && !(identity!==date && day.available===false && day.times===undefined))
+    if(!Array.isArray(day.times) && !((identity!==date || allowUnopened) && day.available===false && day.times===undefined))
       throw fail('시간별 예약 가능 정보를 확인하지 못했습니다.');
     identities.add(identity);if(identity===date)selected=day;
   }
+  // Only an explicitly closed date without hourly data counts: guests cannot book it at all.
+  if(allowUnopened && selected?.available===false && selected.times===undefined)
+    return {room,date,day_available:false,unopened:true,hours:Array(24).fill(false)};
   if(!Array.isArray(selected?.times) || selected.times.length!==24)throw fail('이용일의 24시간 정보를 모두 확인하지 못했습니다.');
   const hours=Array(24);const seen=new Set();
   for(const time of selected.times) {
@@ -93,5 +96,5 @@ export async function readPublicAvailabilityMonth({room,date},{fetcher=(...args)
 
 export async function readPublicAvailability({room,date},options) {
   const data=await readPublicAvailabilityMonth({room,date},options);
-  return parsePublicAvailability(data,{room,date});
+  return parsePublicAvailability(data,{room,date},options);
 }
