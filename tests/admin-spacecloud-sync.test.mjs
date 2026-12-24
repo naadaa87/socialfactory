@@ -220,8 +220,8 @@ test('a date SpaceCloud has not opened yet keeps being probed and is held once i
   const env=await fixture();insert(env,{space:'r1',date:'2027-03-29',start_min:840,end_min:960});
   let open=false,records=[],created=0;
   const driver={config:{publicAvailabilityMode:'public-api-v1'},async openRoom(){},async recordsFor(){return [...records];},
-    async assertPublicAvailable(){if(!open)throw new Error('closed');},async verifyPublic(){},
-    async createSegment(segment){created++;records.push(owned(segment));}};
+    async assertPublicAvailable(){},async verifyPublic(){},
+    async createSegment(segment){if(!open)throw Object.assign(new Error('date not selectable'),{notSubmitted:true});created++;records.push(owned(segment));}};
   const step=async()=>{
     await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)return null;
     const result=await executeJob(job,driver,async()=>{});
@@ -242,6 +242,27 @@ test('a date SpaceCloud has not opened yet keeps being probed and is held once i
   open=true;clock+=60000;assert.equal(await step(),'block');
   assert.equal(created,1);assert.equal(links(env)[0].state,'blocked');
   clock+=2*86400000;assert.equal(await step(),null);
+});
+test('a refused early submission gets one more try when the date opens',async t=>{
+  let clock=Date.parse('2026-12-24T18:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-04-05',start_min:840,end_min:960});
+  const fail=async()=>{await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)return false;
+    await finishSyncJob(env,{job_id:job.id,lease_token:job.lease_token,status:'review',message:job.action==='verify'
+      ?'기존 시간 확보 확인 실패. 최신 일정을 다시 확인해 주세요.':'외부 시간 확보 요청 실패. 변경 반영 여부를 확인해 주세요.'});return job.action;};
+  const actions=[];for(let action;(action=await fail());)actions.push(action);
+  assert.deepEqual(actions,['block','verify','verify','block']);
+  clock=Date.parse('2027-01-04T23:59:00+09:00');assert.equal(await fail(),false);
+  clock=Date.parse('2027-01-05T00:01:00+09:00');assert.equal(await fail(),'block');
+  clock+=3*86400000;assert.equal(await fail(),false);
+});
+test('a failed public check is probed again after 30 minutes even for a far date',async t=>{
+  let clock=Date.parse('2026-12-24T18:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-04-05',start_min:840,end_min:960});
+  const fail=async()=>{await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)return false;
+    await finishSyncJob(env,{job_id:job.id,lease_token:job.lease_token,status:'review',message:job.action==='verify'
+      ?'기존 시간 확보 확인 실패. 최신 일정을 다시 확인해 주세요.':'고객용 예약 가능 시간 조회 실패. 최신 일정을 다시 확인해 주세요.'});return job.action;};
+  while(await fail());
+  clock+=29*60000;assert.equal(await fail(),false);clock+=60000;assert.equal(await fail(),'block');
 });
 test('an uncertain write is never retried by the unopened-date probe',async t=>{
   let clock=Date.parse('2026-12-24T16:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
