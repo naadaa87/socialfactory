@@ -8,7 +8,7 @@
    ========================================================================== */
 
 export const COWORKING = {
-  title: '건대 스터디카페 · 코워킹 스페이스 | 24시간 50석 · 소셜팩토리 건대',
+  title: '건대 24시간 스터디카페 · 코워킹 | 2시간 {{cfg.pricing.coworkingPasses.0.price}}원, 50석 · 소셜팩토리 건대',
   description: '건대입구역 도보권의 24시간 코워킹 · 스터디카페입니다. 50석 자유석을 예약 없이 무인 키오스크에서 결제하고 바로 씁니다. 2시간권 {{cfg.pricing.coworkingPasses.0.price}}원, 1일권 {{cfg.pricing.coworkingPasses.1.price}}원, 월간 정기권 {{cfg.pricing.coworkingPasses.2.price}}원(부가세 포함).',
   h1: '건대 24시간 코워킹 · 스터디카페',
   lead: '소셜팩토리 건대 코워킹은 50석 자유석을 24시간 여는 공부 · 업무 공간입니다. 가입이나 예약 없이 4층 무인 키오스크에서 이용권을 결제하고 바로 앉습니다. 2시간권 {{cfg.pricing.coworkingPasses.0.price}}원, 1일권 {{cfg.pricing.coworkingPasses.1.price}}원, 월간 정기권 {{cfg.pricing.coworkingPasses.2.price}}원이고 모두 부가세 포함입니다.',

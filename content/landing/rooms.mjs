@@ -172,7 +172,7 @@ export const ROOMS = [
       ['{{rate.r4.max}}명이 넘는 행사는 어떻게 하나요?', '여러 룸을 나눠 쓰거나 4층 전체를 함께 쓰는 방법이 있습니다. 한곳에 모두 모여야 한다면 같은 건물 2층의 대형 행사장 메가스팟(최대 200명)이 더 맞을 수 있습니다.'],
       ['워크숍 중간에 식사를 해도 되나요?', '네. 음료 · 다과와 식사를 가져올 수 있고, 밍글카페와 제휴한 음료 · 다과도 신청할 수 있습니다. 건물이 교육환경보호구역 안에 있어 주류는 반입할 수 없습니다.']
     ],
-    posts: ['half-day-workshop-plan', 'large-event-over-48', 'room-layout-types'],
+    posts: ['room-4-workshop-group-room', 'half-day-workshop-plan', 'large-event-over-48'],
     uses: ['workshop', 'seminar', 'class']
   },
   {
@@ -213,7 +213,7 @@ export const ROOMS = [
       ['동아리가 매주 모여도 되나요?', '네. 정기대관은 따로 문의해 주세요. 요일과 시간, 이용 기간, 인원을 알려 주시면 조건을 안내해 드립니다.'],
       ['{{rate.r5.max}}명이 넘을 것 같으면 어떻게 하나요?', '최대 {{rate.r2.max}}명이 쓰는 2번룸이나 최대 {{rate.r4.max}}명이 쓰는 4번룸으로 예약해 주세요. 룸마다 최대 인원이 있어 넘기면 이용이 중단될 수 있습니다.']
     ],
-    posts: ['year-end-gathering-without-drinks', 'talk-play-book-study', 'setup-cleanup-time-by-layout'],
+    posts: ['room-5-lecture-screening-room', 'book-talk-author-event-run-sheet', 'setup-cleanup-time-by-layout'],
     uses: ['gathering', 'seminar', 'class']
   }
 ];
