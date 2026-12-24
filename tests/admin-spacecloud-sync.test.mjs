@@ -236,7 +236,10 @@ test('a date SpaceCloud has not opened yet keeps being probed and is held once i
   // The date enters the 90-day window on 2026-12-29 KST.
   clock=Date.parse('2026-12-28T20:00:00+09:00');assert.equal(await step(),'block');
   clock=Date.parse('2026-12-28T23:59:00+09:00');assert.equal(await step(),null);
-  open=true;clock=Date.parse('2026-12-29T00:01:00+09:00');assert.equal(await step(),'block');
+  // Inside the window a failed pre-check is probed again every 30 minutes.
+  clock=Date.parse('2026-12-29T00:01:00+09:00');assert.equal(await step(),'block');
+  clock+=29*60000;assert.equal(await step(),null);
+  open=true;clock+=60000;assert.equal(await step(),'block');
   assert.equal(created,1);assert.equal(links(env)[0].state,'blocked');
   clock+=2*86400000;assert.equal(await step(),null);
 });
