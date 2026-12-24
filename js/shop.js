@@ -320,6 +320,7 @@
           if (o.test) show("[data-oc-test]");
           var linked=o.passes||[];
           if(o.scheduledStart)set("[data-oc-lead]",o.productName+" 구매가 완료되었습니다. 선택한 시작 시각부터 자동으로 적용됩니다. 아래 이용 시간을 확인해 주세요.");
+          if(o.kioskPass){set("[data-oc-lead]",o.productName+" 구매가 완료되었습니다. 결제한 시각부터 이용할 수 있습니다. 아래 이용 시간을 확인해 주세요.");set("[data-oc-done-note]","이 페이지 주소를 저장해 두세요. 페이지를 닫았어도 비회원 주문 조회에서 휴대폰 인증으로 다시 확인할 수 있고, 구매 완료 알림톡도 적어 주신 휴대폰 번호로 보내 드립니다.");}
           if(linked.some(function(p){return p.status==="ready";}))set("[data-oc-lead]",o.productName+" 구매가 완료되어 입실 대기로 등록되었습니다. 실제 입실 시 이용을 시작합니다. 주문번호를 보관해 주세요.");
         } else if (o.status === "pending" && o.provider === "payapp") {
           pending(o); if(attempts<15) timer=setTimeout(checkOrder,2000);
@@ -334,7 +335,7 @@
         if(o.sellerName){show("[data-oc-seller-row]");set("[data-oc-d-seller]",o.sellerName);}
         if (o.startDate) { show("[data-oc-d-start-row]"); set("[data-oc-d-start-label]", o.startLabel || "이용 시작일"); set("[data-oc-d-start]", o.startDate); }
         var activeLinked=(o.passes||[]).filter(function(p){return p.status==="active";});
-        set("[data-oc-d-validity]", o.scheduledStart && activeLinked.length ? activeLinked[0].starts_at.slice(0,16)+" ~ "+activeLinked[activeLinked.length-1].ends_at.slice(0,16)+" (한국 시간)" : o.validity || "—"); set("[data-oc-d-buyer]", o.buyerName + " · " + o.buyerPhone + (o.buyerEmail ? " · " + o.buyerEmail : ""));
+        set("[data-oc-d-validity]", (o.scheduledStart || o.kioskPass) && activeLinked.length ? activeLinked[0].starts_at.slice(0,16)+" ~ "+activeLinked[activeLinked.length-1].ends_at.slice(0,16)+" (한국 시간)" : o.validity || "—"); set("[data-oc-d-buyer]", o.buyerName + " · " + o.buyerPhone + (o.buyerEmail ? " · " + o.buyerEmail : ""));
         if(o.refundedAmount) {show("[data-oc-refund-row]");set("[data-oc-refund]",won(o.refundedAmount)+"원");}
         set("[data-oc-d-paid]", o.paidAt || "—");
         var doorPass=paid?(o.passes||[]).filter(function(p){return p.door_key;})[0]:null,door=$("[data-oc-door]");

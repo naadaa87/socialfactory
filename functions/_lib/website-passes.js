@@ -1,7 +1,7 @@
 // 홈페이지 주문을 고객·이용권에 연결합니다. 매출 원장은 orders이며 website 결제 사본은 합산하지 않습니다.
 import {ensureSchema,kstNow} from './admin.js';
 import {phoneDigits,formatPhone} from './auth.js';
-import {addDuration,fromMs,toMs,validMobile,queuePassNotices,expiryNoticeStmts,queueRefundNotice} from './kiosk.js';
+import {addDuration,fromMs,toMs,validMobile,queuePassNotices,expiryNoticeStmts,queueRefundNotice,nextStart} from './kiosk.js';
 import {PRODUCT_MAP} from './products.js';
 import {splitVat} from './kiosk-products.js';
 
@@ -34,14 +34,22 @@ export async function syncWebsiteOrder(env,oid){
  const terms=saved ? JSON.parse(saved.terms) : websiteTerms(PRODUCT_MAP[order.product_id]);
  if(!terms) return {issued:0}; // 노트북 대여 옵션은 좌석 이용권으로 바꾸지 않습니다.
  if(!validMobile(order.buyer_phone)) throw Error('invalid-website-customer');
- const qty=Number(order.qty);if(!Number.isInteger(qty)||qty<1||qty>10) throw Error('invalid-website-quantity');
+ const qty=Number(order.qty);if(!Number.isInteger(qty)||qty<1||qty>10||(terms.activation==='kiosk'&&qty!==1)) throw Error('invalid-website-quantity');
  const phone=phoneDigits(order.buyer_phone),sql=(s,...args)=>env.DB.prepare(s).bind(...args);
  const batch=[sql(`INSERT INTO customers(phone,phone_fmt,name,privacy_agreed_at)
   SELECT ?,?,?,o.created_at FROM orders o WHERE o.oid=? AND ${eligible}
   ON CONFLICT(phone) DO UPDATE SET name=CASE WHEN COALESCE(customers.name,'')='' THEN excluded.name ELSE customers.name END,updated_at=datetime('now','+9 hours')`,phone,formatPhone(phone),order.buyer_name,oid)];
  if(!saved) batch.push(sql('INSERT OR IGNORE INTO website_order_terms(oid,terms) VALUES (?,?)',oid,JSON.stringify(terms)));
  const now=order.paid_at||kstNow(),redeem=terms.activation==='checkin'?fromMs(toMs(now)+terms.redeemDays*864e5):null;
- const base=terms.activation==='scheduled' ? terms.startAt : terms.activation==='date' && /^\d{4}-\d{2}-\d{2}$/.test(order.start_date||'') ? order.start_date+' 00:00:00' : now;
+ // 키오스크 상품은 키오스크와 같이 결제 시각부터, 남은 이용권이 있으면 그 만료 시각부터 이어 붙입니다.
+ // 이미 발급했으면 다시 계산하지 않습니다(같은 결제 통보가 여러 번 와도 시작 시각이 바뀌지 않음).
+ let kioskStart=null;
+ if(terms.activation==='kiosk'){
+  const issued=await env.DB.prepare('SELECT 1 FROM website_order_passes WHERE oid=?').bind(oid).first();
+  const customer=issued?null:await env.DB.prepare('SELECT id FROM customers WHERE phone=?').bind(phone).first();
+  kioskStart=customer?await nextStart(env,customer.id,terms.group,now):now;
+ }
+ const base=terms.activation==='kiosk' ? kioskStart : terms.activation==='scheduled' ? terms.startAt : terms.activation==='date' && /^\d{4}-\d{2}-\d{2}$/.test(order.start_date||'') ? order.start_date+' 00:00:00' : now;
  const unitAmount=Math.floor(order.amount/qty),before=await env.DB.prepare('SELECT COUNT(*) AS n FROM website_order_passes w JOIN pass_payments pp ON pp.payment_key=w.payment_key JOIN passes p ON p.payment_id=pp.id WHERE w.oid=?').bind(oid).first();
  let scheduledCursor=base;
  for(let n=1;n<=qty;n++){
@@ -51,8 +59,8 @@ export async function syncWebsiteOrder(env,oid){
   if(!redeem)scheduledCursor=ends;
   batch.push(sql(`INSERT OR IGNORE INTO website_order_passes(oid,unit,payment_key,redeem_by) SELECT o.oid,?,?,? FROM orders o WHERE o.oid=? AND ${eligible}`,n,key,redeem,oid));
   batch.push(sql(`INSERT OR IGNORE INTO pass_payments(payment_key,status,channel,customer_id,product_id,product_name,amount,tax,supply,pay_method,tid,card_issuer,masked_card,paid_at,test_mode,admin_memo)
-   SELECT ?,'paid','website',c.id,o.product_id,?,?,?,?,o.pg_method,o.tid,o.card_name,o.card_num,o.paid_at,o.test_mode,?
-   FROM orders o JOIN customers c ON c.phone=? JOIN website_order_passes w ON w.oid=o.oid AND w.payment_key=? WHERE o.oid=? AND ${eligible}`,key,terms.name,amount,tax,supplyValue,'홈페이지 주문 '+oid+' ('+n+'/'+qty+')',phone,key,oid));
+   SELECT ?,'paid','website',c.id,?,?,?,?,?,o.pg_method,o.tid,o.card_name,o.card_num,o.paid_at,o.test_mode,?
+   FROM orders o JOIN customers c ON c.phone=? JOIN website_order_passes w ON w.oid=o.oid AND w.payment_key=? WHERE o.oid=? AND ${eligible}`,key,terms.activation==='kiosk'?terms.id:order.product_id,terms.name,amount,tax,supplyValue,'홈페이지 주문 '+oid+' ('+n+'/'+qty+')',phone,key,oid));
   batch.push(sql(`INSERT OR IGNORE INTO kiosk_payment_terms(payment_key,terms) SELECT ?,? WHERE EXISTS(SELECT 1 FROM pass_payments WHERE payment_key=?)`,key,JSON.stringify(terms),key));
   batch.push(sql(`INSERT OR IGNORE INTO passes(code,payment_id,customer_id,product_id,product_name,pass_group,starts_at,ends_at,status,source,memo)
    SELECT ?,pp.id,pp.customer_id,pp.product_id,pp.product_name,?,?,?,?, 'website',?
@@ -64,7 +72,10 @@ export async function syncWebsiteOrder(env,oid){
  await syncWebsiteRefund(env,oid);
  const after=await env.DB.prepare('SELECT COUNT(*) AS n FROM website_order_passes w JOIN pass_payments pp ON pp.payment_key=w.payment_key JOIN passes p ON p.payment_id=pp.id WHERE w.oid=?').bind(oid).first();
  const {results:active}=await env.DB.prepare("SELECT p.* FROM website_order_passes w JOIN pass_payments pp ON pp.payment_key=w.payment_key JOIN passes p ON p.payment_id=pp.id WHERE w.oid=? AND p.status='active' AND pp.status='paid'").bind(oid).all();
- for(const pass of active){const pay=await env.DB.prepare('SELECT * FROM pass_payments WHERE id=?').bind(pass.payment_id).first();await queuePassNotices(env,pass,pay,{purchaseNotice:terms.activation==='scheduled'});}
+ for(const pass of active){const pay=await env.DB.prepare('SELECT * FROM pass_payments WHERE id=?').bind(pass.payment_id).first();
+  // 키오스크 상품: 남은 기간 뒤에 이어 붙었으면 연장 완료, 아니면 구매 완료 알림 (저장된 시작 시각으로 판단해 다시 불러도 같음)
+  const extended=terms.activation==='kiosk' && pass.starts_at>(order.paid_at||pass.created_at)?pass.starts_at:null;
+  await queuePassNotices(env,pass,pay,{purchaseNotice:terms.activation==='scheduled'||terms.activation==='kiosk',previousEnd:extended});}
  return {issued:Math.max(0,after.n-before.n)};
 }
 export async function syncWebsiteRefund(env,oid){

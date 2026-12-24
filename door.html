@@ -20,6 +20,15 @@
     .door-actions .btn { width: 100%; justify-content: center; min-height: 50px; }
     .door-actions[hidden], .door-code[hidden] { display: none; }
     .door-note { color: #637083; font-size: 14px; }
+    .door-buy { margin-top: 22px; padding: 18px; border: 1px solid var(--line, #dde2e8); border-radius: 18px; display: grid; gap: 10px; }
+    .door-buy img { width: 100%; height: auto; border-radius: 12px; display: block; }
+    .door-buy h2 { font-size: 20px; margin: 4px 0 0; }
+    .door-buy .btn { width: 100%; justify-content: center; min-height: 50px; }
+    .door-passes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .door-passes li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; background: #f4f6f8; border-radius: 10px; font-size: 14.5px; }
+    .door-passes a { font-weight: 600; }
+    .door-passes b { white-space: nowrap; }
+    #door-guest[hidden] { display: none; }
   </style>
 </head>
 <body>
@@ -36,11 +45,22 @@
     <dt>10:00 ~ 18:00</dt><dd>출입문이 열려 있어 자유롭게 입장하실 수 있습니다.</dd>
     <dt>18:00 ~ 다음 날 10:00</dt><dd>출입문 비밀번호를 입력하고 입장해 주세요.</dd>
   </dl>
-  <div class="door-actions" id="door-guest">
-    <p class="door-note">비밀번호는 이용권을 구매했거나 공간대관이 확정된 분께만 안내합니다.</p>
-    <a class="btn btn-primary" href="/shop">이용권 구매하고 입장하기</a>
-    <a class="btn btn-outline" href="/guest-orders">구매·예약 내역에서 확인하기</a>
-    <p class="door-note">결제를 마치면 결제 완료 화면과 알림톡의 [출입 비밀번호 보기]에서 비밀번호를 확인할 수 있습니다.</p>
+  <div id="door-guest">
+    <p class="door-note">비밀번호는 이용권을 구매했거나 공간대관이 확정된 분께만 안내합니다. 휴대폰으로 결제하면 결제 완료 화면에서 바로 비밀번호를 확인할 수 있습니다.</p>
+    <section class="door-buy" aria-labelledby="door-cowork">
+      <img src="/images/space/35-cowork-sage-sm.webp" alt="세이지색 벽을 따라 놓인 1인 좌석과 공용 데스크" width="800" height="500" loading="lazy">
+      <h2 id="door-cowork">코워킹 · 스터디카페</h2>
+      <p class="door-note">50석 자유석 · 24시간. 결제한 시각부터 바로 이용합니다.</p>
+      <ul class="door-passes" id="door-passes"></ul>
+      <a class="btn btn-primary" href="/pass">이용권 구매하고 입장하기</a>
+    </section>
+    <section class="door-buy" aria-labelledby="door-room">
+      <img src="/images/space/09-meeting-a-sm.webp" alt="회의 테이블이 놓인 소셜팩토리 룸" width="800" height="500" loading="lazy">
+      <h2 id="door-room">공간대관 (룸 1~5)</h2>
+      <p class="door-note">회의 · 스터디 · 강의용 룸을 시간 단위로 예약합니다. 결제와 예약 확정 후 예약 상세에서 비밀번호를 확인합니다.</p>
+      <a class="btn btn-outline" href="/booking">공간대관 예약하기</a>
+    </section>
+    <div class="door-actions"><a class="btn btn-outline" href="/guest-orders">이미 구매했어요 · 구매·예약 내역에서 확인</a></div>
   </div>
   <div class="door-actions">
     <a class="btn btn-kakao" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener noreferrer">카카오톡으로 문의</a>

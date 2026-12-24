@@ -3,6 +3,15 @@
   var key = new URLSearchParams(location.search).get("k") || "";
   var $ = function (id) { return document.getElementById(id); };
   var say = function (title, message) { $("door-title").textContent = title; $("door-message").textContent = message; };
+  // 구매 안내에 키오스크와 같은 이용권 목록·가격을 보여 줍니다 (QR로 들어온 경우와 만료·잘못된 링크).
+  fetch("/api/shop/passes", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (j) {
+    var list = $("door-passes");
+    if (!list || !j || !j.ok || !j.ready) return;
+    list.innerHTML = (j.products || []).map(function (p) {
+      var name = String(p.name).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; });
+      return '<li><a href="/pass?p=' + encodeURIComponent(p.id) + '">' + name + "</a><b>" + Number(p.price).toLocaleString("ko-KR") + "원</b></li>";
+    }).join("");
+  }).catch(function () {});
   if (!key) return;   // QR로 들어온 경우: 출입 시간과 구매·조회 안내만 보여 줍니다.
   say("출입 정보를 확인하고 있습니다", "잠시만 기다려 주세요.");
   fetch("/api/door?k=" + encodeURIComponent(key), { cache: "no-store", credentials: "omit" })
