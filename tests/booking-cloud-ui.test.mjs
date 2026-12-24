@@ -16,7 +16,7 @@ function harness(fetcher = async () => ({ok:true,status:200,json:async()=>({ok:t
     Object.defineProperty(x,'value',{get(){return this._value||'';},set(v){this._value=String(v);},configurable:true});
     nodes.set(key,x);return x;
   }
-  const keys=['date','start_min','end_min','people','name','phone','email','company','purpose','purpose_detail','requests','consent','conditions','website'];
+  const keys=['date','start_min','end_min','people','name','phone','email','company','purpose','purpose_detail','requests','laptop','consent','conditions','website'];
   const fields=Object.fromEntries(keys.map(key=>[key,node(key)]));
   fields.purpose.options=['','meeting','education','seminar','study','workshop','shooting','other'].map(value=>({value}));
   fields.purpose_detail.maxLength=200;fields.requests.maxLength=1000;
@@ -505,7 +505,7 @@ test('request failure help uses the official chat directly and does not encode c
     assert(snippet.includes('href="https://pf.kakao.com/_uTiFX/chat"'));assert(snippet.includes('rel="noopener noreferrer"'));
     assert(!snippet.includes('onclick='));assert(!snippet.includes('chat?'));
   }
-  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/booking-receipt-recovery-20261207/);
+  assert.match(html,/현재 화면을 유지한 채 카카오톡/);assert.match(html,/laptop-option-20261224/);
 });
 
 
@@ -520,4 +520,23 @@ test('one-hour availability permits a 30-minute start and rejects a thirty-minut
   assert.equal(grid.find(button=>button.value==='720').disabled,true);
   assert.equal(grid.find(button=>button.value==='750').disabled,false);
   assert.match(h.nodes.get('[data-time-step]').textContent,/최소 1시간 · 30분 단위/);
+});
+
+test('the laptop option adds its listed price to the total, is submitted as a flag and appears on the receipt',async()=>{
+  let sent;const h=harness(async(url,options)=>{
+    if(options?.method==='POST'){sent=JSON.parse(options.body);return {ok:true,status:200,json:async()=>({ok:true,code:'B-LAPTOP',amount:35000})};}
+    return {ok:true,status:200,json:async()=>({ok:true,blocked:[],step_minutes:30})};
+  },'?room=r3&date=2027-06-07&start_min=600&end_min=720&laptop=1');
+  await flush();await flush();
+  const text=key=>h.nodes.get(key).textContent;
+  assert.equal(h.fields.laptop.checked,true);assert.match(text('[data-summary-options]'),/노트북 대여 1대 \(10,000원\)/);
+  const withLaptop=text('[data-summary-amount]');
+  h.fields.laptop.checked=false;h.fields.laptop.events.change();
+  assert.equal(text('[data-summary-options]'),'선택 없음');
+  const won=value=>Number(value.replace(/\D/g,''));assert.equal(won(withLaptop)-won(text('[data-summary-amount]')),10000);
+  h.fields.laptop.checked=true;h.fields.laptop.events.change();
+  h.fields.name.value='고객';h.fields.phone.value='01012345678';h.fields.purpose.value='meeting';h.fields.consent.checked=true;h.fields.conditions.checked=true;
+  await h.form.events.submit({preventDefault(){}});
+  assert.equal(sent.laptop,true);assert.equal(sent.amount,undefined);
+  assert(h.nodes.get('[data-success-summary]').children.some(row=>row.children[0].textContent==='선택 옵션'&&/노트북 대여 1대/.test(row.children[1].textContent)));
 });

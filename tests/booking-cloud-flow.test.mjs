@@ -1,3 +1,4 @@
+import {LAPTOP_FEE} from '../functions/_lib/booking-options.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -1128,4 +1129,41 @@ test('maintenance re-queues a stalled paid verification so a paid booking is nev
   const retry=await nextJob(env);assert.ok(retry,'maintenance must queue a fresh verification');assert.equal(retry.action,'verify');
   await done(env,retry);
   assert.equal((await getBooking(env,code)).status,'confirmed');
+}));
+
+test('a laptop chosen on the booking form is in the first invoice, customer notices and confirmed reservation',async()=>{
+  const sms=[],alimtalk=[];
+  await withProvider(async calls=>{
+    const env=enableLifecycleNotices(fixture());
+    const plain=await create(env,body({laptop:false,start_min:900,end_min:1020}));
+    assert.equal((await getBooking(env,plain.data.code)).laptop_fee,0);
+    env.sqlite.prepare('DELETE FROM spacecloud_sync_jobs').run();
+    const receiptId='receipt-'+crypto.randomUUID(),noticesBefore=alimtalk.length;
+    const {data,input}=await create(env,body({laptop:true,laptop_fee:1,amount:1,submissionId:receiptId}));
+    const code=data.code,rent=calculateBookingAmount(input);
+    assert.equal(data.amount,rent+LAPTOP_FEE);
+    const stored=await getBooking(env,code);assert.equal(stored.laptop_fee,LAPTOP_FEE);assert.equal(stored.amount,rent+LAPTOP_FEE);
+    assert.equal((await create(env,input)).data.duplicate,true);
+    assert.equal((await create(env,{...input,laptop:false})).response.status,409);
+    assert.deepEqual((await create(env,{receiptId})).data.schedule.options,['laptop']);
+    assert.equal(alimtalk.length,noticesBefore+1);assert.match(alimtalk.at(-1).get('message_1'),/노트북 1대\(10,000원\) 포함/);
+    await done(env,await nextJob(env));
+    assert.equal(calls.length,1);assert.equal(calls[0].get('price'),String(rent+LAPTOP_FEE));assert.match(calls[0].get('goodname'),/노트북 1대/);
+    const ready=sms.filter(form=>/결제 기한:/.test(form.get('msg')));
+    assert.equal(ready.length,1);assert(ready[0].get('msg').includes((rent+LAPTOP_FEE).toLocaleString('ko-KR')));
+    assert.equal(await (await notify(env,code,'4')).text(),'SUCCESS');
+    await done(env,await nextJob(env));
+    const row=env.sqlite.prepare('SELECT amount,memo FROM reservations WHERE code=?').get(code);
+    assert.equal(row.amount,rent+LAPTOP_FEE);assert.match(row.memo,/노트북 1대/);
+  },{sms,alimtalk});
+});
+
+test('the laptop choice must be a boolean and its displayed price matches the server fee',async()=>withProvider(async()=>{
+  const env=fixture();
+  for(const laptop of ['true',1,2,null]) {
+    const {response,data}=await create(env,body({laptop}));assert.equal(response.status,400);assert.equal(data.field,'laptop');
+  }
+  const page=readFileSync(new URL('../booking.html',import.meta.url),'utf8'),config=readFileSync(new URL('../js/site-config.js',import.meta.url),'utf8');
+  assert.match(page,new RegExp('name="laptop"[^]*?\\+'+LAPTOP_FEE.toLocaleString('ko-KR')+'원'));
+  assert.equal(Number(config.match(/key: "laptop",[^}]*price: (\d+)/)[1]),LAPTOP_FEE);
 }));
