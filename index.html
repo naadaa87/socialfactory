@@ -95,8 +95,8 @@
       <div class="h3-side">
         <p class="lead">건대입구역 근처에서 최대 48명까지 모일 수 있습니다. 대관은 시간당 <strong><span data-sf="pricing.from">10,000</span>원</strong>부터, 코워킹은 24시간 이용할 수 있습니다.</p>
         <div class="actions">
-          <a class="btn btn-primary" href="#rooms">인원에 맞는 방 찾기</a>
-          <a class="btn btn-ghost" href="/contact?purpose=rental">대관 문의</a>
+          <a class="btn btn-primary" href="/booking">대관 예약하기</a>
+          <a class="btn btn-ghost" href="#rooms">방 5개 보기</a>
           <a class="btn btn-outline h3-join" href="/signup" data-acc="hero"><svg class="na-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="8.2" r="3.7"/><path d="M4.6 20c.9-3.6 3.9-5.7 7.4-5.7s6.5 2.1 7.4 5.7"/></svg><span data-acc-t>회원가입</span></a>
         </div>
       </div>
@@ -131,104 +131,67 @@
   <div class="container">
     <div class="section-head reveal">
       <span class="eyebrow">Rooms</span>
-      <h2 class="h2 mt-16">우리 모임에 맞는 방을 골라 보세요</h2>
-      <p class="lead">최대 16명부터 48명까지 쓰는 다섯 개의 룸이 있습니다. 인원 추가 요금 없이 룸과 시간으로 받고, 룸마다 빔프로젝터나 대형 모니터, 칠판이 있습니다. 책상을 놓는 방식에 따라 앉을 수 있는 인원이 달라지니 진행 방식도 함께 확인해 주세요.</p>
+      <h2 class="h2 mt-16">방 다섯 개 중에서 바로 골라 예약하세요</h2>
+      <p class="lead">방마다 최대 인원이 16명부터 48명까지 다릅니다. 모임 인원보다 넉넉한 방을 고르고 날짜와 시작·종료 시간만 정하면 됩니다. 인원 추가 요금은 없고, 룸마다 빔프로젝터나 대형 모니터, 칠판이 있습니다. 책상 배치에 따라 앉을 수 있는 인원이 달라지니 진행 방식도 함께 확인해 주세요.</p>
     </div>
-    <form class="picker" data-picker="#room-list" onsubmit="return false;">
-      <div>
-        <label for="pk-people">모임 인원</label>
-        <select id="pk-people" name="people">
-          <option value="">인원을 고르세요</option>
-          <option value="10">10명 안팎</option>
-          <option value="15">15명 안팎</option>
-          <option value="16">16명 안팎</option>
-          <option value="20">20명 안팎</option>
-          <option value="25">25명 안팎</option>
-          <option value="30">30명 안팎</option>
-          <option value="35">35명 안팎</option>
-          <option value="36">36명 안팎</option>
-          <option value="40">40명 안팎</option>
-          <option value="45">45명 안팎</option>
-          <option value="48">48명 안팎</option>
-          <option value="49">48명 넘게</option>
-        </select>
-      </div>
-      <div>
-        <label for="pk-use">진행 방식</label>
-        <select id="pk-use" name="use">
-          <option value="">진행 방식을 고르세요</option>
-          <option value="lecture">앞을 보고 듣는 강연 · 세미나</option>
-          <option value="desk">책상을 쓰는 수업 · 교육</option>
-          <option value="meeting">마주 앉는 회의 · 스터디</option>
-          <option value="group">조별 워크숍</option>
-          <option value="event">상영 · 네트워킹 · 행사</option>
-        </select>
-      </div>
-      <button class="btn btn-outline" type="button" data-picker-reset>조건 지우기</button>
-      <p class="picker-result" data-picker-result aria-live="polite"></p>
-    </form>
 
     <div class="rooms-5 mt-24" id="room-list">
       <article class="room-card" data-room-card data-min="10" data-max="36" data-uses="lecture desk group">
-        <a class="rc-media img-wrap" href="/rooms/1"><span class="rc-pick">추천</span><img src="images/space/room-1-20261030-01-sm.webp" alt="1번룸 — 입구에서 바라본 강의형 테이블과 이동식 모니터" loading="lazy" width="600" height="800" style="object-position:50% 65%"></a>
+        <a class="rc-media img-wrap" href="/rooms/1"><img src="images/space/room-1-20261030-01-sm.webp" alt="1번룸 — 입구에서 바라본 강의형 테이블과 이동식 모니터" loading="lazy" width="600" height="800" style="object-position:50% 65%"></a>
         <div class="rc-body">
           <div class="rc-head"><h3>1번룸</h3></div>
           <div class="rc-cap"><small class="pre">최대</small>36<small>명</small></div>
           <p class="rc-use">교육과 정기 클래스 · 약 35.8㎡</p>
           <div class="rc-meta"><span>대형 모니터 · 칠판</span><span>8.02 × 4.47 m</span><span>천장 2.32 m</span></div>
           <p class="rc-price">평일 <strong><span data-sf="pricing.rooms.r1.wdEarly">15,000</span>원~</strong> · 주말 <span data-sf="pricing.rooms.r1.hdEarly">20,000</span>원~ <span class="muted">/시간</span></p>
-          <div class="actions"><a class="btn btn-outline btn-sm" href="/rooms/1">사진과 이용 조건</a><a class="btn btn-primary btn-sm" href="/pricing?room=r1#estimate">금액 계산</a><a class="btn btn-ghost btn-sm rc-booking" href="/booking?room=r1">바로 예약</a></div>
+          <div class="actions"><a class="btn btn-primary btn-sm rc-booking" href="/booking?room=r1">1번룸 예약하기</a><a class="btn btn-outline btn-sm" href="/rooms/1">사진·이용 조건</a></div>
         </div>
       </article>
       <article class="room-card" data-room-card data-min="20" data-max="40" data-uses="lecture desk event">
-        <a class="rc-media img-wrap" href="/rooms/2"><span class="rc-pick">추천</span><img src="images/space/room-2-20261030-01-sm.webp" alt="2번룸 — 빔프로젝터 스크린과 강의형 책상 배치" loading="lazy" width="600" height="800" style="object-position:50% 65%"></a>
+        <a class="rc-media img-wrap" href="/rooms/2"><img src="images/space/room-2-20261030-01-sm.webp" alt="2번룸 — 빔프로젝터 스크린과 강의형 책상 배치" loading="lazy" width="600" height="800" style="object-position:50% 65%"></a>
         <div class="rc-body">
           <div class="rc-head"><h3>2번룸</h3></div>
           <div class="rc-cap"><small class="pre">최대</small>40<small>명</small></div>
           <p class="rc-use">강연과 세미나 · 약 52.1㎡</p>
           <div class="rc-meta"><span>빔프로젝터 · 칠판</span><span>9.16 × 5.69 m</span><span>천장 2.32 m</span></div>
           <p class="rc-price">평일 <strong><span data-sf="pricing.rooms.r2.wdEarly">20,000</span>원~</strong> · 주말 <span data-sf="pricing.rooms.r2.hdEarly">25,000</span>원~ <span class="muted">/시간</span></p>
-          <div class="actions"><a class="btn btn-outline btn-sm" href="/rooms/2">사진과 이용 조건</a><a class="btn btn-primary btn-sm" href="/pricing?room=r2#estimate">금액 계산</a><a class="btn btn-ghost btn-sm rc-booking" href="/booking?room=r2">바로 예약</a></div>
+          <div class="actions"><a class="btn btn-primary btn-sm rc-booking" href="/booking?room=r2">2번룸 예약하기</a><a class="btn btn-outline btn-sm" href="/rooms/2">사진·이용 조건</a></div>
         </div>
       </article>
       <article class="room-card" data-room-card data-min="1" data-max="16" data-uses="meeting">
-        <a class="rc-media img-wrap" href="/rooms/3"><span class="rc-pick">추천</span><img src="images/space/room-3-01-main-20261118-sm.webp" alt="소셜팩토리 건대 3번룸 — 흰 테이블을 길게 연결한 회의형 전경, 회색 의자와 대형 화이트보드·칠판" loading="lazy" width="800" height="600"></a>
+        <a class="rc-media img-wrap" href="/rooms/3"><img src="images/space/room-3-01-main-20261118-sm.webp" alt="소셜팩토리 건대 3번룸 — 흰 테이블을 길게 연결한 회의형 전경, 회색 의자와 대형 화이트보드·칠판" loading="lazy" width="800" height="600"></a>
         <div class="rc-body">
           <div class="rc-head"><h3>3번룸</h3></div>
           <div class="rc-cap"><small class="pre">최대</small>16<small>명</small></div>
           <p class="rc-use">회의와 작은 모임 · 약 20.2㎡</p>
           <div class="rc-meta"><span>대형 모니터 · 칠판 · 화이트보드</span><span>6.97 × 2.90 m</span></div>
           <p class="rc-price">평일 <strong><span data-sf="pricing.rooms.r3.wdEarly">10,000</span>원~</strong> · 주말 <span data-sf="pricing.rooms.r3.hdEarly">15,000</span>원~ <span class="muted">/시간</span></p>
-          <div class="actions"><a class="btn btn-outline btn-sm" href="/rooms/3">사진과 이용 조건</a><a class="btn btn-primary btn-sm" href="/pricing?room=r3#estimate">금액 계산</a><a class="btn btn-ghost btn-sm rc-booking" href="/booking?room=r3">바로 예약</a></div>
+          <div class="actions"><a class="btn btn-primary btn-sm rc-booking" href="/booking?room=r3">3번룸 예약하기</a><a class="btn btn-outline btn-sm" href="/rooms/3">사진·이용 조건</a></div>
         </div>
       </article>
       <article class="room-card" data-room-card data-min="20" data-max="48" data-uses="group lecture desk meeting event">
-        <a class="rc-media img-wrap" href="/rooms/4"><span class="rc-pick">추천</span><img src="images/space/room-4-20261030-01-sm.webp" alt="4번룸 — 강의형 테이블과 빔프로젝터가 보이는 전경" loading="lazy" width="600" height="800" style="object-position:50% 65%"></a>
+        <a class="rc-media img-wrap" href="/rooms/4"><img src="images/space/room-4-20261030-01-sm.webp" alt="4번룸 — 강의형 테이블과 빔프로젝터가 보이는 전경" loading="lazy" width="600" height="800" style="object-position:50% 65%"></a>
         <div class="rc-body">
           <div class="rc-head"><h3>4번룸</h3></div>
           <div class="rc-cap"><small class="pre">최대</small>48<small>명</small></div>
           <p class="rc-use">조별 활동과 워크숍 · 약 67.3㎡</p>
           <div class="rc-meta"><span>빔프로젝터 · 칠판</span><span>7.33 × 9.18 m</span><span>천장 2.35 m</span></div>
           <p class="rc-price">평일 <strong><span data-sf="pricing.rooms.r4.wdEarly">25,000</span>원~</strong> · 주말 <span data-sf="pricing.rooms.r4.hdEarly">30,000</span>원~ <span class="muted">/시간</span></p>
-          <div class="actions"><a class="btn btn-outline btn-sm" href="/rooms/4">사진과 이용 조건</a><a class="btn btn-primary btn-sm" href="/pricing?room=r4#estimate">금액 계산</a><a class="btn btn-ghost btn-sm rc-booking" href="/booking?room=r4">바로 예약</a></div>
+          <div class="actions"><a class="btn btn-primary btn-sm rc-booking" href="/booking?room=r4">4번룸 예약하기</a><a class="btn btn-outline btn-sm" href="/rooms/4">사진·이용 조건</a></div>
         </div>
       </article>
       <article class="room-card" data-room-card data-min="15" data-max="30" data-uses="lecture desk event">
-        <a class="rc-media img-wrap" href="/rooms/5"><span class="rc-pick">추천</span><img src="images/space/room-5-01-theater-sm.webp" alt="5번룸 — 네이비 벽의 스크린을 향한 의자 강의형 배치" loading="lazy" width="800" height="533"></a>
+        <a class="rc-media img-wrap" href="/rooms/5"><img src="images/space/room-5-01-theater-sm.webp" alt="5번룸 — 네이비 벽의 스크린을 향한 의자 강의형 배치" loading="lazy" width="800" height="533"></a>
         <div class="rc-body">
           <div class="rc-head"><h3>5번룸</h3></div>
           <div class="rc-cap"><small class="pre">최대</small>30<small>명</small></div>
           <p class="rc-use">입구 가까이, 강연과 동아리 모임 · 약 43.4㎡</p>
           <div class="rc-meta"><span>빔프로젝터 · 칠판</span><span>5.72 × 7.60 m</span><span>천장 3.12 m</span></div>
           <p class="rc-price">평일 <strong><span data-sf="pricing.rooms.r5.wdEarly">20,000</span>원~</strong> · 주말 <span data-sf="pricing.rooms.r5.hdEarly">25,000</span>원~ <span class="muted">/시간</span></p>
-          <div class="actions"><a class="btn btn-outline btn-sm" href="/rooms/5">사진과 이용 조건</a><a class="btn btn-primary btn-sm" href="/pricing?room=r5#estimate">금액 계산</a><a class="btn btn-ghost btn-sm rc-booking" href="/booking?room=r5">바로 예약</a></div>
+          <div class="actions"><a class="btn btn-primary btn-sm rc-booking" href="/booking?room=r5">5번룸 예약하기</a><a class="btn btn-outline btn-sm" href="/rooms/5">사진·이용 조건</a></div>
         </div>
       </article>
     </div>
-    <details class="picker-more mt-16" data-picker-more hidden>
-      <summary>다른 방 보기</summary>
-      <div class="rooms-5 mt-16" data-picker-alternatives></div>
-    </details>
     <p class="note mt-16">요금은 시간당 · 부가세 포함이며 룸 단위로 받습니다(인원 추가 요금 없음). 카드에 적은 금액은 오전 · 심야 요금이고, 오후 · 저녁(12~24시)은 시간대별 요금표를 따릅니다. 최대 인원은 배치와 필요한 장비에 따라 달라질 수 있습니다.</p>
     <div class="ask-kk reveal" data-if-kakao>
       <p><b>어떤 방이 맞을지 모르겠다면</b> 일자 · 시간 · 인원 · 모임 유형을 카카오톡으로 보내 주세요. 맞는 룸과 예상 금액을 바로 안내해 드립니다.</p>
