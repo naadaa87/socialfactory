@@ -28,8 +28,8 @@ function d1() {
   return { DB, sqlite };
 }
 
-test('안내 페이지 13개가 만들어지고 저장소 파일과 같습니다', () => {
-  assert.equal(landing.length, 13);
+test('안내 페이지 16개가 만들어지고 저장소 파일과 같습니다', () => {
+  assert.equal(landing.length, 16);
   for (const { file } of landing) {
     assert.ok(result.contents.has(file), `${file} 가 만들어지지 않았습니다`);
     assert.equal(read(file), result.contents.get(file), `${file} 가 원본과 다릅니다 — node scripts/magazine.mjs 를 실행하세요`);
