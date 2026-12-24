@@ -215,6 +215,39 @@ test('an uncertain website release stalls its room only until the reserved time 
   assert.equal((await getSync(env,'B261220-STUCK01')).state,'review');
 });
 
+test('a date SpaceCloud has not opened yet keeps being probed and is held once it opens',async t=>{
+  let clock=Date.parse('2026-12-24T16:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-03-29',start_min:840,end_min:960});
+  let open=false,records=[],created=0;
+  const driver={config:{publicAvailabilityMode:'public-api-v1'},async openRoom(){},async recordsFor(){return [...records];},
+    async assertPublicAvailable(){if(!open)throw new Error('closed');},async verifyPublic(){},
+    async createSegment(segment){created++;records.push(owned(segment));}};
+  const step=async()=>{
+    await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)return null;
+    const result=await executeJob(job,driver,async()=>{});
+    await finishSyncJob(env,{...result,job_id:job.id,lease_token:job.lease_token});return job.action;
+  };
+  const actions=[];for(let action;(action=await step());)actions.push(action);
+  assert.deepEqual(actions,['block','verify','verify','block']);assert.equal(created,0);
+  assert.match(links(env)[0].state,/review/);
+  // Beyond the window: at most one probe a day.
+  clock+=23*3600000;assert.equal(await step(),null);
+  clock+=3600000;assert.equal(await step(),'block');assert.equal(await step(),null);
+  // The date enters the 90-day window on 2026-12-29 KST.
+  clock=Date.parse('2026-12-28T20:00:00+09:00');assert.equal(await step(),'block');
+  clock=Date.parse('2026-12-28T23:59:00+09:00');assert.equal(await step(),null);
+  open=true;clock=Date.parse('2026-12-29T00:01:00+09:00');assert.equal(await step(),'block');
+  assert.equal(created,1);assert.equal(links(env)[0].state,'blocked');
+  clock+=2*86400000;assert.equal(await step(),null);
+});
+test('an uncertain write is never retried by the unopened-date probe',async t=>{
+  let clock=Date.parse('2026-12-24T16:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-02-15',start_min:840,end_min:960});
+  for(;;){await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)break;
+    await finishSyncJob(env,{job_id:job.id,lease_token:job.lease_token,status:'review',message:'외부 시간 확보 요청 실패. 변경 반영 여부를 확인해 주세요.'});}
+  clock+=3*86400000;await reconcileAdminReservations(env);assert.equal(await claimSyncJob(env),null);
+});
+
 test('a missing manual hold is reconciled once with its original marker after two read-only checks',async t=>{
   let clock=Date.now();t.mock.method(Date,'now',()=>++clock);
   const env=await fixture();insert(env,{start_min:630,end_min:810});

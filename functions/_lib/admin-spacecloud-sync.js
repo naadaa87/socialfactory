@@ -8,6 +8,10 @@ const direct = a => `${a}.space IN ('r1','r2','r3','r4','r5')
 const current = `EXISTS(SELECT 1 FROM reservations r WHERE r.code=l.reservation_code
   AND r.status='confirmed' AND ${direct('r')}
   AND r.space=l.room AND r.date=l.date AND r.start_min=l.original_start AND r.end_min=l.original_end)`;
+// Must match the 'verify-public-available' stage label in integrations/spacecloud-worker/safety.mjs.
+const PUBLIC_CHECK_FAILED='고객용 예약 가능 시간 조회 실패';
+// SpaceCloud opens dates about 90 days ahead; farther dates are only probed daily.
+const BOOKING_WINDOW_MS=90*86400000,OPEN_RETRY_MS=3*3600000,CLOSED_RETRY_MS=24*3600000;
 const mayRelease = `NOT EXISTS(SELECT 1 FROM spacecloud_admin_links n JOIN spacecloud_blocks b ON b.code=n.sync_code
   WHERE n.reservation_code=l.reservation_code AND n.desired=1 AND b.state<>'blocked')`;
 
@@ -47,6 +51,16 @@ export async function reconcileAdminReservations(env) {
            AND b.error='기존 시간 확보 확인 실패. 최신 일정을 다시 확인해 주세요.'
            AND EXISTS(SELECT 1 FROM spacecloud_sync_jobs v WHERE v.booking_code=l.sync_code AND v.action='verify'
              AND v.state='review'))))`).bind(now),
+    // The public pre-check fails before any write, typically because SpaceCloud
+    // has not opened that date yet. Keep retrying it instead of giving up for good.
+    env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='cancelled',updated_at=?1
+      WHERE state='review' AND action IN ('block','verify') AND booking_code IN
+      (SELECT l.sync_code FROM spacecloud_admin_links l JOIN spacecloud_blocks b ON b.code=l.sync_code
+       WHERE l.desired=1 AND b.state='review' AND b.error LIKE '${PUBLIC_CHECK_FAILED}%'
+       AND (SELECT COUNT(*) FROM spacecloud_sync_jobs v WHERE v.booking_code=l.sync_code AND v.action='verify')>=2
+       AND (CAST(strftime('%s',l.date) AS INTEGER)-32400+l.original_end*60)*1000>?1
+       AND b.updated_at<=?1-CASE WHEN (CAST(strftime('%s',l.date) AS INTEGER)-32400)*1000<=?1+${BOOKING_WINDOW_MS}
+         THEN ${OPEN_RETRY_MS} ELSE ${CLOSED_RETRY_MS} END)`).bind(now),
     env.DB.prepare(`UPDATE spacecloud_blocks SET state='pending',verified_at=NULL,updated_at=?1
       WHERE state='review' AND code IN(SELECT sync_code FROM spacecloud_admin_links WHERE desired=1)
       AND EXISTS(SELECT 1 FROM spacecloud_sync_jobs j WHERE j.booking_code=spacecloud_blocks.code

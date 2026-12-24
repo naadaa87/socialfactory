@@ -52,6 +52,14 @@ test('closed dates before the requested day may omit times while the requested d
   delete selected.times;
   assert.throws(()=>parsePublicAvailability(data,scope),{name:'ReviewRequired'});
 });
+test('closed dates beyond the booking window may omit times without hiding an open requested day',()=>{
+  const data=month(),requested={...scope,date:'2026-11-01'};
+  data.days=[day('2026-11-01'),day('2026-11-02'),day('2026-12-01')];data.month='11';data.year='2026';
+  for(const item of data.days.slice(1)){item.available=false;delete item.times;}
+  assert.deepEqual(parsePublicAvailability(data,requested).hours,Array(24).fill(true));
+  data.days[1].available=true;
+  assert.throws(()=>parsePublicAvailability(data,requested),{name:'ReviewRequired'});
+});
 test('missing, duplicate, impossible or out-of-range date identities are rejected',()=>{
   const mutations=[
     data=>{data.month='11';},data=>{data.year='2025';},data=>{data.days.splice(1,1);},data=>{data.days.push(structuredClone(data.days[1]));},
