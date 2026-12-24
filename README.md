@@ -95,7 +95,7 @@ schema-upgrade-passes.sql 토스프론트 이용권 표 (관리자 로그인 때
 _headers          보안 · 캐시 헤더
 robots.txt, sitemap.xml, rss.xml   검색엔진용 (README 7번 참고)
 llms.txt, <열쇠>.txt              AI 검색용 사이트 요약, 검색엔진 알림(IndexNow) 열쇠 파일 (README 7번 '검색 노출 강화')
-rooms/, for/, coworking.html, office.html   방별 · 용도별 · 코워킹 · 독립사무실 안내 페이지 (content/landing/ 에서 생성)
+rooms/, for/, coworking.html, office.html, location.html   방별 · 용도별 · 코워킹 · 독립사무실 안내 페이지 (content/landing/ 에서 생성)
 ```
 
 ## 0. 공개 전에 꼭 정할 것
@@ -144,6 +144,7 @@ rooms/, for/, coworking.html, office.html   방별 · 용도별 · 코워킹 · 
 5. **Commit changes** 클릭
 
 이미 저장소가 있다면 바뀐 파일만 같은 자리에 다시 올리면 됩니다.
+- 2026-12-24 검색 노출 강화 2차(구글 서치 콘솔 검색어 기준): 새 안내 페이지 `/location`(오시는 길) · `/for/training`(교육장 · 설명회) · `/for/student`(대학생 동아리 · 팀플), 역에서 도보 시간 · 도로명 주소 · 좌표 표기, 제목 · 설명 보강, 색인이 늦은 글로 가는 연결 추가
 - 2026-11-27 검색 노출 강화(방별 · 용도별 · 코워킹 · 독립사무실 안내 페이지, 매거진 요점 상자, 사이트맵 수정일, IndexNow, llms.txt): html 전부(머리글 · 바닥글 링크), `rooms/` · `for/` · `coworking.html` · `office.html` · `llms.txt` · `css/landing.css` · `scripts/landing.mjs` · `scripts/seo.mjs` · `content/landing/` · `content/seo/` · `functions/_lib/indexnow.js` · `functions/sitemap-community.xml.js` · `tests/seo.test.mjs`(새 파일), `scripts/magazine.mjs` · `scripts/build-pages.mjs` · `functions/api/notify/run.js` · `css/magazine.css` · `robots.txt` · `sitemap.xml` · `rss.xml` · `content/magazine/` · `magazine/` · `README.md` (README 7번 '검색 노출 강화')
 - 2026-10-19 관리자 화면 개편(메가스팟 관리자와 같은 구성) · 예약 등록(30분 단위) · 결제수단별 매출: `admin.html`, `css/admin.css` · `js/admin.js`(새 파일), `functions/_lib/admin.js` · `functions/api/admin/` 의 `login.js` · `logout.js` · `session.js` · `dashboard.js` · `reservations.js` · `sales.js`(새 파일), `functions/_lib/auth.js` · `functions/api/admin/stats.js` · `orders.js` · `members.js` · `functions/api/inquiry.js`, `schema.sql`, `schema-upgrade-reservations.sql`(새 파일), `README.md`, `sitemap.xml`, `rss.xml`
 - 2026-10-17 패밀리 브랜드 연결(푸터 FAMILY SITES · 패밀리 페이지 · 본문 연결): html 전부(`admin.html` 제외), `family.html`(새 파일), `product/` 5개, `css/style.css`, `js/main.js`, `js/site-config.js`, `README.md`, `sitemap.xml`, `rss.xml`
@@ -523,7 +524,7 @@ Preview에는 운영 키를 복사하지 않습니다. 키가 누락되거나 �
 검색하는 사람은 '건대 회의실 16명', '건대 스터디카페', '건대 1인 사무실'처럼 찾는 것을 좁혀서 칩니다. 그 말에 꼭 맞는 페이지를 만들고, 검색엔진과 AI 검색이 같은 사실을 같은 숫자로 읽도록 정리했습니다.
 
 - **새 안내 페이지 13개** — 방별 `/rooms/1`~`/rooms/5`, 용도별 `/for/seminar` · `/for/class` · `/for/study` · `/for/meeting` · `/for/workshop` · `/for/gathering`, `/coworking`, `/office`.
-  원본은 `content/landing/` 의 `rooms.mjs` · `uses.mjs` · `work.mjs` 이고, `node scripts/magazine.mjs` 가 매거진과 함께 만듭니다(`scripts/landing.mjs`). **만들어진 html(`rooms/`, `for/`, `coworking.html`, `office.html`)은 직접 고치지 않습니다.**
+  원본은 `content/landing/` 의 `rooms.mjs` · `uses.mjs` · `work.mjs` · `visit.mjs`(오시는 길 `/location`) 이고, `node scripts/magazine.mjs` 가 매거진과 함께 만듭니다(`scripts/landing.mjs`). **만들어진 html(`rooms/`, `for/`, `coworking.html`, `office.html`)은 직접 고치지 않습니다.**
   요금 · 최대 인원은 `js/booking-rates.js` · `js/site-config.js` 값으로 채워지므로, 요금을 바꾼 뒤 스크립트를 한 번 실행하면 이 페이지들도 함께 바뀝니다. 스타일은 `css/landing.css`.
 - **메뉴 연결** — 모든 페이지 머리글 · 바닥글의 '코워킹' · '독립사무실'이 새 페이지로 갑니다. 메인의 방 카드와 '이런 공간을 찾고 있다면' 카드, 공간 안내의 방별 '자세히 보기', 이용 안내의 '더 자세한 안내'도 새 페이지로 이어집니다.
 - **구조화 데이터** — 방별 페이지에 방(MeetingRoom) · 요금 범위 · 예약 동작, 코워킹 · 독립사무실에 이용권 · 월 이용료, 모든 안내 페이지에 경로(BreadcrumbList)와 그 페이지의 질문 · 답(FAQPage)을 넣었습니다. 같은 질문이 여러 페이지에 겹쳐 표기되지 않도록 메인은 4문항만, 문의 페이지는 표기를 뺐고 이용 안내가 원본입니다. 화면의 글과 표기가 다르면 `tests/seo.test.mjs` 가 알려 줍니다.
