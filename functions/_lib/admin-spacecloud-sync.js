@@ -14,6 +14,20 @@ const PUBLIC_CHECK_FAILED='고객용 예약 가능 시간 조회 실패',UNOPENE
 // SpaceCloud opens dates about 90 days ahead. If the host refuses an earlier hold, try daily until then.
 const BOOKING_WINDOW_MS=90*86400000,OPEN_RETRY_MS=30*60000,CLOSED_RETRY_MS=24*3600000;
 const opensAt="((CAST(strftime('%s',l.date) AS INTEGER)-32400)*1000-"+BOOKING_WINDOW_MS+')';
+// Allow for the date opening some time after midnight and for the first automatic retries.
+const OPENING_GRACE_MS=2*3600000;
+const kstDate=ms=>new Date(ms+9*3600000).toISOString().slice(0,10);
+const koreanDay=date=>`${Number(date.slice(5,7))}월 ${Number(date.slice(8,10))}일`;
+const waitingErrors=[PUBLIC_CHECK_FAILED,UNOPENED_FAILED,CREATE_FAILED,'기존 시간 확보 확인 실패'];
+// A hold that only waits for SpaceCloud to open the date is not a fault. Conflicts,
+// login problems and releases keep their normal warning.
+export function unopenedWait({desired,date,state,error},now=Date.now()) {
+  if(!desired || ['conflict','blocked','released'].includes(state) || !waitingErrors.some(text=>String(error || '').startsWith(text)))return null;
+  const opens=Date.parse(date+'T00:00:00+09:00')-BOOKING_WINDOW_MS;
+  if(!Number.isFinite(opens) || now>=opens+OPENING_GRACE_MS)return null;
+  const opens_on=kstDate(opens),open_until=kstDate(now+BOOKING_WINDOW_MS);
+  return {opens_on,open_until,message:`스페이스클라우드가 아직 예약을 열지 않은 날짜입니다. ${koreanDay(opens_on)}쯤 열리면 자동으로 외부 예약을 등록합니다. 오류가 아닙니다.`};
+}
 const mayRelease = `NOT EXISTS(SELECT 1 FROM spacecloud_admin_links n JOIN spacecloud_blocks b ON b.code=n.sync_code
   WHERE n.reservation_code=l.reservation_code AND n.desired=1 AND b.state<>'blocked')`;
 
@@ -130,7 +144,10 @@ export async function adminReservationSyncStatus(env, rows) {
     const pending=unfinished.some(link=>!link.desired || link.state!=='blocked');
     const state=problem?'review':pending?'pending':active?.state==='blocked'?'blocked':'released';
     const rounded=!!active && (active.original_start!==active.start_min || active.original_end!==active.end_min);
-    return {...row,spacecloud_sync:{state,rounded,message:problem
+    const waiting=problem && links.filter(link=>['review','conflict'].includes(link.state)).length===1
+      ? unopenedWait(problem) : null;
+    // The state stays 'review' for payment checks; only the operator's wording changes.
+    return {...row,spacecloud_sync:{state,rounded,...(waiting?{waiting_open:true}:{}),message:waiting?waiting.message:problem
       ? '스페이스클라우드 일정 확인 필요. '+(problem.error || '다른 예약과 겹치는지 확인해 주세요.')
       :state==='pending'?'스페이스클라우드 시간 변경·차단·해제를 처리 중입니다.'
       :state==='blocked'?'스페이스클라우드 시간 확보 완료'+(rounded?' · 30분 단위 예약은 앞뒤 정시까지 확보합니다.':'')

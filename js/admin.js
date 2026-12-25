@@ -211,7 +211,7 @@
   function resStTag(r) {
     if (r.external) return '<span class="st sc-tag">' + (r.history_source === 'host_verified' ? '이용완료 확인' : r.historical ? '지난 외부 일정' : '외부 일정') + '</span>';
     var sync = r.spacecloud_sync;
-    var syncTag = sync ? '<span class="st '+(sync.state==='review'?'bad':sync.state==='blocked'?'ok':'gray')+'">'+({review:'외부연동 확인 필요',pending:'외부연동 처리 중',blocked:'외부시간 확보',released:'외부시간 해제'}[sync.state] || '')+'</span>' : '';
+    var syncTag = sync ? '<span class="st '+(sync.waiting_open?'blue':sync.state==='review'?'bad':sync.state==='blocked'?'ok':'gray')+'">'+(sync.waiting_open?'외부예약 오픈 대기':{review:'외부연동 확인 필요',pending:'외부연동 처리 중',blocked:'외부시간 확보',released:'외부시간 해제'}[sync.state] || '')+'</span>' : '';
     if (r.status === "cancelled") return syncTag + '<span class="st bad">취소</span>';
     var ph = phase(r); return syncTag + (ph === "done" ? '<span class="st gray">이용 완료</span>' : ph === "now" ? '<span class="st blue">이용 중</span>' : '<span class="st blue">예약 확정</span>');
   }
@@ -661,7 +661,7 @@
     var h = '<div class="dt-top">' + resStTag(r) + pstTag(r) + '<span class="mono small muted">' + esc(r.code) + "</span></div>"
       + '<div class="dt-when">' + esc(kdateY(r.date)) + " " + esc(timeText(r)) + "<small>" + esc(spaceName(r)) + (room ? " · 최대 " + room.max + "명" : "") + " · " + esc(dur(r.end_min - r.start_min)) + (r.end_min > 1440 ? " · " + esc(kdate(addDays(r.date, 1))) + "까지" : "") + "</small></div>"
       + spacecloudDetailStatus(r) + optionBadges(r) + requestNote(r)
-      + (r.spacecloud_sync ? '<div class="alert '+(r.spacecloud_sync.state==='review'?'bad':'')+'">'+esc(r.spacecloud_sync.message)+'</div>' : '')
+      + (r.spacecloud_sync ? '<div class="alert '+(r.spacecloud_sync.state==='review'&&!r.spacecloud_sync.waiting_open?'bad':'')+'">'+esc(r.spacecloud_sync.message)+'</div>' : '')
       + '<div class="dt-acts"><button class="btn btn-primary btn-sm" type="button" id="dt-edit"'
       + (bookingLink ? ' aria-expanded="false" aria-controls="dt-rename">예약자명 수정' : '>수정')
       + '</button><button class="btn btn-light btn-sm" type="button" id="dt-copy">고객 안내문 복사</button>'
@@ -832,11 +832,16 @@
   var sourceAlertBusy=false,sourceAlertKey='',sourceAttentionKey='';
   function renderSourceAlerts(data) {
     var box=$('#sc-sync-alert'),c=data.counts||{},attention=(c.review||0)+(c.delayed||0),items=data.items||[];
+    var waiting=c.waiting||0,working=(c.pending||0)-waiting,openUntil=(items.find(function(r){return r.state==='waiting';})||{}).open_until;
     var badge=$('#sc-sync-count');badge.textContent=attention||'';badge.hidden=!attention;badge.classList.toggle('warn',!!attention);
     box.hidden=!(c.pending||0);box.classList.toggle('bad',!!attention);box.classList.toggle('warning',!attention&&!!c.retrying);
     $('#sc-sync-heading').textContent=attention?'스페이스클라우드 반영 확인 필요 '+attention+'건'
-      :c.retrying?'스페이스클라우드 자동 재시도 중 '+c.retrying+'건':'스페이스클라우드 반영 처리 중 '+(c.pending||0)+'건';
-    $('#sc-sync-check').textContent='서버가 자동 처리하며 5초마다 상태를 확인합니다.'
+      :c.retrying?'스페이스클라우드 자동 재시도 중 '+c.retrying+'건':working?'스페이스클라우드 반영 처리 중 '+working+'건'
+      :'스페이스클라우드 예약 오픈 대기 '+waiting+'건';
+    $('#sc-sync-check').textContent=(waiting?(working?'예약 오픈 대기 '+waiting+'건: ':'')
+      +'스페이스클라우드가 오늘 기준 '+(openUntil?kdateY(openUntil):'약 90일 뒤')+'까지만 예약을 받고 있습니다. '
+      +'그 이후 날짜는 열리는 대로 외부 예약을 자동으로 등록합니다. 오류가 아니며 따로 하실 일은 없습니다.':'')
+      +(working?(waiting?' · ':'')+'서버가 자동 처리하며 5초마다 상태를 확인합니다.':'')
       +(c.delayed?' · 반영 지연 '+c.delayed+'건은 자동 재시도·처리를 계속합니다.':'')
       +(c.review?' · 원본 확인 필요 '+c.review+'건은 내역을 확인해 주세요.':'');
     var key=JSON.stringify(items)+'|'+data.more;
@@ -844,10 +849,10 @@
       sourceAlertKey=key;
       function describe(p){return p?esc(p.date+' '+(SPL[p.space]||p.space)+' '+hm(p.start_min)+'–'+hm(p.end_min)):'';}
       $('#sc-sync-items').innerHTML=items.map(function(r){
-        var label=r.state==='review'?'원본 확인 필요':r.needs_attention?'반영 지연':r.retrying?'자동 재시도 중':'처리 중';
+        var label=r.state==='waiting'?'예약 오픈 대기':r.state==='review'?'원본 확인 필요':r.needs_attention?'반영 지연':r.retrying?'자동 재시도 중':'처리 중';
         return '<article class="sc-sync-item"><strong>'+esc((r.before&&r.before.title)||'예약')+' · '+label+'</strong>'
           +'<span class="sc-sync-route small">'+describe(r.before)+(r.target?' → '+describe(r.target):r.action==='cancel'?' → 취소 요청':'')+'</span>'
-          +'<p class="small">'+esc(r.message)+(r.attempts?' · 시도 '+r.attempts+'회':'')
+          +'<p class="small">'+esc(r.message)+(r.attempts&&r.state!=='waiting'?' · 시도 '+r.attempts+'회':'')
           +(r.retrying&&r.next_retry_at?' · 다음 자동 재시도 '+esc(new Date(r.next_retry_at).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})):'')+'</p>'
           +'<div class="acts">'+(r.source_url?'<a class="btn btn-light btn-xs" href="'+esc(r.source_url)+'" target="_blank" rel="noopener noreferrer">스페이스클라우드 원본 확인</a>':'')
           +(r.kind==='admin'?'<button class="btn btn-light btn-xs" type="button" data-source-alert-open="'+esc(r.code)+'">어드민 예약 상세</button>':'')
