@@ -829,7 +829,7 @@
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { pollScheduleUpdates(true); pollSourceAlerts(); } });
   window.addEventListener("focus", function () { pollScheduleUpdates(true); pollSourceAlerts(); });
 
-  var sourceAlertBusy=false,sourceAlertKey='',sourceAttentionKey='';
+  var sourceAlertBusy=false,sourceAlertKey='';
   function renderSourceAlerts(data) {
     var box=$('#sc-sync-alert'),c=data.counts||{},attention=(c.review||0)+(c.delayed||0),items=data.items||[];
     var waiting=c.waiting||0,working=(c.pending||0)-waiting,openUntil=(items.find(function(r){return r.state==='waiting';})||{}).open_until;
@@ -859,9 +859,6 @@
           +(r.kind==='source'&&r.state==='review'?'<button class="btn btn-light btn-xs" type="button" data-source-alert-retry="'+esc(r.id)+'">원본 재확인</button>':'')+'</div></article>';
       }).join('')+(data.more?'<p class="small">처리 중인 내역 '+data.more+'건이 더 있습니다.</p>':'');
     }
-    var attentionKey=items.filter(function(r){return r.needs_attention;}).map(function(r){return r.id;}).join('|');
-    if(attentionKey&&attentionKey!==sourceAttentionKey)$('#sc-sync-details').open=true;
-    sourceAttentionKey=attentionKey;
   }
   function pollSourceAlerts() {
     if(app.hidden||document.hidden||sourceAlertBusy)return;
