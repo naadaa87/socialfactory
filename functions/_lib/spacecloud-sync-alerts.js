@@ -1,3 +1,4 @@
+import {unopenedWait} from './admin-spacecloud-sync.js';
 import {sourceJobSummary,SOURCE_DELAYED_MS} from './spacecloud-source-sync.js';
 const PRODUCTS={r1:140236,r2:140235,r3:140486,r4:140487,r5:140492};
 const calendar=room=>PRODUCTS[room]?'https://partner.spacecloud.kr/reservation-calendar?space=82026&product='+PRODUCTS[room]:null;
@@ -23,15 +24,17 @@ export async function readSyncAlerts(env,{now=Date.now()}={}) {
   const before=point(row.before_json),target=point(row.target_json),s=sourceJobSummary(row,now);
   return {...s,kind:'source',code:row.linked_code||row.source_code,action:row.action,before,target,source_url:calendar(row.result_space||row.source_space)};
  }).concat(links.map(row=>{
-  const review=['review','conflict'].includes(row.state),delayed=now-row.created_at>=SOURCE_DELAYED_MS;
+  const waiting=unopenedWait(row,now);
+  const review=!waiting&&['review','conflict'].includes(row.state),delayed=!waiting&&now-row.created_at>=SOURCE_DELAYED_MS;
   return {id:row.sync_code,kind:'admin',code:row.reservation_code,action:row.desired?'update':'cancel',
-   state:review?'review':'queued',attempts:row.attempts,created_at:row.created_at,updated_at:row.updated_at,
+   state:waiting?'waiting':review?'review':'queued',...(waiting?{opens_on:waiting.opens_on,open_until:waiting.open_until}:{}),attempts:row.attempts,created_at:row.created_at,updated_at:row.updated_at,
    needs_attention:review||delayed,retrying:false,next_retry_at:null,
    before:{space:row.room,date:row.date,start_min:row.original_start,end_min:row.original_end,title:row.customer_name||'삭제된 어드민 예약'},target:null,
-   message:review?(row.error||'스페이스클라우드 시간 확보·해제 결과를 확인해 주세요.'):delayed?'스페이스클라우드 시간 확보·해제가 지연되고 있습니다.':'스페이스클라우드 시간 확보·해제를 처리 중입니다.',source_url:calendar(row.room)};
+   message:waiting?waiting.message:review?(row.error||'스페이스클라우드 시간 확보·해제 결과를 확인해 주세요.'):delayed?'스페이스클라우드 시간 확보·해제가 지연되고 있습니다.':'스페이스클라우드 시간 확보·해제를 처리 중입니다.',source_url:calendar(row.room)};
  }));
  const counts={pending:items.length,review:items.filter(r=>r.state==='review').length,
-  delayed:items.filter(r=>r.needs_attention&&r.state!=='review').length,retrying:items.filter(r=>r.retrying).length};
+  delayed:items.filter(r=>r.needs_attention&&r.state!=='review').length,retrying:items.filter(r=>r.retrying).length,
+  waiting:items.filter(r=>r.state==='waiting').length};
  items.sort((a,b)=>Number(b.needs_attention)-Number(a.needs_attention)||a.created_at-b.created_at||a.id.localeCompare(b.id));
  return {ok:true,now,counts,items:items.slice(0,30),more:Math.max(0,items.length-30)};
 }
