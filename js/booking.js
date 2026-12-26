@@ -430,8 +430,13 @@
   }
   syncDateBounds(kstNow());
   var initialDate = params.get("date"); if (dateIsReal(initialDate) && initialDate >= fields.date.min && initialDate <= fields.date.max) fields.date.value = initialDate;
+  /* 30명 이상이면 메가스팟 대학생 단체 할인 안내를 보여 줍니다(/university). */
+  var univBand = $("[data-univ-band]");
+  function syncUnivBand() { if (univBand) univBand.hidden = !(+val("people") >= 30); }
+  fields.people.addEventListener("input", syncUnivBand);
   var initialPeople = params.get("people");
   if (/^\d{1,9}$/.test(initialPeople || "") && +initialPeople > 0) fields.people.value = String(+initialPeople);
+  syncUnivBand();
   var initialPurpose = params.get("purpose");
   if (Array.prototype.some.call(fields.purpose.options, function (item) { return item.value === initialPurpose && item.value !== ""; })) fields.purpose.value = initialPurpose;
   ["purpose_detail", "requests"].forEach(function (key) {
