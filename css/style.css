@@ -2389,3 +2389,13 @@ p.note { max-width: 760px; }
   .univ-cta .btn { flex: 1 1 100%; justify-content: center; }
   .univ-band { padding: 14px 16px; }
 }
+/* 모바일 카드형 표: 행(카드) 사이 간격 — tr 을 grid 로 바꾸면 border-spacing 이 먹지 않아 tbody 에서 간격을 줍니다 */
+@media (max-width: 600px) {
+  table.table-stack { margin-top: 0; }
+  .table-stack tbody { display: grid; gap: 10px; }
+}
+.univ-band[data-univ-band] { margin-bottom: 16px; }
+@media (max-width: 600px) {
+  /* 카드형으로 쌓인 표에는 '좌우로 밀어서' 안내가 맞지 않아 숨깁니다 */
+  .x-hint:has(+ .table-wrap .table-stack), .x-hint:has(+ .table-wrap:has(.table-stack)) { display: none; }
+}
