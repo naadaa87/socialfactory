@@ -2441,3 +2441,43 @@ main h1:not(.sr-only), .page-hero h1, .hero h1 { font-size: clamp(30px, 4.6vw, 5
 /* 홈 첫 화면 바로가기 3칸: 회색 바탕 위라 흰 면 */
 .h3-link, .h3-link:hover { background: #fff; }
 .h3-link:hover { background: var(--surface-2); }
+
+/* --------------------------------------------------------------------------
+   디자인 통일 2차 (2026-12-26): 페이지 전용 CSS(예약·매거진·주차·커뮤니티·리더·모임·소개 랜딩)
+   페이지 전용 CSS는 이 파일보다 뒤에 불러오므로, 'body'를 앞에 붙여 우선하게 합니다.
+   선택 상태(파란 테두리)·입력칸·초대장 표지 색은 뜻이 있어서 그대로 둡니다.
+   -------------------------------------------------------------------------- */
+/* 공통: 회색 면 카드, 모서리 14px, 그림자·떠오름 없음 */
+body :is(.mz-card, .st-word div, .st-four > div, .st-values li, .fd-card, .fd-words figure, .fd-brands > div, .mz-facts, .mz-cta,
+  .reserve-choice, .booking-summary, .booking-success, .booking-room-picker > summary,
+  .parking-card,
+  .cm-card, .cm-notice,
+  .lp-facts, .lp-layouts li, .lp-points li, .lp-room,
+  .ld-status, .ld-track, .ld-benefit, .ld-stage, .ld-role-col, .ld-idea, .ld-group, .ld-form-wrap,
+  .mt-card, .mt-booking,
+  .pl-recipe, .pl-panel) {
+  background: var(--surface); border-color: transparent; border-radius: var(--r-card); box-shadow: none;
+}
+body .section.bg :is(.mz-card, .st-four > div, .st-values li, .fd-words figure, .fd-brands > div, .cm-card, .lp-points li, .lp-room, .lp-layouts li,
+  .ld-status, .ld-track, .ld-benefit, .ld-stage, .ld-role-col, .ld-idea, .ld-group, .ld-form-wrap, .mt-card) { background: #fff; }
+body :is(.mz-card, .cm-card, .ld-group, .pl-tool):hover { transform: none; box-shadow: none; border-color: transparent; }
+body .ld-stage.is-top { box-shadow: inset 0 0 0 2px var(--navy); }
+body .mt-today { box-shadow: inset 0 0 0 2px var(--blue); }
+
+/* 안내 상자: 무채색 회색 면 (가격 상자는 파랑 포인트 유지) */
+body :is(.mz-callout, .mz-summary, .st-quote, .cm-gate) { background: var(--surface); border-radius: var(--r-card); }
+body .cm-notice { border-left: 0; }
+
+/* 사진: 모서리 14px, 그림자 없음 */
+body :is(.mz-cover-wrap .mz-figure img, .mz-figure img, .st-media img, .lp-gallery a, .cm-g-media) { border-radius: var(--r-card); box-shadow: none; }
+
+/* 그라데이션·번지는 원 → 단색 */
+body .booking-hero { background: var(--bg); }
+body .ld-hero { background: var(--bg); }
+body .ld-hero::after { display: none; }
+body :is(.cm-ph, .cm-ph.c1, .cm-ph.c2, .cm-ph.c3) { background: var(--blue-25); }
+
+/* 예약: 방 고르기 카드는 선택 표시가 필요해 테두리 유지, 모서리만 맞춤 */
+body .booking-room-card { border-radius: var(--r-card); }
+body .booking-room input:checked + .booking-room-card { box-shadow: none; }
+body .booking-summary { background: var(--surface); }
