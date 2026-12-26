@@ -5,8 +5,9 @@ import { paymentError } from './booking-payapp.js';
 import { syncEnabled } from './booking-spacecloud-sync.js';
 import { reconcileAdminReservations,adminReservationSyncStatus } from './admin-spacecloud-sync.js';
 import { wakeCloudRunner } from './spacecloud-runner.js';
-import { approvedWebsiteTemplate,renderAligoMessage,sendAligo } from './aligo.js';
-import { BOOKING_TEMPLATES } from './booking-templates.js';
+import { renderAligoMessage,sendAligo } from './aligo.js';
+import { bookingDeliveryTemplate } from './booking-templates.js';
+import { doorKey } from './door.js';
 import {ensureBundleOperatorNotices,notifyBundleOperators} from './booking-bundle-operator-notify.js';
 import {bookingStaffSmsSettings} from './booking-notify.js';
 
@@ -137,11 +138,11 @@ async function enqueueConfirmation(env,row,bundle) {
     .bind(row.code,recipient,row.payer_phone.slice(-4),fingerprint).run();
   return true;
 }
-function confirmationMessage(row,bundle) {
+function confirmationMessage(row,bundle,template,door_key) {
   const time=minutes=>String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
   const schedule=bundle.sessions.map(session=>session.date).join('\n')+'\n매회 '+time(bundle.start_min)+'~'+time(bundle.end_min)
     +(bundle.options.length?'\n옵션: '+optionsText(bundle):'');
-  return renderAligoMessage(BOOKING_TEMPLATES.confirmed,{예약번호:row.code,조회키:row.access_token,공간:bundle.room.slice(1)+'번룸',
+  return renderAligoMessage(template,{예약번호:row.code,조회키:row.access_token,출입키:door_key,공간:bundle.room.slice(1)+'번룸',
     이용일시:schedule,인원:bundle.people,결제금액:Number(row.total).toLocaleString('ko-KR')});
 }
 async function sendConfirmation(env,code,{recoverSkipped=false}={}) {
@@ -149,7 +150,8 @@ async function sendConfirmation(env,code,{recoverSkipped=false}={}) {
   const recovering=recoverSkipped===true && job?.state==='skipped' && job.message_id===null;
   if(!job || (job.state!=='queued' && !recovering))return {accepted:0};
   if(env.BOOKING_NOTIFY_CUSTOMER!=='1' || env.BOOKING_NOTIFY_LIVE!=='1' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(env.BOOKING_NOTIFY_START||'') || kstTimestamp()<env.BOOKING_NOTIFY_START)return {accepted:0,pending:true};
-  if(!await approvedWebsiteTemplate(env,BOOKING_TEMPLATES.confirmed))return {accepted:0,pending:true};
+  const template=await bookingDeliveryTemplate(env,'confirmed');
+  if(!template)return {accepted:0,pending:true};
   const row=await read(env,code),proof=row?await evidence(env,row):null;
   const recipient=row && phonePattern.test(row.payer_phone||'')?await sha256Hex(row.payer_phone):'';
   const hash=row?await sha256Hex(row.details+'|'+row.mul_no+'|'+recipient):'';
@@ -157,7 +159,7 @@ async function sendConfirmation(env,code,{recoverSkipped=false}={}) {
     await env.DB.prepare("UPDATE booking_bundle_notifications SET state='skipped',updated_at=datetime('now','+9 hours') WHERE code=?1 AND state='queued'").bind(code).run();
     return {accepted:0,skipped:true};
   }
-  const message=confirmationMessage(row,proof.bundle);
+  const message=confirmationMessage(row,proof.bundle,template,template.env.endsWith('_DOOR') ? await doorKey(env,'b',row.code) : undefined);
   if(message.text.length>1000)throw paymentError('BUNDLE_MESSAGE','전체 일정이 알림톡 허용 길이를 초과합니다. 담당자가 안내 내용을 확인해 주세요.');
   if(recovering) {
     // Only an explicit admin send may resume a never-submitted, unchanged notice.
@@ -183,7 +185,7 @@ async function sendConfirmation(env,code,{recoverSkipped=false}={}) {
     return {accepted:0,skipped:true};
   }
   try {
-    const result=await sendAligo({...env,ALIGO_TEST_MODE:'N'},{phone:row.payer_phone},message,BOOKING_TEMPLATES.confirmed);
+    const result=await sendAligo({...env,ALIGO_TEST_MODE:'N'},{phone:row.payer_phone},message,template);
     await env.DB.prepare("UPDATE booking_bundle_notifications SET state='accepted',message_id=?2,updated_at=datetime('now','+9 hours') WHERE code=?1 AND state='sending'").bind(code,result.messageId).run();
     return {accepted:1};
   } catch(error) {

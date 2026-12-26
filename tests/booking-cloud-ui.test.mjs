@@ -447,7 +447,7 @@ test('new public pages provide complete input and communicate the actual approva
   assert(booking.includes('예약 신청 단계'));assert(booking.includes('페이앱 결제'));assert(booking.includes('data-submit'));
   assert(!booking.includes('data-booking-option'));assert(!booking.includes('마이크 대여'));assert(!booking.includes('전신거울'));
   assert(booking.includes('aria-describedby="booking-phone-help booking-phone-error"'));assert(booking.includes('data-phone-error role="alert" hidden'));
-  assert(!shop.includes('/product/locker-month'));assert(!shop.includes('js/shop.js'));assert(shop.includes('현장 무인 키오스크 결제'));assert(shop.includes('id="policy"'));assert(shop.includes('/booking'));
+  assert(!shop.includes('/product/locker-month'));assert(!shop.includes('js/shop.js'));assert(shop.includes('키오스크 · 홈페이지 결제'));assert(shop.includes('href="/pass"'));assert(shop.includes('id="policy"'));assert(shop.includes('/booking'));
 });
 
 test('an uncertain submission offers direct Kakao support while preserving the original form and retry identity without another automatic request',async()=>{

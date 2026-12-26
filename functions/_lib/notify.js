@@ -14,6 +14,7 @@ import { expiryEndpoints } from "./kiosk.js";
 import {orderToken} from "./shop.js";
 import {phoneDigits} from "./auth.js";
 import { sendAligo,approvedWebsiteTemplate } from "./aligo.js";
+import { DOOR_NOTICE, DOOR_BUTTON, doorKey } from "./door.js";
 
 export const TEMPLATES = {
   website_purchase: {
@@ -41,6 +42,28 @@ export const TEMPLATES = {
   }
 };
 
+// 출입 비밀번호 안내를 넣은 구매 완료 알림. 카카오 승인 후 템플릿 코드(ALIMTALK_TPL_*_DOOR)를 넣으면
+// 승인 본문·버튼이 일치하는 것을 확인한 뒤에만 자동으로 바꿔 보냅니다. 그 전에는 기존 승인본을 그대로 씁니다.
+const guide = { name: "이용 안내", linkType: "WL", linkMo: "https://socialfactory.co.kr/guide", linkPc: "https://socialfactory.co.kr/guide" };
+export const DOOR_TEMPLATES = {
+  purchase: {
+    title: "구매 완료", env: "ALIMTALK_TPL_PURCHASE_DOOR", code: "", name: "소셜팩토리_이용권_구매완료_출입안내_v1",
+    text: "[소셜팩토리 건대] 이용권 구매 완료\n\n이용권이 정상적으로 등록되었습니다.\n\n■ 구매 상품: #{이용권}\n■ 결제 금액: #{금액}원\n■ 이용 시작: #{시작일시}\n■ 이용 종료: #{종료일시}\n\n" + DOOR_NOTICE + "\n\n공간 이용 방법과 시설 안내는 아래 이용 안내를 통해 확인 부탁드립니다.",
+    buttons: { button: [DOOR_BUTTON, guide] }
+  },
+  website_purchase: {
+    title: "구매 완료", env: "ALIMTALK_TPL_WEBSITE_PURCHASE_DOOR", code: "", name: "소셜팩토리_홈페이지_구매완료_출입안내_v1",
+    text: "[소셜팩토리 건대] 이용권 구매 완료\n\n이용권이 정상적으로 등록되었습니다.\n\n■ 주문번호: #{주문번호}\n■ 구매 상품: #{이용권}\n■ 결제 금액: #{금액}원\n■ 이용 시작: #{시작일시}\n■ 이용 종료: #{종료일시}\n\n" + DOOR_NOTICE + "\n\n아래 버튼에서 주문을 확인하고 이용 시작 전에 시간을 변경할 수 있습니다.\n공간 이용 방법은 이용 안내 버튼에서 확인해 주세요.",
+    buttons: { button: [TEMPLATES.website_purchase.buttons.button[0], DOOR_BUTTON, guide] }
+  }
+};
+/** 승인 확인된 출입 안내 템플릿 (코드가 없거나 출입키를 만들 수 없으면 확인하지 않음). */
+export async function approvedDoorTemplate(env, kind) {
+  const t = DOOR_TEMPLATES[kind];
+  if (!t || !String(env[t.env] || t.code || "").trim() || !String(env.SESSION_SECRET || "")) return null;
+  return (await approvedWebsiteTemplate(env, t)) ? t : null;
+}
+
 // 이미 쌓인 대기열(시작/만료/금액)과 제안 문구의 변수명(시작일시/종료일시/결제금액)을 함께 지원합니다.
 function templateVars(vars = {}) {
   return { 시작일시: vars.시작, 종료일시: vars.만료, 결제금액: vars.금액, ...vars };
@@ -53,18 +76,18 @@ function substitute(text, vars) {
     return String(vars[key]);
   });
 }
-export function render(kind, vars, env = {}) {
-  const t = TEMPLATES[kind];
+export function render(kind, vars, env = {}, template = TEMPLATES[kind]) {
+  const t = template;
   if (!t) return "";
   return substitute(env[t.env.replace("_TPL_", "_TEXT_")] || t.text, templateVars(vars));
 }
-export function buildMessage(kind, vars, env = {}) {
-  const t = TEMPLATES[kind];
+export function buildMessage(kind, vars, env = {}, template = TEMPLATES[kind]) {
+  const t = template;
   if (!t) throw Object.assign(new Error("알 수 없는 알림 종류"), { retryable: false });
   const setting = name => env[t.env.replace("_TPL_", "_" + name + "_")];
   const values = templateVars(vars);
   const message = {
-    text: render(kind, vars, env),
+    text: render(kind, vars, env, t),
     title: substitute(setting("SUBJECT") || t.title, values),
     emtitle: setting("EMTITLE") ? substitute(setting("EMTITLE"), values) : ""
   };
@@ -144,8 +167,15 @@ export async function runQueue(env, { limit = 30 } = {}) {
           if(provider==='aligo' && await approvedWebsiteTemplate(env,TEMPLATES.website_purchase))kind='website_purchase';
         }
       }
-      const message = buildMessage(kind, vars, env);
-      if(kind==='website_purchase')message.template=TEMPLATES.website_purchase;
+      // 출입 안내 템플릿이 승인돼 있으면 [출입 비밀번호 보기] 버튼이 있는 본문으로 보냅니다.
+      let template=TEMPLATES[kind];
+      if(provider==='aligo' && (kind==='purchase' || vars.주문토큰)){
+        const doorKind=vars.주문토큰?'website_purchase':'purchase',door=await approvedDoorTemplate(env,doorKind);
+        const key=door?await doorKey(env,'p',job.pass_id):'';
+        if(door && key){kind=doorKind;template=door;vars.출입키=key;}
+      }
+      const message = buildMessage(kind, vars, env, template);
+      if(kind==='website_purchase' || template!==TEMPLATES[kind])message.template=template;
       text = message.text;
       if (!provider) {
         await env.DB.prepare("UPDATE notification_jobs SET status = 'logged', rendered = ?1, provider = 'log', updated_at = datetime('now', '+9 hours') WHERE id = ?2").bind(text, job.id).run();

@@ -165,6 +165,8 @@
     }
     var complete=(paid && (j.kind==='office' || confirmed || (j.bundle && j.confirmation_state==='confirmed')))
       || j.status==='refunded' || (j.status==='partial_refund' && confirmed);
+    var door=document.getElementById('payment-door');
+    if(door){door.hidden=!j.door_key;if(j.door_key)document.getElementById('payment-door-link').href='/door?k='+encodeURIComponent(j.door_key);}
     var needsHelp=!complete && (terminal || !(j.can_pay || j.can_start_payment) || checkoutRequested || j.status==='releasing' || sync.state==='releasing');
     support(needsHelp,hasPayment?'결제는 확인되었습니다. 추가 결제 없이 상태를 다시 확인하거나, 접수번호로 카카오톡 문의해 주세요.':undefined);
     if(interrupted)feedback.textContent=message.textContent;

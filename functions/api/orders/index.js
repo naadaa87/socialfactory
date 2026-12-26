@@ -9,6 +9,7 @@ import { json, clean, normEmail, validEmail, phoneDigits, formatPhone, sameOrigi
 import { validateWebsiteStart } from "../../_lib/website-start.js";
 import { ensureWebsitePasses, websiteTerms } from "../../_lib/website-passes.js";
 import { ensurePayapp, requestPayment, payappPaymentConfig } from "../../_lib/payapp.js";
+import { isKioskWebId, webKioskProduct } from "../../_lib/kiosk-web.js";
 
 export async function onRequestPost({ request, env }) {
   if (!sameOrigin(request)) return json({ ok: false, error: "origin" }, 403);
@@ -23,8 +24,11 @@ export async function onRequestPost({ request, env }) {
   if (!cfg.ready) return json({ ok: false, error: "pay-off" }, 503);
   if (clean(b.website)) return json({ ok: false, error: "invalid" }, 400);
 
-  const product = PRODUCT_MAP[clean(b.productId, 40)];
-  const qty = Math.max(1, Math.min(10, parseInt(b.qty, 10) || 1));
+  // 코워킹 이용권은 키오스크 상품표(D1)의 가격·기간을 그대로 씁니다. 키오스크처럼 1장씩, 페이앱으로만 결제합니다.
+  const kiosk = isKioskWebId(clean(b.productId, 40)) ? await webKioskProduct(env, clean(b.productId, 40)).catch(() => null) : null;
+  if (isKioskWebId(clean(b.productId, 40)) && cfg.provider !== "payapp") return json({ ok: false, error: "pay-off" }, 503);
+  const product = kiosk ? kiosk.product : PRODUCT_MAP[clean(b.productId, 40)];
+  const qty = kiosk ? 1 : Math.max(1, Math.min(10, parseInt(b.qty, 10) || 1));
   const name = clean(b.name, 30), phone = clean(b.phone, 20), email = normEmail(b.email);
   const startDate = clean(b.startDate, 10), memo = clean(b.memo, 300);
   const payMethod = clean(b.payMethod, 10) === "bank" ? "bank" : "card";
@@ -59,7 +63,8 @@ export async function onRequestPost({ request, env }) {
   const order = {
     oid: makeOid(), product_id: product.id, product_name: product.name + (qty > 1 ? ` × ${qty}` : ""), qty,
     amount: product.price * qty, buyer_name: name, buyer_phone: formatPhone(phone), buyer_email: email,
-    start_date: scheduledStart || (product.start === "date" ? startDate : ""), memo, pay_method: payMethod, device, member_id: member ? member.id : null
+    start_date: scheduledStart || (product.start === "date" ? startDate : ""), memo, pay_method: payMethod, device, member_id: member ? member.id : null,
+    ...(kiosk ? { terms: kiosk.terms } : {})
   };
   if (cfg.provider === "payapp") {
     return preparePayapp(request, env, cfg, order, ipHash, b.requestId);
@@ -113,7 +118,7 @@ export async function preparePayapp(request, env, cfg, order, ipHash, requestId,
         env.DB.prepare(`INSERT INTO orders (oid,status,product_id,product_name,qty,amount,buyer_name,buyer_phone,buyer_email,start_date,memo,pay_method,device,member_id,ip_hash,test_mode,pg_method)
           VALUES (?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,0,'payapp:pending')`).bind(order.oid,order.product_id,order.product_name,order.qty,order.amount,order.buyer_name,order.buyer_phone,order.buyer_email,order.start_date,order.memo,order.pay_method,order.device,order.member_id,ipHash),
         env.DB.prepare("INSERT INTO payapp_payments (oid,nonce,request_id,request_hash,merchant_account,merchant_userid) VALUES (?,?,?,?,?,?)").bind(order.oid,nonce,requestId,hash,cfg.payapp.account,cfg.payapp.userid),
-        env.DB.prepare("INSERT INTO website_order_terms (oid,terms) VALUES (?,?)").bind(order.oid,JSON.stringify(websiteTerms(PRODUCT_MAP[order.product_id],PRODUCT_MAP[order.product_id]?.start === "datetime" ? order.start_date : null))),
+        env.DB.prepare("INSERT INTO website_order_terms (oid,terms) VALUES (?,?)").bind(order.oid,JSON.stringify(order.terms || websiteTerms(PRODUCT_MAP[order.product_id],PRODUCT_MAP[order.product_id]?.start === "datetime" ? order.start_date : null))),
         ...(options.statements || [])
       ]);
     } catch (e) {

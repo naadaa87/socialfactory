@@ -282,8 +282,30 @@
     A.csvDownload("소셜팩토리_이용권결제.csv", cols, PL.map(function (p) { return cols.map(function (k) { return p[k]; }); }));
   });
 
+  /* ---------- 출입문 비밀번호 ---------- */
+  function showDoor(j) {
+    if (j.code) $("#door-code").value = j.code;
+    $("#door-status").textContent = (j.code ? "등록됨 · 마지막 변경 " + short(j.updatedAt) : "아직 등록되지 않았습니다. 고객 화면에는 '카카오톡으로 문의'가 보입니다.")
+      + (j.secretReady ? "" : " · SESSION_SECRET 설정이 없어 출입 링크를 만들 수 없습니다.");
+    $("#door-templates").innerHTML = (j.templates || []).map(function (t) {
+      return "<li>" + esc(t.label) + " (" + esc(t.name) + "): " + (t.approved ? "<b>승인 확인 · 출입 안내판으로 발송</b>" : t.code ? "템플릿 " + esc(t.code) + " 승인 대기 또는 본문 불일치 · 기존 알림톡으로 발송" : "<code>" + esc(t.env) + "</code> 미설정 · 기존 알림톡으로 발송") + "</li>";
+    }).join("");
+  }
+  function loadDoor() {
+    api("/api/admin/door").then(showDoor).catch(function (e) { if (!guard(e)) $("#door-status").textContent = e.message; });
+  }
+  $("#door-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var b = this.querySelector("button"), code = $("#door-code").value.trim();
+    if (!/^[0-9*#]{4,16}$/.test(code)) { toast("비밀번호는 숫자(* · # 포함) 4~16자리로 입력해 주세요."); return; }
+    if (!confirm("출입문 비밀번호를 " + code + "(으)로 저장할까요?\n실제 출입문 비밀번호도 같이 바꿨는지 확인해 주세요.")) return;
+    b.disabled = true;
+    api("/api/admin/door", { method: "PUT", body: { code: code } }).then(function (j) { showDoor(j); toast("출입문 비밀번호를 저장했습니다."); }).catch(onErr).then(function () { b.disabled = false; });
+  });
+
   /* ---------- 알림톡 ---------- */
   function loadJobs() {
+    loadDoor();
     var box = $("#pj-rows");
     api("/api/admin/passes?view=jobs&status=" + encodeURIComponent($("#pj-filter").value)).then(function (j) {
       var c = j.counts || {};
