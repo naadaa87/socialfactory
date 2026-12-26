@@ -2358,3 +2358,86 @@ body select:not([multiple]):not([size]), body select:not([multiple])[size="1"] {
 
 /* 넓은 화면: 작은 회색 안내 문단이 한 줄에 80자 넘게 늘어나 읽기 힘듦 → 한 줄 60~65자 정도로 제한 (모두 왼쪽 정렬·배경 없음) */
 p.note { max-width: 760px; }
+
+/* ==========================================================================
+   디자인 통일 (2026-12-26) — 메가스팟 '심플 테마'와 같은 체계, 색은 소셜팩토리 브랜드 유지
+   - 간격: 섹션 위아래 여백 휴대폰 72 · 태블릿 88 · PC 120px, 좁은 섹션 48px
+   - 모서리 4단계: 작은 칸 10px · 카드 14px · 작은 버튼 알약 · 동그라미
+   - 제목: 페이지 제목(h1) 30→52px, 섹션 제목(h2) 24→36px, 굵기 800
+   - 버튼: 기본 높이 52px · 작은 버튼 40px, 굵기 600, 그림자 없음. 주 버튼은 파랑 유지
+   - 카드: 테두리·그림자 없는 연회색 면. 회색 섹션 위에서는 흰 면. 마우스를 올려도 떠오르지 않음
+   - 장식: 동그랗게 번지는 장식·그라데이션 제거, 단색으로
+   - 어두운 톤 포인트는 브랜드 네이비(#18233A): 선택된 탭·칩, 하단 요약 바
+   관리자 화면(admin.css)은 이 파일을 쓰지 않으므로 바뀌지 않습니다.
+   ========================================================================== */
+:root {
+  --surface: #F3F5F8;      /* 카드 면 */
+  --surface-2: #EBEEF3;    /* 카드 면(마우스 올림) */
+  --line-soft: #D9DEE6;    /* 보조 버튼 테두리 */
+  --r-sm: 10px;
+  --r-card: 14px;
+  --r-pill: 999px;
+}
+
+/* 1. 섹션 간격 */
+.section { padding: 72px 0; }
+.section.tight { padding: 48px 0; }
+@media (min-width: 600px) { .section { padding: 88px 0; } .section.tight { padding: 56px 0; } }
+@media (min-width: 900px) { .section { padding: 120px 0; } .section.tight { padding: 72px 0; } }
+.section-head { margin-bottom: 40px; }
+
+/* 2. 제목 크기 */
+main h1:not(.sr-only), .page-hero h1, .hero h1 { font-size: clamp(30px, 4.6vw, 52px); line-height: 1.2; font-weight: 800; letter-spacing: -0.035em; }
+.h1 { font-size: clamp(30px, 4.6vw, 52px); line-height: 1.2; }
+.h2, .section-head h2, .cta-band h2 { font-size: clamp(24px, 3vw, 36px); line-height: 1.28; font-weight: 800; letter-spacing: -0.03em; }
+.h3 { font-size: clamp(19px, 2vw, 22px); }
+
+/* 3. 버튼 */
+.btn { min-height: 52px; padding: 0 24px; border-radius: var(--r-sm); font-weight: 600; letter-spacing: -0.01em; }
+.btn-lg { min-height: 52px; padding: 0 28px; font-size: 16px; }
+.btn-sm { min-height: 40px; padding: 0 16px; font-size: 14px; border-radius: var(--r-pill); }
+.btn-primary, .btn-kakao { box-shadow: none; }
+.btn-outline { border-width: 1px; border-color: var(--line-soft); }
+.btn-outline:hover { border-color: var(--navy); }
+.btn-ghost, .btn-link { min-height: 40px; }
+.nav-links .nav-cta a.btn { min-height: 40px; padding: 0 18px; border-radius: var(--r-pill); }
+
+/* 4. 카드: 테두리 없는 연회색 면 */
+:is(.card, .step, .quote, .room-card, .use-card, .office-card, .opt-card, .mz-card, .picker, .promo, .consult, .partner-panel, .channel, .h3-link, .rd-block, .form-done, .form-fail) {
+  background: var(--surface); border-color: transparent; border-radius: var(--r-card); box-shadow: none;
+}
+:is(.card, .room-card, .use-card, .office-card, .mz-card, .channel, .h3-link):hover { transform: none; box-shadow: none; border-color: transparent; background: var(--surface-2); }
+.section.bg :is(.card, .step, .quote, .room-card, .use-card, .office-card, .opt-card, .mz-card, .picker, .promo, .consult, .channel, .rd-block) { background: #fff; }
+.section.bg :is(.card, .room-card, .use-card, .office-card, .mz-card, .channel):hover { background: #fff; }
+.room-card .rc-media img, .office-card img, .mz-card .mz-card-media img { border-radius: 0; }
+.card.navy, .section.navy .card { background: var(--navy); }
+/* 카드 안 작은 칸은 흰색 */
+:is(.card, .room-card, .rd-block, .opt-card) :is(.rate-grid > div, .field input, .field select, .field textarea) { background: #fff; }
+.picker :is(select, input) { background-color: #fff; }
+
+/* 5. 장식 정리: 번지는 원·그라데이션 → 단색 */
+.hero::before, .page-hero::after, .cta-band::after, .auth-wrap::after { display: none; }
+.consult, .promo-recruit, .partner-panel, .nego { background: var(--surface); border-color: transparent; }
+.cta-band { border-radius: var(--r-card); }
+.hero .visual img, .page-hero .hero-media img, .split .media img { box-shadow: none; }
+
+/* 6. FAQ: 상자 대신 줄로 구분한 목록 */
+.faq details { background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; margin: 0; }
+.faq details:first-of-type { border-top: 1px solid var(--line); }
+.faq summary { min-height: 56px; padding: 16px 0; }
+
+/* 7. 입력 폼 */
+.field input, .field select, .field textarea { border-width: 1px; border-radius: var(--r-sm); min-height: 48px; font-size: 16px; }
+.field textarea { min-height: 150px; }
+
+/* 8. 표 */
+.table-wrap { border-radius: var(--r-card); }
+
+/* 9. 어두운 톤 포인트(네이비): 선택된 탭·칩 */
+.est-tabs button[aria-selected="true"], .chip.is-on { background: var(--navy); border-color: var(--navy); box-shadow: none; }
+
+/* 10. 머리글: 아래 선 없이 흰 반투명 */
+.site-header { border-bottom-color: transparent; }
+/* 홈 첫 화면 바로가기 3칸: 회색 바탕 위라 흰 면 */
+.h3-link, .h3-link:hover { background: #fff; }
+.h3-link:hover { background: var(--surface-2); }
