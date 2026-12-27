@@ -781,3 +781,22 @@ details.help ol { padding-left: 20px; margin-bottom: 0; }
 #sl-breakdown ul { margin: 8px 0 0; padding-left: 18px; }
 #sl-breakdown li { margin: 2px 0; }
 #sl-breakdown li > b { font-variant-numeric: tabular-nums; }
+/* 관리자 전용. 일정표, 통계 색상, 인쇄 및 드로어 크기는 기존 기준 유지 */
+@media screen {
+  body.adm {--r-lg:16px;letter-spacing:-.015em}
+  .adm .login-card {border-radius:16px;box-shadow:0 8px 32px rgb(22 36 79 / 8%)}
+  .adm :is(.login-card,.vh,.view-head) h1 {font-size:clamp(22px,2vw,28px);font-weight:800;letter-spacing:-.04em;line-height:1.32}
+  .adm .login-card :is(.input,.btn-primary) {min-height:48px;font-size:16px}
+  .adm .side-nav button {letter-spacing:-.025em}
+  .adm .side-nav button.on {box-shadow:inset 3px 0 var(--blue);font-weight:800}
+  .adm .side-nav button:focus-visible {outline:2px solid var(--blue);outline-offset:-2px}
+  .adm .main > .view > .card {box-shadow:0 2px 6px rgb(24 35 58 / 3%)}
+  .adm :is(.drawer-head h2,.ch) {letter-spacing:-.025em;font-weight:750}
+  .adm :is(.kpi b,.tbl td.r,.table td.r) {font-variant-numeric:tabular-nums}
+  .adm :is(.btn,.chip,.seg button):focus-visible {outline:2px solid var(--blue);outline-offset:2px}
+  .adm .seg button:focus-visible {outline-offset:-3px}
+}
+@media screen and (max-width:760px) {
+  .adm .side-nav button {min-height:44px}
+  .adm .side-nav button.on {box-shadow:inset 0 -3px var(--blue)}
+}

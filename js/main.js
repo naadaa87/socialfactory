@@ -40,6 +40,59 @@
     });
   }
 
+  /* 공통 메뉴를 한 줄로 정리하되 계정 링크와 예약·구매 진입점은 그대로 사용한다. */
+  var desktop = $(".nav-desktop"), utility = $(".top-util"), reservation = $(".nav-reserve");
+  var spaceMenu = $(".nav-work-panel"), allMenu = $(".nav-all-panel");
+  if (header && desktop && utility && spaceMenu && allMenu && reservation && toggle && links) {
+    var navLink = function (path, label, cls) {
+      var a = document.createElement("a");
+      a.href = path; a.textContent = label;
+      if (cls) a.className = cls;
+      return a;
+    };
+    var spaceEntry = function (path, label) {
+      var item = document.createElement("li");
+      item.appendChild(navLink(path, label));
+      return item;
+    };
+    var roomLink = $('a[href="/space#rooms"]', desktop);
+    if (roomLink) {
+      var item = document.createElement("li");
+      roomLink.classList.remove("nav-desktop-link");
+      item.appendChild(roomLink);
+      spaceMenu.prepend(spaceEntry("/space", "전체 공간"), item);
+      spaceMenu.append(spaceEntry("/space#floorplan", "4층 배치도"), spaceEntry("/tour", "3D 투어"));
+      $("summary", spaceMenu.parentNode).firstChild.textContent = "공간 안내";
+    }
+    [["/community","커뮤니티"],["/guide","이용 안내"],["/guide#location","오시는 길"],["/parking","주차 안내"]].forEach(function (pair) {
+      desktop.insertBefore(navLink(pair[0],pair[1],"nav-desktop-link sf-direct"),reservation);
+    });
+    var contact = navLink("/contact", "문의하기", "nav-desktop-link sf-contact");
+    contact.insertAdjacentHTML("afterbegin", '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M21.5 11.3c0 5-4.3 8.8-9.5 8.8a11 11 0 0 1-4.5-1L3 21l1.3-4.6a8.2 8.2 0 0 1-1.8-5.1C2.5 6.6 6.8 3 12 3s9.5 3.6 9.5 8.3Z"/><path d="M8 11.6h.1m3.9 0h.1m3.9 0h.1" stroke-width="2.3"/></svg>');
+    desktop.insertBefore(contact, reservation);
+    var groups = $$("ul", allMenu);
+    if (groups.length === 2) {
+      groups[0].append(spaceEntry("/tour", "3D 투어"), spaceEntry("/guide#location", "오시는 길"));
+      groups[1].append(spaceEntry("/magazine", "매거진"), spaceEntry("/play", "모임 도구"));
+    }
+    utility.setAttribute("role","group");
+    allMenu.appendChild(utility);
+    var more = document.createElement("div");
+    more.className = "sf-quick";
+    more.append(navLink("/magazine","매거진"),navLink("/play","모임 도구"),navLink("/guide#location","오시는 길"));
+    links.insertBefore(more, $(".nav-cta",links));
+    var mobileReserve = reservation.cloneNode(true);
+    mobileReserve.className = "btn btn-primary sf-mob-reserve";
+    mobileReserve.textContent = "예약하기";
+    toggle.before(mobileReserve);
+    header.classList.add("sf-navigation");
+    document.addEventListener("click", function (event) {
+      if (links.classList.contains("is-open") && !header.contains(event.target)) closeNav();
+    });
+    var screenQuery = window.matchMedia && window.matchMedia("(min-width: 961px)");
+    if (screenQuery && screenQuery.addEventListener) screenQuery.addEventListener("change", closeNav);
+  }
+
   var desktopMenus = $$(".nav-desktop .nav-disclosure");
   if (desktopMenus.length) {
     var closeOutside = function (e) {
