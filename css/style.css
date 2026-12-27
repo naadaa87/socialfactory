@@ -2528,3 +2528,484 @@ body :is(.univ-off, .univ-steps li) { background: var(--surface); border-color: 
 body .section.bg :is(.univ-off, .univ-steps li) { background: #fff; }
 body .univ-band { border-color: transparent; border-radius: var(--r-card); }
 body .univ-band:hover { border-color: var(--blue); }
+
+/* 소셜팩토리 건대 · 공통 화면 */
+:root{--nav-h:80px;--sf-edge:clamp(32px,7.7vw,145px);--sf-width:min(1336px,100% - var(--sf-edge)*2);--r-card:16px}
+main section[id],main .sf-detailed [id]{scroll-margin-top:calc(var(--nav-h) + 8px)}
+body{letter-spacing:-.018em}
+body .site-header{background:#fff;backdrop-filter:none;border:0;box-shadow:0 1px #18233a0d}
+body .site-header.is-scrolled{box-shadow:0 2px 18px #18233a10}
+body .site-header .nav{padding-inline:0;width:var(--sf-width);max-width:none;gap:18px}
+body .site-header .brand{flex:none;white-space:nowrap}
+body .brand .wordmark .en{font-family:var(--font-en);letter-spacing:.02em}
+.sf-mob-reserve,.sf-quick{display:none}
+.sf-navigation .nav-account,.sf-navigation .nav-work-panel{letter-spacing:-.022em}
+@media(min-width:961px){
+  .sf-navigation .nav-desktop{flex:1;gap:clamp(12px,1.85vw,34px);justify-content:flex-end}
+  .sf-navigation .nav-desktop-link{color:var(--navy);font-size:clamp(15px,1.15vw,17px);font-weight:660;letter-spacing:-.03em;padding:0}
+  .sf-navigation .nav-desktop-link:hover,.sf-navigation .nav-desktop-link[aria-current=page],
+  .sf-navigation .nav-disclosure:is([open],:has(a[aria-current]))>summary.nav-desktop-link{color:var(--blue);background:transparent}
+  .sf-navigation .nav-disclosure:first-child,.sf-navigation .sf-contact{margin-left:auto}
+  .sf-navigation .sf-contact{font-size:15px;font-weight:600;gap:7px}
+  .sf-navigation .nav-reserve{margin:0;min-width:109px;border-radius:99px;min-height:44px;padding:10px 18px;font-size:16px;line-height:1.25;font-weight:700}
+  .sf-navigation .nav-all{min-width:42px;min-height:44px;padding:0;gap:0;margin:0 -8px 0 -10px;background:transparent;border:0;color:var(--navy);font-size:0;border-radius:12px}
+  .sf-navigation .nav-all:hover{background:var(--bg);color:var(--blue)}
+  .sf-navigation .nav-all svg{width:28px;height:28px;stroke-width:1.65}
+  .sf-navigation .nav-work-panel{left:-17px;right:auto;min-width:185px}
+  .sf-navigation .nav-panel{top:calc(100% + 11px);box-shadow:0 10px 40px #18233a17}
+  .sf-navigation .top-util{grid-column:1/-1;background:white;border-top:1px solid var(--line);padding-top:9px;border-bottom:0}
+  .sf-navigation .top-util .container{height:auto;padding:0;justify-content:space-between}
+  .sf-navigation .top-util a{padding-inline:10px;font-size:14px}
+  .sf-navigation .top-util a::before{display:none}
+}
+@media(max-width:1200px){
+  :root{--sf-edge:5.3vw;--nav-h:74px}
+  .sf-navigation .nav-desktop{gap:17px}
+  .sf-navigation .nav-reserve{min-width:88px;padding-inline:15px;font-size:15px}
+}
+@media(min-width:961px) and (max-width:1080px){
+  body .site-header .nav{gap:12px;width:94%}
+  .sf-navigation .nav-desktop{gap:14px}
+  .sf-navigation .sf-contact{font-size:14px}
+  .sf-navigation .nav-desktop .nav-all{margin-left:-8px}
+}
+@media(max-width:960px){
+  :root{--sf-edge:4.6vw;--nav-h:69px}
+  body .site-header .nav{gap:10px}
+  .sf-navigation .nav-kakao,.sf-navigation .nav-acc{display:none}
+  .sf-navigation .sf-mob-reserve{display:inline-flex;width:auto;white-space:nowrap;flex:none;font-size:15px;min-height:40px;padding:8px 17px;margin-left:auto;border-radius:99px}
+  .sf-navigation .nav-toggle{margin-right:-8px;width:42px;height:44px;border:none;background:white}
+  .sf-navigation .nav-links.is-open{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px;overscroll-behavior:contain;max-height:calc(100dvh - var(--nav-h));padding:16px var(--sf-edge) max(24px,env(safe-area-inset-bottom))}
+  .sf-navigation .nav-links :is(.nav-cta,.nav-account){grid-column:1/-1}
+  .sf-navigation .nav-links>a,.sf-navigation .sf-quick a{display:flex;align-items:center;font-size:15px;padding:9px 8px;min-height:44px;font-weight:620}
+  .sf-navigation .nav-links a[hidden]{display:none}
+  .sf-navigation .sf-quick{display:contents}
+  .sf-navigation .nav-cta{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .sf-navigation .nav-cta a.btn{padding:12px 4px;font-size:14px}
+}
+@media(max-width:760px){
+  :root{--nav-h:65px;--sf-edge:5.2vw}
+  body .site-header .brand{gap:8px}
+  body .site-header .mark{width:32px;height:32px}
+  body .site-header .wordmark .en{font-size:13.5px}
+  body .site-header .wordmark .kr{font-size:11px;margin-top:3px}
+  .sf-navigation .sf-mob-reserve{min-height:38px;font-size:14px;padding:8px 14px}
+}
+@media(max-width:370px){
+  body .site-header .nav{gap:5px}
+  body .site-header .brand{gap:6px}
+  body .site-header .wordmark .en{font-size:12px}
+  body .site-header .mark{width:29px;height:29px}
+  .sf-navigation .sf-mob-reserve{font-size:13px;padding:8px 11px}
+  .sf-navigation .nav-links>a,.sf-navigation .sf-quick a{font-size:14px;padding-inline:4px}
+}
+@media screen {
+  main :is(.h1,.h2,.h3),main .page-hero h1{font-weight:770;letter-spacing:-.046em;text-wrap:balance}
+  main .h2{font-size:clamp(27px,2.55vw,42px);line-height:1.27}
+  main .page-hero{background:linear-gradient(115deg,#f1f5ff,#f8faff 74%);padding-top:clamp(36px,4.6vw,72px)}
+  main .page-hero::before{content:none}
+  main .page-hero .crumbs{letter-spacing:.07em;color:var(--blue-dark);font-weight:650}
+  main .page-hero .lead,main .section-head .lead{line-height:1.73;color:var(--muted);letter-spacing:-.02em;max-width:740px}
+  main .section-head .eyebrow{font-size:12px;letter-spacing:.12em;color:var(--blue-dark)}
+  main .section-head .h2.mt-16{margin-top:10px}
+  main .section-head{margin-bottom:clamp(23px,2.5vw,37px)}
+  main .btn:not(.btn-kakao){border-radius:12px;letter-spacing:-.022em;font-weight:680}
+  main .btn-primary:not(:disabled):hover{background:var(--blue-dark);color:white}
+  main .btn-outline:hover{background:var(--blue-25);color:var(--blue-dark);border-color:#c3d2fa}
+  main .img-wrap,main .split .media img{border-radius:16px}
+  main .section.bg{background-color:var(--bg)}
+  main .section :is(.faq,.accordion) summary{line-height:1.48;letter-spacing:-.025em}
+  main .section :is(.faq,.accordion) details[open] summary{color:var(--blue-dark)}
+  .site-footer{background:var(--bg);padding-block:clamp(36px,4vw,64px);border-top:1px solid var(--line);letter-spacing:-.01em}
+  .site-footer .container{padding-inline:0;width:var(--sf-width);max-width:none}
+  .site-footer .footer-grid h4{font-size:13px;letter-spacing:.06em;font-weight:750}
+  .site-footer .footer-grid li a{font-size:14.5px;line-height:1.5;padding-block:6px}
+  .site-footer .footer-bottom,.site-footer .footer-biz{line-height:1.8}
+  .site-footer .footer-family{border-radius:14px}
+  body :is(a,button,summary):focus-visible{outline:3px solid #2855e8;outline-offset:3px}
+  @media(max-width:760px){
+    main .page-hero h1{font-size:clamp(30px,7.8vw,39px);line-height:1.24}
+    main .page-hero .lead,main .section-head .lead{font-size:16px;line-height:1.68}
+    main .section{padding-block:50px}
+    .site-footer .footer-grid{gap:22px 16px}
+    .site-footer .footer-grid li a{padding-block:9px}
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .js .reveal{transition:none;opacity:1;transform:none}
+}
+/* 공간 안내와 룸별 상세 */
+main .lp-hero{padding-block:clamp(32px,5vw,72px) clamp(28px,4vw,52px)}
+main .lp-hero h1{line-height:1.18;letter-spacing:-.05em;text-wrap:balance}
+main .lp-hero .lead{line-height:1.72;color:var(--muted)}
+main .lp-hero .lp-facts{background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 8px 28px #18233a08}
+main .lp-facts dt{font-size:13px;letter-spacing:-.015em}
+main .lp-facts dd{letter-spacing:-.025em;font-variant-numeric:tabular-nums}
+main .lp-facts div:first-child dd{color:var(--blue)}
+main .lp-hero.with-media .hero-media img{border-radius:16px}
+main .lp-hero + #photos{padding-top:clamp(20px,3vw,40px)}
+main .lp-gallery :is(a,img){border-radius:16px}
+main .lp-room .lr-media{border-radius:16px 16px 0 0;overflow:hidden}
+main .lp-room .lr-when{letter-spacing:-.012em}
+main .lp-room h3,main .lp-side :is(h2,h3),main .lp-points strong{letter-spacing:-.035em;line-height:1.38}
+main .lp-copy p{line-height:1.8;letter-spacing:-.018em}
+main .lp-fits strong{font-size:17px;letter-spacing:-.025em}
+main .lp-links a{min-height:42px;padding-block:9px}
+main .lp-rate .rate-grid .v{font-size:clamp(17px,2vw,22px)}
+main .lp-rate .rate-grid>div{padding:clamp(12px,1.6vw,20px)}
+main .lp-side{background:#f4f7ff;border-radius:16px;padding:clamp(20px,2.6vw,34px)}
+@media(min-width:1080px){
+  main .lp-hero>.container{display:grid;grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);column-gap:clamp(28px,4vw,60px);align-content:center}
+  main .lp-hero>.container>*{grid-column:1;justify-self:start;min-width:0}
+  main .lp-hero>.container h1{font-size:clamp(38px,3.55vw,50px)}
+  main .lp-hero>.container>.actions{gap:8px}
+  main .lp-hero .actions>.btn{padding-inline:17px;font-size:15px}
+  main .lp-hero>.container>:is(.lp-facts,.hero-media){grid-column:2;grid-row:1/6;place-self:center stretch;margin:0}
+  main .lp-hero.with-media{padding-bottom:48px}
+  main .lp-hero.with-media .hero-media img{aspect-ratio:5/4}
+  main .lp-hero.with-media .hero-media{margin-top:0}
+  main .lp-hero .lp-facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  main .lp-hero .lp-facts>div{padding:18px 20px;border-width:0;border-style:solid;border-color:var(--line)}
+  main .lp-hero .lp-facts>div:nth-child(odd){border-right-width:1px}
+  main .lp-hero .lp-facts>div:nth-child(n+3){border-top-width:1px}
+}
+main .guide4 a{border-width:1px;align-items:center}
+main .guide4 .nb{background:var(--blue-25);color:var(--blue)}
+main .guide4 strong{letter-spacing:-.02em}
+main .page-hero .guide4+.subnav{margin-top:20px}
+main .page-hero .subnav a{min-height:44px;border-width:1px;line-height:24px;letter-spacing:-.015em}
+main .room-detail{border-radius:16px;row-gap:22px;margin-bottom:clamp(22px,4vw,52px);padding:clamp(14px,2.3vw,30px)}
+main .room-detail>:is(.rd-body,.rd-media,.rd-overview){min-width:0}
+main .rd-overview{padding-block:2px 20px;border-bottom:1px solid var(--line)}
+main .rd-overview .rd-title{margin:0;font-size:clamp(24px,2.3vw,32px);letter-spacing:-.045em;line-height:1.3}
+main .rd-overview .rd-title span{font-size:.72em;letter-spacing:-.03em}
+main .rd-overview .rd-facts{gap:6px}
+main .room-detail .rd-body{padding:0}
+main .rd-body>.rd-note:first-child{margin-top:0;font-size:16px;line-height:1.76;color:var(--navy-80)}
+main .rd-body .room-sign{background:var(--blue-25);border:0;box-shadow:none}
+main .rd-body .rd-block{background:#f6f8fc;border-radius:14px}
+main .rd-body .rd-block h4{font-size:15px;letter-spacing:-.018em;color:var(--navy)}
+main .rd-block .rd-specs{margin-top:12px}
+main .rd-block .rd-specs>div{grid-template-columns:minmax(58px,21%) minmax(0,1fr)}
+main .rd-block .rd-specs>div:last-child{padding-bottom:0;border-bottom:0}
+main .rd-block .rate-grid .v{font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+main .room-detail .rd-thumbs{gap:8px}
+main .rd-thumbs:has(>a:nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}
+main .rd-thumbs:has(>a:nth-child(5):last-child){grid-template-columns:repeat(5,minmax(0,1fr))}
+main #layouts.bg .layout-item .li-body{padding:20px}
+main #layouts.bg .layout-item h3{font-size:19px;letter-spacing:-.035em}
+main #layouts.bg .layout-item p{font-size:14.5px;line-height:1.7}
+main .tour-poster,main .fp-wrap{border-radius:16px;box-shadow:none}
+main .office-card .oc-body{padding:18px}
+
+/* 이용 안내, 브랜드, 프로그램 */
+main .steps .step,main .join-step,main .univ-steps li{border:1px solid var(--line);background:white;border-radius:16px;min-width:0}
+main .steps .step{padding:clamp(20px,2vw,28px)}
+main .steps .step::before{font-size:22px;letter-spacing:-.03em;line-height:1.15}
+main :is(.steps .step,.join-step) h3,main .univ-steps b{font-size:19px;line-height:1.4;letter-spacing:-.035em}
+main :is(.steps .step,.join-step) p,main .univ-steps span{line-height:1.72;font-size:15px}
+main #cancel .refund-steps li{font-variant-numeric:tabular-nums;border-radius:12px}
+main .univ-offer .univ-off{background:white;border-color:var(--blue-50);border-radius:16px}
+main .univ-offer strong{letter-spacing:-.045em;line-height:1.28}
+main .univ-spot .univ-size{font-weight:700}
+main .univ-spots .univ-spot{border:1px solid var(--line);border-radius:16px}
+main .scenes .scene{border-radius:16px}
+main .scenes .sc-cap{background:linear-gradient(transparent,#111c33df);letter-spacing:-.012em;line-height:1.5}
+main .page-hero .bstats li{border-top:1px solid #c9d6f9;padding-top:20px}
+main .bstats strong{color:var(--blue);letter-spacing:-.04em}
+main .bstats em{color:var(--muted)}
+main .logo-tile{border-radius:16px}
+main .logo-tile .lock{gap:clamp(12px,1.6vw,22px)}
+main .logo-tile .lock .mark{width:clamp(56px,7vw,88px);height:auto}
+main .logo-tile .lock .word .en{font-size:clamp(23px,2.5vw,34px)}
+main .tl-year,main .journey .y{letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+main .tl-item h3,main .fm-card .fm-name{letter-spacing:-.035em;line-height:1.42}
+main .tl-item p,main .fm-card .fm-desc{line-height:1.75}
+main .fm-grid .fm-card{border-radius:16px}
+
+/* 매거진, 브랜드 스토리, 대표 소개 */
+main .mz-grid .mz-card,main .mz-feature .mz-feature-item,main .fd-hero .fd-card,main .lp-rooms .lp-room,main .lp-points li,main.ld-page :is(.ld-track,.ld-benefit,.ld-idea,.ld-role-col,.ld-stage,.ld-form-wrap,.ld-status){
+  border:1px solid var(--line);background:white;border-radius:16px;min-width:0
+}
+main .mz-feature .mz-cat{background:var(--blue-25)}
+main .mz-filter .mz-chip{min-height:44px;letter-spacing:-.02em}
+main .mz-card .mz-card-body{padding:clamp(18px,1.9vw,24px)}
+main .mz-card .mz-card-title{font-size:clamp(19px,1.6vw,22px);line-height:1.38;letter-spacing:-.038em;text-wrap:pretty}
+main .mz-card .mz-card-desc{line-height:1.68;letter-spacing:-.015em}
+main .mz-article .mz-title{letter-spacing:-.045em;text-wrap:balance}
+main .mz-article .mz-prose{letter-spacing:-.015em;line-height:1.87}
+main .mz-prose :is(h2,h3),main .st-body h3,main .fd-story h2{letter-spacing:-.04em;text-wrap:pretty}
+main .mz-article .mz-toc{border-color:var(--blue-50)}
+main .mz-article .mz-toc strong{color:var(--blue);letter-spacing:0}
+main .mz-prose :is(.mz-summary,.mz-callout,.mz-cta),main .st-body .st-quote{background:#f3f6ff;border-radius:16px;padding:clamp(20px,2.4vw,30px)}
+main .mz-article .mz-figure img,main .st-body .st-media img{border-radius:16px}
+main .st-chapter .st-year strong{letter-spacing:-.045em}
+main .st-body p,main .fd-story p{line-height:1.85;letter-spacing:-.015em}
+main .fd-hero .fd-name{letter-spacing:-.035em}
+main .fd-hero .fd-card,main.ld-page .ld-status{padding:clamp(20px,2.4vw,32px);box-shadow:0 8px 28px #18233a08}
+
+/* 리더 지원과 문의 */
+main.ld-page .ld-hero h1{letter-spacing:-.045em}
+main.ld-page .ld-num{letter-spacing:-.045em;font-size:32px}
+main.ld-page :is(.ld-why-item,.ld-benefit,.ld-track,.ld-stage,.ld-role-col) h3{letter-spacing:-.035em;line-height:1.4}
+main.ld-page :is(.ld-why-item,.ld-benefit) p{font-size:15px;line-height:1.72}
+main.ld-page .ld-track dl{row-gap:11px}
+main.ld-page .ld-fs legend{letter-spacing:-.025em;font-size:19px}
+main.ld-page .ld-fs legend span{flex:none}
+main.ld-page .ld-final-box{border-radius:16px}
+main .page-hero .kk-panel{background:white;border:1px solid var(--line);border-radius:16px}
+main .kk-panel .kp-title{letter-spacing:-.04em;text-wrap:pretty}
+main .channel-list .channel{border-radius:14px;min-width:0;gap:14px}
+main .channel-list .channel:not(.is-main){border-color:var(--line);background:white}
+main .channel-list .channel strong{font-size:16px;letter-spacing:-.02em}
+main .channel-list .channel span:not(.ic,.arrow,.ch-tag){overflow-wrap:anywhere}
+main #inquiry-form{background:white;border:1px solid var(--line);border-radius:16px;padding:clamp(16px,3vw,40px);gap:24px}
+main :is(#inquiry-form,#leader-form) .field{min-width:0}
+main :is(#inquiry-form,#leader-form) .field>label:not(.ld-choice,.ld-chip,.consent){font-size:15px;letter-spacing:-.02em}
+main :is(#inquiry-form,#leader-form) :is(textarea,select){max-width:100%}
+@media(hover:hover){
+  main .mz-grid .mz-card:hover,main .mz-feature .mz-feature-item:hover,main .channel-list .channel:not(.is-main):hover{border-color:#afc3fa;box-shadow:0 6px 22px #18233a0a}
+}
+@media(max-width:760px){
+  main .lp-hero.with-media .hero-media img{aspect-ratio:4/3}
+  main .lp-hero.with-media .hero-media{margin-top:24px}
+  main .lp-hero .lp-facts>div{padding:14px 12px}
+  main .lp-hero .actions{gap:8px;margin-top:22px}
+  main .lp-gallery,main .lp-gallery .lg-side{gap:8px}
+  main .lp-gallery .lg-side a,main .lp-gallery .lg-side img{border-radius:10px}
+  main .lp-rooms.four .lr-price{font-size:16px;letter-spacing:-.025em}
+  main .guide4 a{gap:8px;padding:12px 10px}
+  main .guide4 strong{font-size:14px;line-height:1.4}
+  main .rd-overview .btn{width:100%;min-height:46px}
+  main .rd-overview .rd-facts li{font-size:12.5px;padding:5px 8px}
+  main .room-detail .rd-thumbs{gap:6px}
+  main .room-detail .rd-thumbs img{aspect-ratio:4/3;min-height:44px}
+  main .room-detail .rd-block{padding:16px 14px}
+  main .room-detail .rate-grid>div{padding:10px 9px}
+  main .room-detail .rate-grid .v{font-size:16px}
+  main .channel-list .channel{gap:10px;padding:14px}
+  main .channel-list .channel .ic{width:40px;height:40px}
+  main .ld-form-wrap .ld-fs{margin-bottom:22px;padding-bottom:22px}
+  main #inquiry-form{gap:20px}
+  main .scenes .scene{border-radius:12px}
+  main .mz-filter .mz-chip{font-size:14px;padding:8px 13px}
+  main .mz-article .mz-prose{font-size:16px}
+}
+@media(max-width:380px){
+  main .guide4{grid-template-columns:minmax(0,1fr)}
+  main .lp-rooms.four{grid-template-columns:minmax(0,1fr)}
+}
+/* 예약·견적·주차·회원·커뮤니티. 표시 여부와 순서는 기존 화면별 규칙을 따른다. */
+#main :is(.reserve-choice,.pd-buy,.booking-room-picker > summary,.booking-summary,.booking-success,
+  .est-form,.est-summary,.parking-card,.parking-route-steps > li,.parking-walk-options > article,
+  .auth-card,.my-card,.my-guest,.cm-card) {
+  min-width:0; background:#fff; border:1px solid var(--line); border-radius:16px;
+}
+#main :is(.booking-summary,.est-summary,.auth-card,.od-summary),main.payment-result {
+  box-shadow:0 8px 32px rgb(22 36 79 / 7%),0 2px 6px rgb(22 36 79 / 3%);
+}
+#main :is(.reserve-choice,.booking-summary,.my-card,.parking-card,.cm-sub,.cm-comments,.cm-body-wrap) h2,
+#main :is(.cm-card,.parking-route-copy,.reserve-notes) h3,
+#main :is(.booking-fieldset,.est-step,.pk-vehicle) > legend {
+  font-weight:800; line-height:1.35; letter-spacing:-.036em;
+}
+#main :is(.booking-field,.est-field,.af-field,.cm-search,.cm-tools,.cm-cform) :is(input,select,textarea) {
+  min-width:0; font-size:16px; border-radius:11px;
+}
+#main :is(.booking-field,.est-field,.af-field,.cm-search,.cm-tools,.cm-cform) :is(input,select,textarea):not(:focus,:disabled,[readonly],[aria-invalid="true"],:user-invalid) {
+  border-color:#ced6e3;
+}
+#main :is(.booking-field,.est-field,.af-field,.cm-search,.cm-tools,.cm-cform) :is(input,select,textarea):focus-visible {
+  outline:2px solid var(--blue); outline-offset:2px;
+}
+#main :is(.booking-total,.booking-room-price,.es-total,.es-lines,.pass,.price-tiles,.rate-table,.office-table,
+  .parking-price,.pk-total,.pk-order-dl,.od-sum,.pd-price-box,.mi-date,.mi-receipt) {font-variant-numeric:tabular-nums}
+
+/* 예약 방법과 공간 선택 */
+#main .booking-hero {background:#fff}
+#main .booking-hero:not(.booking-hero-compact) {padding-bottom:0}
+#main .booking-hero:not(.booking-hero-compact) + .section {padding-block:clamp(28px,3.8vw,60px) clamp(52px,6vw,90px)}
+#main .booking-hero-compact {padding-block:clamp(28px,3.5vw,56px) 24px}
+#main .booking-hero-compact h1 {font-size:clamp(30px,3.5vw,46px);letter-spacing:-.045em}
+#main .reserve-choice-body {padding:clamp(20px,2.1vw,32px)}
+#main .reserve-choice h2 {font-size:clamp(23px,2vw,29px);margin-bottom:10px}
+#main .reserve-choice ul {border-top:1px solid var(--line);padding-top:16px;line-height:1.9}
+#main .reserve-choice li::marker {color:var(--blue)}
+#main .reserve-choice .btn {font-size:16px}
+#main .reserve-choice .btn-link {font-size:14px;font-weight:650}
+#main .reserve-tag {font-size:13px;border-radius:7px}
+#main .shop-help {background:var(--blue-25);border:0;border-radius:16px}
+#main .pd-detail-media {border-radius:16px;box-shadow:none}
+#main .pd-price-box .pp b {color:var(--blue)}
+#main .booking-section {padding-top:12px}
+#main .booking-room-picker > summary {min-height:58px;padding:14px 18px;background:var(--bg)}
+#main .booking-room-picker-toggle {flex:none;font-weight:750}
+#main .booking-room-picker > fieldset {margin-top:28px}
+#main .booking-fieldset > legend {font-size:clamp(20px,2vw,25px);margin-bottom:14px}
+#main .booking-step {font-size:15px;font-weight:800}
+#main .booking-room-body {gap:4px}
+#main .booking-room-use {font-size:14px}
+#main .booking-room-price {padding-top:9px;border-top:1px solid var(--line)}
+#main .booking-room-price strong {letter-spacing:-.025em}
+#main .booking-room input:checked + .booking-room-card {background:#f6f9ff;border-color:var(--blue)}
+#main .booking-room input:checked + .booking-room-card strong {color:var(--blue)}
+#main .booking-layout {margin-top:34px;padding-top:34px;border-top:1px solid var(--line)}
+#main :is(.booking-hint,.booking-checkbox,.booking-availability,.booking-summary .btn-link) {font-size:14px;line-height:1.65}
+#main .booking-field,#main .booking-time-title {font-weight:700}
+#main .booking-field > :is(.required,small:first-of-type) {font-size:12px}
+#main .booking-time {border-radius:10px;min-height:60px}
+#main .booking-time-status {font-size:12px}
+#main .booking-time:disabled:not(.is-selected) {background:#f2f4f7;color:var(--muted);border-color:var(--line)}
+#main .booking-next-times summary {font-size:14px;padding-block:10px}
+#main .booking-confirm .booking-checkbox {padding-block:6px;margin-top:6px}
+#main .booking-submit {min-height:56px;font-weight:750}
+#main :is(.booking-summary,.est-summary) {border-color:#d7e1f8}
+#main .booking-summary dl {gap:12px}
+#main .booking-total small {font-size:13px}
+#main .booking-summary-flow {font-size:13px;line-height:1.6}
+#main .booking-success .booking-receipt {overflow-wrap:anywhere}
+#main .booking-time-grid, #main .booking-confirm {scroll-margin-top:calc(var(--nav-h) + 24px)}
+
+/* 이용 요금과 상세 견적 */
+#main .price-tiles .pt {border-radius:14px;gap:6px;line-height:1.45}
+#main .price-tiles .pt:not(.accent) .k {color:var(--blue)}
+#main .price-tiles .pt strong {font-size:clamp(16px,1.45vw,21px);letter-spacing:-.035em}
+#main .rate-table td.strong :is(.rt-calc,.rt-book) {min-height:38px;border-radius:9px}
+#main .rate-table .rt-room img {border-radius:9px}
+#main .est-tabs {background:var(--bg);border-radius:13px}
+#main .est-tabs button {border-radius:9px}
+#main .est-tabs button[aria-selected="true"] {background:var(--blue)}
+#main .est-step legend {font-size:19px;margin-bottom:18px}
+#main .est-step + .est-step {padding-block:26px}
+#main .est-room input:checked + .er-body {box-shadow:0 0 0 1px var(--blue);background:#f6f9ff}
+#main .er-price {font-size:14px}
+#main .est-opt {flex-wrap:wrap}
+#main .stepper button {height:44px;width:44px}
+#main .stepper button:focus-visible {outline-offset:-3px}
+#main .es-total {flex-wrap:wrap;row-gap:6px}
+#main .es-total strong {margin-left:auto}
+#main :is(.es-note,.es-refund li,.pass small) {font-size:13.5px}
+#main .est-bar {bottom:calc(12px + env(safe-area-inset-bottom,0px))}
+
+/* 방문 경로와 차량별 주차권 */
+#main .parking-route {background:var(--bg)}
+#main .parking-route-copy {padding:clamp(17px,1.65vw,24px)}
+#main .parking-route-copy h3 {font-size:clamp(18px,1.6vw,21px)}
+#main .parking-route-copy p {color:var(--muted);font-size:15px}
+#main .parking-route-photo span {background:rgb(24 35 58 / 85%);padding:5px 11px}
+#main .parking-price {padding:clamp(16px,2vw,26px);border-radius:14px}
+#main .pk-vehicle-heading {flex-wrap:wrap}
+#main .pk-vehicle {border-radius:14px;background:var(--bg)}
+#main .pk-tickets label:not(:has(input:checked)) {background:#fff}
+#main .pk-tickets label:has(input:checked) {box-shadow:0 0 0 1px var(--blue)}
+#main .pk-tickets input {flex:none;width:18px;height:18px;margin:2px 0;accent-color:var(--blue)}
+#main .pk-checks input {accent-color:var(--blue)}
+#main .pk-total {padding-top:20px;border-top:1px solid var(--line);font-size:clamp(22px,2.2vw,28px);letter-spacing:-.035em}
+#main .pk-steps li + li {padding-top:20px;border-top:1px solid var(--line)}
+#main .pk-order-dl dd {font-weight:650}
+#main .pk-request summary {padding-block:8px;color:var(--blue)}
+
+/* 계정과 주문 확인 */
+#main .auth-wrap {padding-block:clamp(32px,6vw,88px)}
+#main .auth-wrap:has(+ .container) {padding-bottom:18px}
+#main .auth-wrap + .container {max-width:none;background:var(--bg);text-align:center;padding-bottom:clamp(32px,5vw,72px)}
+#main .auth-wrap + .container .note {margin:0;font-size:14px}
+#main .auth-wrap + .container a {display:inline-block;padding:10px 2px}
+#main .auth-card {max-width:488px}
+#main .auth-card.wide {max-width:600px}
+#main .auth-title {font-size:clamp(26px,2.5vw,32px);letter-spacing:-.04em;line-height:1.3}
+#main .auth-form,#main .af-group {gap:18px}
+#main :is(.af-field,.est-field) > span {font-size:14px}
+#main :is(.af-hint,.af-err) {font-size:13px;line-height:1.6}
+#main .auth-links {flex-wrap:wrap;gap:2px 12px}
+#main :is(.auth-links a,.auth-links button,.ag-row,.mc-head .btn,.my-inq .btn) {min-height:44px}
+#main .my-card h2 {font-size:clamp(19px,1.65vw,23px)}
+#main .mp-head {overflow-wrap:anywhere}
+#main .my-inq li {padding:18px;background:var(--bg);border:0;overflow-wrap:anywhere}
+#main .mi-top strong {font-size:16px}
+#main :is(.mi-st.done,.oc-card .receipt) {color:#126941}
+#main .oc-card.form-done {border-color:#c9e4da;background:#f2fbf7}
+#main .oc-card.form-fail {border-color:#f2c9c4;background:#fff7f5}
+#main .oc-card .actions .btn {margin:0;padding:12px 18px;line-height:1.45;text-align:center;white-space:normal}
+#main .oc-card .actions .btn-primary {color:#fff}
+#main .oc-card .actions .btn-kakao {color:#191919}
+main.payment-result {width:min(680px,calc(100% - 32px));margin:clamp(24px,6vw,80px) auto;border-radius:16px;border:1px solid var(--line);background:#fff}
+main.payment-result h1 {font-size:clamp(26px,4vw,36px);letter-spacing:-.04em}
+main.payment-result dl {border-radius:13px;background:var(--bg)}
+main.payment-result .payment-input input {font-size:16px;min-width:0;border-radius:10px}
+
+/* 게시판·모임 소개·글쓰기 */
+#main .cm-tabs button[aria-selected="true"] {color:var(--blue)}
+#main .cm-notice {background:var(--blue-25);border-radius:12px;color:var(--navy)}
+#main .cm-me {background:var(--bg)}
+#main :is(.cm-chip,.cm-act,.cm-pager button,.cm-search button,.cm-search input,.cm-tools select) {min-height:44px;border-radius:10px}
+#main .cm-pager button {min-width:44px}
+#main .cm-chip[aria-pressed="true"] {background:var(--blue-25);border-color:var(--blue);color:var(--blue-dark)}
+#main .cm-pager button[aria-current="page"] {background:var(--blue);border-color:var(--blue)}
+#main .cm-card h3 {font-size:clamp(19px,1.6vw,22px)}
+#main .cm-card-body {padding:clamp(18px,1.75vw,25px);gap:10px}
+#main .cm-card:focus-within {outline:2px solid var(--blue);outline-offset:3px}
+#main .cm-sub h2 {font-size:clamp(21px,2vw,25px)}
+#main .cm-row-title {font-weight:650;letter-spacing:-.025em}
+#main .cm-detail h1 {font-size:clamp(28px,3.3vw,42px);letter-spacing:-.04em;line-height:1.3}
+#main .cm-board-pick label {border-radius:13px}
+#main .cm-board-pick label:has(input:focus-visible) {outline:2px solid var(--blue);outline-offset:3px}
+#main .cm-form-sec h2 {font-size:20px}
+#main .cm-write .form {min-width:0}
+@media (hover:hover) {
+  #main :is(.reserve-choice,.cm-card):hover {border-color:#b6c7f8;box-shadow:0 6px 20px rgb(24 35 58 / 6%)}
+  #main .booking-room:hover input:not(:checked,:disabled) + .booking-room-card {border-color:#a8bbf4}
+  #main .pk-tickets label:has(input:enabled):hover {border-color:var(--blue)}
+  #main .cm-row a:hover .cm-row-title {color:var(--blue)}
+}
+@media (min-width:801px) {
+  #main .reserve-choice > img {aspect-ratio:1.57}
+  @supports (grid-template-rows:subgrid) {
+    #main .reserve-choice {display:grid;grid-template-rows:subgrid;grid-row:span 7;row-gap:0}
+    #main .reserve-choice-body {display:grid;grid-template-rows:subgrid;grid-row:span 6;row-gap:0;justify-items:start}
+    #main .reserve-choice .btn-link {justify-self:center}
+  }
+  #main .booking-layout {gap:clamp(26px,3.5vw,54px)}
+  #main .booking-summary {top:calc(var(--nav-h) + 20px)}
+}
+@media (max-width:800px) {
+  #main .booking-layout {margin-top:26px;padding-top:26px}
+  #main .booking-summary {margin-bottom:22px}
+  #main .booking-inline-total:not(:empty) {padding:14px}
+  #main .booking-fieldset {margin-bottom:26px}
+  #main .booking-room-picker > fieldset {margin-bottom:0}
+  #main :is(.my-side,.my-body,.my-inq,.mc-head,.cm-search input) {min-width:0}
+  #main .mc-head {flex-wrap:wrap}
+}
+@media (max-width:600px) {
+  #main .booking-room-picker > summary {padding:12px;gap:8px}
+  #main .booking-room-picker-toggle {font-size:13px}
+  #main .booking-time-grid {gap:6px}
+  #main .booking-time-status {font-size:11px}
+  #main .rate-table td.strong :is(.rt-calc,.rt-book) {min-height:44px}
+  #main .price-tiles .pt {padding:14px 12px}
+  #main .est-tabs button {padding-inline:10px}
+  #main .est-opt {padding:12px}
+  #main :is(.parking-card,.parking-buy .my-card,.my-guest) {padding:20px}
+  #main .pk-tickets > div {grid-template-columns:minmax(0,1fr);gap:8px}
+  #main .pk-vehicle-heading .btn {width:auto;min-height:44px}
+  #main .pk-vehicle-receipt {padding:16px}
+  #main .pk-order-dl > div {grid-template-columns:78px minmax(0,1fr)}
+  #main .cm-sub {flex-direction:column;gap:4px}
+  #main .cm-row a {padding-block:17px}
+  #main .cm-cform .row {flex-wrap:wrap}
+  main.payment-result {padding:22px 16px}
+  main.payment-result dl {padding:16px}
+}
+@media (max-width:520px) {
+  #main .booking-rooms {grid-template-columns:minmax(0,1fr)}
+  #main .booking-room-card:not([hidden]) {display:grid;grid-template-columns:clamp(92px,30vw,136px) minmax(0,1fr)}
+  #main .booking-room-card > img {height:100%;aspect-ratio:auto}
+  #main .booking-room-body {padding:12px;gap:2px}
+  #main .booking-room-top strong {font-size:18px}
+  #main .booking-room-price {padding-top:6px;margin-top:5px}
+  #main .booking-summary {padding:20px}
+  #main .booking-fieldset > legend {letter-spacing:-.045em}
+  #main .booking-step {margin-right:6px}
+}
