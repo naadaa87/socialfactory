@@ -1,31 +1,31 @@
 {
  "/": {
-  "hash": "85db7983943a05c5",
-  "lastmod": "2026-12-17"
+  "hash": "57c2114c1f41f2af",
+  "lastmod": "2026-12-27"
  },
  "/about": {
   "hash": "07abdb2707620c65",
   "lastmod": "2026-11-23"
  },
  "/booking": {
-  "hash": "a9435b5d212dc7ff",
-  "lastmod": "2026-12-25"
+  "hash": "522a23e9fb6aac1c",
+  "lastmod": "2026-12-27"
  },
  "/community": {
   "hash": "95eb9933c8d0843c",
   "lastmod": "2026-12-13"
  },
  "/contact": {
-  "hash": "ece58132ad2be6ee",
-  "lastmod": "2026-12-08"
+  "hash": "b0aeace6e6faf7de",
+  "lastmod": "2026-12-27"
  },
  "/family": {
-  "hash": "8b253afe457f54f3",
-  "lastmod": "2026-11-23"
+  "hash": "8baa68b0e48c44f4",
+  "lastmod": "2026-12-27"
  },
  "/guide": {
-  "hash": "ff5fe7aa34b77958",
-  "lastmod": "2026-12-08"
+  "hash": "26002f42dc39f520",
+  "lastmod": "2026-12-27"
  },
  "/history": {
   "hash": "6a057bc9a7639653",
@@ -44,8 +44,8 @@
   "lastmod": "2026-11-23"
  },
  "/pricing": {
-  "hash": "911afe31429946a9",
-  "lastmod": "2026-12-08"
+  "hash": "7942bba49a963618",
+  "lastmod": "2026-12-27"
  },
  "/privacy": {
   "hash": "d7b38ab921f3766e",
@@ -60,8 +60,8 @@
   "lastmod": "2026-12-05"
  },
  "/space": {
-  "hash": "0f4472d9d11eddcb",
-  "lastmod": "2026-12-08"
+  "hash": "1e1c87961f96512f",
+  "lastmod": "2026-12-27"
  },
  "/terms": {
   "hash": "606f89bb1707ea49",
@@ -70,5 +70,9 @@
  "/tour": {
   "hash": "229b580186f8cb1f",
   "lastmod": "2026-11-19"
+ },
+ "/university": {
+  "hash": "2a80fbfda89a6b02",
+  "lastmod": "2026-12-27"
  }
 }
