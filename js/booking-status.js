@@ -112,7 +112,7 @@
       list.className='payment-session-list';
       bundle.sessions.forEach(function(session){
         var row=document.createElement('li'), period=document.createElement('span'), amount=document.createElement('span');
-        period.textContent=session.date+' '+showTime(bundle.start_min)+'–'+showTime(bundle.end_min);
+        period.textContent=session.date+' '+showTime(session.start_min===undefined?bundle.start_min:session.start_min)+'–'+showTime(session.end_min===undefined?bundle.end_min:session.end_min);
         amount.textContent=Number(session.amount).toLocaleString('ko-KR')+'원';
         row.append(period,amount);list.append(row);
       });

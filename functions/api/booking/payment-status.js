@@ -10,6 +10,7 @@ import { bookingHoldMatchesSql } from '../../_lib/booking-hold-scope.js';
 
 import { bookingPaymentOpen,bookingPaymentDeadline,completedUnpaidSyncCandidate,issueUnpaidBookingCheckout,queueUnpaidCheckoutVerification,reconcileIssuedBookingPayment } from '../../_lib/booking-checkout.js';
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
+import { ADMIN_NOTICE_CODE,adminNoticeStatus } from '../../_lib/admin-booking-notify.js';
 
 const capacityFailure=()=>json({ok:false,error:'cloud-admission-unavailable',message:'온라인 예약 연동을 점검 중입니다. 잠시 후 다시 시도하거나 담당자에게 문의해 주세요.'},503);
 const paymentChanged=()=>json({ok:false,error:'payment-changed',message:'결제 링크 상태가 바뀌었습니다. 상태를 다시 확인해 주세요.'},409);
@@ -57,6 +58,10 @@ const publicSync = block => block ? {state:block.state,message:({pending:'외부
 export async function onRequestGet({request,env}) {
   if(!env.DB)return json({ok:false,message:'연결을 확인하고 다시 시도해 주세요.'},503);
   const url=new URL(request.url),code=clean(url.searchParams.get('code'),64),token=clean(url.searchParams.get('t'),128);
+  if(ADMIN_NOTICE_CODE.test(code)) {
+    const notice=await adminNoticeStatus(env,code,token);
+    return notice?json(notice):json({ok:false,message:'예약 확인 링크를 확인해 주세요.'},404);
+  }
   const context=await paymentContext(env,code,token);
   if(!context)return json({ok:false,message:'결제 확인 링크를 확인해 주세요.'},404);
   const {row,block,booking,bundle,voided,hasBookerName,hasPayerPhone}=context;
