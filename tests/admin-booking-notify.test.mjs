@@ -104,3 +104,18 @@ test('sending stays off without live settings or an approved template',async t=>
   const env=fixture(t,{approved:false});insert(env,'R1');
   assert.equal((await send(env,{})).error,'notice-template');assert.equal(env.sent.length,0);assert.equal(notices(env).length,0);
 });
+
+test('the preview shows exactly what will be sent and never sends or records',async t=>{
+  const env=fixture(t),codes=['R1','R2'];
+  insert(env,'R1');insert(env,'R2',{date:day(20),amount:46000});
+  const shown=await send(env,{action:'preview',codes,people:8});
+  assert.equal(shown.ok,true);assert.equal(shown.too_long,false);assert(shown.buttons.length);
+  assert.equal(env.sent.length,0);
+  assert.equal(env.sqlite.prepare("SELECT name FROM sqlite_master WHERE name='admin_booking_notices'").get(),undefined);
+  assert((await send(env,{action:'preview',codes,people:0})).text.includes('인원 입력 전'));
+  assert.equal((await send(env,{action:'preview',codes:['R2']})).status,400);
+  assert.equal((await send(env,{action:'preview',codes:['R1','X']})).status,409);
+  await send(env,{codes,people:8,expected_total:80000});
+  const hide=text=>text.replace(/AN[a-f0-9]{14}/g,'(보낼 때 자동 생성)');
+  assert.equal(hide(env.sent[0].get('message_1')),shown.text);
+});

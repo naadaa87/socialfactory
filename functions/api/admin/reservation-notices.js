@@ -1,10 +1,11 @@
 /** /api/admin/reservation-notices — 관리자 등록 예약의 확정 알림톡 (로그인 필요)
  * GET  ?code=예약번호   함께 보낼 수 있는 일정 · 연락처 · 보낸 기록
+ * POST { action:'preview', code, codes, people }   보낼 문구 미리보기 (발송 · 기록 없음)
  * POST { code, codes, phone, people, expected_total }   고른 일정을 알림톡 1통으로 발송
  */
 import {json,clean,sameOrigin} from '../../_lib/auth.js';
 import {adminGate} from '../../_lib/admin.js';
-import {adminNoticeOptions,sendAdminNotice} from '../../_lib/admin-booking-notify.js';
+import {adminNoticeOptions,previewAdminNotice,sendAdminNotice} from '../../_lib/admin-booking-notify.js';
 
 const failed=error=>{
   if(error.status)return json({ok:false,error:error.code,message:error.message},error.status);
@@ -20,6 +21,10 @@ export async function onRequestPost({request,env}) {
   const denied=await adminGate(request,env);if(denied)return denied;
   if(!sameOrigin(request))return json({ok:false,error:'origin'},403);
   let body;try{body=await request.json();}catch{return json({ok:false,error:'bad-json'},400);}
+  if(body?.action==='preview') {
+    try {return json({ok:true,...await previewAdminNotice(env,{...body,code:clean(body.code,20)})});}
+    catch(error){return failed(error);}
+  }
   try {
     const result=await sendAdminNotice(env,{...body,code:clean(body?.code,20)});
     const messages={accepted:result.already?'같은 내용의 알림톡을 이미 보냈습니다. 다시 보내지 않았습니다.':'예약 확정 알림톡 1통('+result.count+'회 일정)이 발송사에 접수되었습니다.',
