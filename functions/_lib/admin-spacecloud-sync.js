@@ -11,6 +11,9 @@ const current = `EXISTS(SELECT 1 FROM reservations r WHERE r.code=l.reservation_
 // Must match the 'verify-public-available', 'create-unopened' and 'create-owned' stage
 // labels in integrations/spacecloud-worker/safety.mjs.
 const PUBLIC_CHECK_FAILED='고객용 예약 가능 시간 조회 실패',UNOPENED_FAILED='아직 열리지 않은 날짜의 시간 미리 확보 실패',CREATE_FAILED='외부 시간 확보 요청 실패';
+// D1 rejects LIKE patterns over 50 bytes (about 16 Korean letters), and one such error
+// rolls back this whole batch and stops the queue. Compare the prefix without LIKE.
+const failedWith=text=>`instr(COALESCE(b.error,''),'${text}')=1`;
 // SpaceCloud opens dates about 90 days ahead. If the host refuses an earlier hold, try daily until then.
 const BOOKING_WINDOW_MS=90*86400000,OPEN_RETRY_MS=30*60000,CLOSED_RETRY_MS=24*3600000;
 const opensAt="((CAST(strftime('%s',l.date) AS INTEGER)-32400)*1000-"+BOOKING_WINDOW_MS+')';
@@ -73,11 +76,11 @@ export async function reconcileAdminReservations(env) {
     env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='cancelled',updated_at=?1
       WHERE state='review' AND action IN ('block','verify') AND booking_code IN
       (SELECT l.sync_code FROM spacecloud_admin_links l JOIN spacecloud_blocks b ON b.code=l.sync_code
-       WHERE l.desired=1 AND b.state='review' AND (b.error LIKE '${PUBLIC_CHECK_FAILED}%' OR b.error LIKE '${UNOPENED_FAILED}%'
-         OR (b.error LIKE '${CREATE_FAILED}%' AND b.updated_at<${opensAt} AND ${opensAt}<=?1))
+       WHERE l.desired=1 AND b.state='review' AND (${failedWith(PUBLIC_CHECK_FAILED)} OR ${failedWith(UNOPENED_FAILED)}
+         OR (${failedWith(CREATE_FAILED)} AND b.updated_at<${opensAt} AND ${opensAt}<=?1))
        AND (SELECT COUNT(*) FROM spacecloud_sync_jobs v WHERE v.booking_code=l.sync_code AND v.action='verify')>=2
        AND (CAST(strftime('%s',l.date) AS INTEGER)-32400+l.original_end*60)*1000>?1
-       AND b.updated_at<=?1-CASE WHEN b.error LIKE '${PUBLIC_CHECK_FAILED}%' OR ${opensAt}<=?1
+       AND b.updated_at<=?1-CASE WHEN ${failedWith(PUBLIC_CHECK_FAILED)} OR ${opensAt}<=?1
          THEN ${OPEN_RETRY_MS} ELSE ${CLOSED_RETRY_MS} END)`).bind(now),
     env.DB.prepare(`UPDATE spacecloud_blocks SET state='pending',verified_at=NULL,updated_at=?1
       WHERE state='review' AND code IN(SELECT sync_code FROM spacecloud_admin_links WHERE desired=1)

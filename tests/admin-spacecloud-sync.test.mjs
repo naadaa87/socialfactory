@@ -319,3 +319,13 @@ test('cancellation after an uncertain creation queues an exact owned release and
   assert.equal(await claimSyncJob(env),null);
   assert.equal(links(env)[0].state,'review');
 });
+
+test('queue SQL stays within the 50-byte LIKE pattern limit of D1',async()=>{
+  // node:sqlite allows far longer patterns, so production alone would fail here.
+  const env=await fixture(),seen=[],prepare=env.DB.prepare;
+  env.DB.prepare=sql=>{seen.push(sql);return prepare(sql);};
+  insert(env);await reconcileAdminReservations(env);await claimSyncJob(env);
+  const patterns=seen.flatMap(sql=>[...sql.matchAll(/\b(?:LIKE|GLOB)\s+'((?:[^']|'')*)'/gi)].map(match=>match[1]));
+  assert.ok(patterns.length);
+  for(const pattern of patterns)assert.ok(Buffer.byteLength(pattern)<=50,pattern);
+});
