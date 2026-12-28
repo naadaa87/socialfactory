@@ -82,6 +82,16 @@ function noticeMessage(notice,rows,total) {
     이용일시:rows.length===1?line(rows[0]):'총 '+rows.length+'회\n'+rows.map(line).join('\n'),
     인원:notice.people,결제금액:total.toLocaleString('ko-KR')});
 }
+// 발송과 같은 문구 생성기를 씁니다. 기록을 만들거나 발송사를 부르지 않습니다.
+export async function previewAdminNotice(env,{code,codes,people}) {
+  const base=await readBase(env,code);
+  if(!Array.isArray(codes) || !codes.includes(code))throw fail('sessions','보낼 일정을 확인해 주세요. 지금 열어 둔 예약은 꼭 포함되어야 합니다.',400);
+  const rows=(await related(env,base)).filter(row=>codes.includes(row.code)).sort(byTime);
+  if(rows.length!==codes.length)throw fail('sessions-changed','예약 상태가 바뀐 일정이 있습니다. 예약 상세를 다시 열어 주세요.');
+  const valid=Number.isSafeInteger(people) && people>=1 && people<=500;
+  const message=noticeMessage({code:'(보낼 때 자동 생성)',access_token:'',room:base.space,people:valid?people:'(인원 입력 전) '},rows,rows.reduce((sum,row)=>sum+row.amount,0));
+  return {text:message.text,buttons:message.buttons.button.map(button=>button.name),too_long:message.text.length>1000};
+}
 const fingerprintOf=(phone,people,rows)=>sha256Hex(JSON.stringify([phone,people,rows.map(row=>[row.code,row.space,row.date,row.start_min,row.end_min,row.amount])]));
 
 export async function sendAdminNotice(env,{code,codes,phone:input,people,expected_total}) {

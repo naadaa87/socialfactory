@@ -762,14 +762,31 @@
         + (j.ready ? "" : '<p class="alert bad">고객 알림톡 실발송 설정이 꺼져 있어 지금은 보낼 수 없습니다.</p>')
         + (j.history || []).map(function (n) { return '<p class="small">보낸 기록: ' + esc(String(n.updated_at).slice(0, 16)) + " · 끝번호 " + esc(n.last4) + " · " + n.count + "회 · " + esc(NOTICE_STATE[n.state] || "결과 확인 필요") + "</p>"; }).join("")
         + j.sessions.map(function (s) {
-          return '<label class="chk"><input type="checkbox" data-notice="' + esc(s.code) + '"' + (s.selected ? " checked" : "") + (s.code === r.code ? " disabled" : "") + "> <span>" + esc(kdateY(s.date)) + " " + esc(timeText(s)) + " · " + won(s.amount) + "</span></label>";
+          return '<label class="chk"><input type="checkbox" data-notice="' + esc(s.code) + '"' + (s.selected ? " checked" : "") + "> <span>" + esc(kdateY(s.date)) + " " + esc(timeText(s)) + " · " + won(s.amount) + "</span></label>";
         }).join("")
         + '<label class="f">받는 휴대폰 번호<input class="input" id="dt-notify-phone" type="tel" inputmode="tel" maxlength="20" required value="' + esc(j.phone || "") + '"></label>'
         + '<label class="f">이용 인원<input class="input" id="dt-notify-people" type="number" min="1" max="500" step="1" required value="' + esc(j.people || "") + '"></label>'
+        + '<div class="f">보낼 문구 미리보기<div class="memo-box" id="dt-notify-preview" aria-live="polite">문구를 불러오고 있습니다…</div></div>'
         + '<button class="btn btn-primary btn-sm" type="submit"' + (j.ready ? "" : " disabled") + '>내용 확인 후 보내기</button><p class="small" id="dt-notify-status" role="status"></p>';
+      var pickedCodes = function () { return $$("[data-notice]", box).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.notice; }); };
+      var turn = 0, timer, preview = function () {
+        var mine = ++turn, out = $("#dt-notify-preview");
+        api("/api/admin/reservation-notices", { method: "POST", body: { action: "preview", code: r.code, codes: pickedCodes(), people: Number($("#dt-notify-people").value) } }).then(function (p) {
+          if (mine !== turn) return;
+          out.textContent = p.text + "\n\n" + p.buttons.map(function (b) { return "[버튼] " + b; }).join("\n") + (p.too_long ? "\n\n※ 일정이 많아 한 통에 담을 수 없습니다. 나눠서 보내 주세요." : "");
+        }).catch(function (e) { if (mine === turn && !guard(e)) out.textContent = "미리보기를 불러오지 못했습니다. " + e.message; });
+      };
+      var refresh = function () { turn++; clearTimeout(timer); $("#dt-notify-preview").textContent = "문구를 불러오고 있습니다…"; timer = setTimeout(function () { if (box.contains($("#dt-notify-preview"))) preview(); }, 300); };
+      $("#dt-notify-people").addEventListener("input", refresh);
+      // 지금 열어 둔 예약은 꼭 포함합니다. 회색으로 잠그면 빠진 것처럼 보여, 끄면 다시 켜고 알려 줍니다.
+      box.onchange = function (event) {
+        if (!event.target.dataset.notice) return;
+        if (event.target.dataset.notice !== r.code || event.target.checked) { refresh(); return; }
+        event.target.checked = true; toast("지금 열어 둔 예약은 뺄 수 없습니다. 빼려면 다른 날짜의 예약을 열어 주세요.");
+      };
       box.onsubmit = function (event) {
         event.preventDefault();
-        var on = $$("[data-notice]", box).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.notice; });
+        var on = pickedCodes();
         var picked = j.sessions.filter(function (s) { return on.indexOf(s.code) >= 0; }), total = picked.reduce(function (a, s) { return a + s.amount; }, 0);
         var phone = $("#dt-notify-phone").value.trim(), people = Number($("#dt-notify-people").value), status = $("#dt-notify-status"), button = $("button[type=submit]", box);
         if (!confirm(r.customer_name + " 님께 알림톡 1통을 보낼까요?\n받는 번호: " + phone + "\n일정: " + picked.length + "회 · 총 " + won(total) + " · " + people + "명\n\n확인을 누르면 고객에게 바로 발송됩니다.")) return;
@@ -778,6 +795,7 @@
           status.textContent = result.message; toast(result.message); button.disabled = result.state !== "failed";
         }).catch(function (e) { button.disabled = false; if (!guard(e)) status.textContent = e.message; });
       };
+      preview();
     }).catch(function (e) { if (!guard(e)) box.innerHTML = '<p class="small" role="status">' + esc(e.message) + "</p>"; });
   }
   function guideText(r) {
