@@ -290,12 +290,16 @@ async function quarantineExpired(env,now) {
     env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='review',updated_at=?1 WHERE state='leased' AND lease_until<=?1`).bind(now)
   ]);
 }
+// SpaceCloud opens dates about 90 days ahead (same window as admin-spacecloud-sync.js).
+const BOOKING_WINDOW_MS=90*86400000;
 export async function claimSyncJob(env) {
   await ensureSyncSchema(env);
   const now=Date.now(); await quarantineExpired(env,now);
   // The partial unique index is the final arbiter when two worker polls race.
   // An uncertain website hold stalls its whole room only until its time has passed;
   // afterwards it stays in review for an operator but blocks overlapping work only.
+  // Guests cannot book a date SpaceCloud has not opened, so staff holds for those dates
+  // wait until every bookable date is protected.
   const token=randomToken(),until=now+LEASE_MS;
   try {
     await env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='leased',lease_token=?1,lease_until=?2,attempts=attempts+1,updated_at=?3
@@ -308,7 +312,9 @@ export async function claimSyncJob(env) {
             AND (uncertain.code IS NULL OR (NOT EXISTS(SELECT 1 FROM spacecloud_admin_links a WHERE a.sync_code=uncertain.code)
                 AND (unixepoch(uncertain.date)-32400+uncertain.end_min*60)*1000>?3)
               OR (${overlaps('uncertain','b')})))))
-        ORDER BY CASE j.action WHEN 'release' THEN 0 WHEN 'verify' THEN 1 ELSE 2 END,CASE WHEN j.booking_code LIKE 'BADM%' THEN 1 ELSE 0 END,j.created_at,j.id LIMIT 1)
+        ORDER BY CASE WHEN j.action='release' THEN 0
+          WHEN j.booking_code LIKE 'BADM%' AND (unixepoch(b.date)-32400)*1000-${BOOKING_WINDOW_MS}>?3 THEN 3
+          WHEN j.action='verify' THEN 1 ELSE 2 END,CASE WHEN j.booking_code LIKE 'BADM%' THEN 1 ELSE 0 END,j.created_at,b.date,j.id LIMIT 1)
         AND state='queued'`).bind(token,until,now).run();
   } catch(error) {
     if (/UNIQUE.*spacecloud_sync_jobs.room/i.test(String(error?.message))) return null;
