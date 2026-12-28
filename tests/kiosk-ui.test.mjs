@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { readKioskUi, saveKioskUi } from '../functions/_lib/kiosk-ui.js';
+import { readKioskUi, saveKioskUi, DEFAULT_KIOSK_IDLE, KIOSK_IDLE_LIMITS } from '../functions/_lib/kiosk-ui.js';
 import { onRequestGet, onRequestPut } from '../functions/api/admin/kiosk-ui.js';
+import { onRequestGet as getIdle } from '../functions/api/kiosk/idle.js';
 import { onRequestGet as getProducts } from '../functions/api/kiosk/products.js';
 import { deviceTokenHash } from '../functions/_lib/kiosk.js';
 import { KIOSK_PRODUCTS } from '../functions/_lib/kiosk-products.js';
@@ -116,7 +117,7 @@ test('일반 상품도 할인율·정가와 업로드 이미지를 목록에 표
 
 function pluginHarness(initial, gridSupported = true) {
   const rendered = [], requests = [], storage = new Map([['sf_kiosk_token', 'mock-token']]);
-  let remoteLayout = initial;
+  let remoteLayout = initial, remoteIdle = null, idleReads = 0, poll = null;
   const template = {};
   for (const method of ['renderIdlePage', 'renderSelectPage', 'renderInputPage', 'renderAgreementPage', 'renderOrderPage', 'renderResultPage', 'renderOnboardingPage', ...(gridSupported ? ['renderSelectGridPage'] : [])]) {
     template[method] = params => rendered.push({ method, params });
@@ -125,16 +126,17 @@ function pluginHarness(initial, gridSupported = true) {
   const window = { SF_PLUGIN: { apiBase: 'https://mock.test' }, TossFrontSDK: { template, storage: {
     async get({ key }) { return { value: storage.get(key) || null }; }, async set() {}, async remove() {}
   } } };
-  const context = vm.createContext({ window, location: { hostname: 'mock.test', href: 'https://mock.test/plugin/index.html' }, URL, AbortController, setTimeout, clearTimeout, console,
+  const context = vm.createContext({ window, location: { hostname: 'mock.test', href: 'https://mock.test/plugin/index.html' }, URL, AbortController, setTimeout, clearTimeout, console, setInterval(run) { poll = run; },
     fetch: async (url, options) => {
       if (new URL(url).pathname === '/api/kiosk/recovery') return Response.json({ ok: true, entries: [] });
+      if (new URL(url).pathname === '/api/kiosk/idle') { idleReads++; if (!remoteIdle) throw new Error('offline'); return Response.json({ ok: true, idle: remoteIdle }); }
       requests.push({ url, options });
       assert.equal(new URL(url).pathname, '/api/kiosk/products');
       return new Response(JSON.stringify({ ok: true, products: KIOSK_PRODUCTS, layout: remoteLayout }));
     }
   });
   vm.runInContext(uiCode, context); vm.runInContext(appCode, context);
-  return { requests, setRemote(value) { remoteLayout = value; }, get current() { return rendered.at(-1); } };
+  return { requests, setRemote(value) { remoteLayout = value; }, setIdle(value) { remoteIdle = value; }, poll: () => poll(), get idleReads() { return idleReads; }, rendered, get current() { return rendered.at(-1); } };
 }
 
 test('설정은 구매 시작 시 새로 읽고 뒤로가기 등 구매 도중에는 레이아웃을 바꾸지 않음', async () => {
@@ -181,4 +183,46 @@ test('운영에서 편집한 카테고리·사용자 상품·업로드 이미지
   assert.equal(page.params.title, '보관함');
   assert.equal(page.params.options[0].title, '개인 사물함');
   assert.equal(page.params.options[0].subtitle, '12,500원');
+});
+
+const newIdle = { title1: '소셜팩토리 건대', title2: '집중이 필요할 때', description: '24시간 스터디카페', subText: '지금 바로 이용할 수 있어요', primary: '이용권 구매', secondary: '내 이용권 확인' };
+test('첫 화면 기본 문구는 서버와 플러그인이 같고, 저장한 문구를 단말기만 읽을 수 있음', async t => {
+  const f = fixture(t), token = 'test-only-long-device-token';
+  const context = vm.createContext({}); vm.runInContext(uiCode, context);
+  assert.deepEqual({ ...context.SF_KIOSK_UI.idleDefaults }, { ...DEFAULT_KIOSK_IDLE });
+  f.sqlite.exec('DROP TABLE kiosk_idle_settings');
+  const first = await (await onRequestGet({ env: f.env, request: f.request() })).json();
+  assert.deepEqual(first.idle, { ...DEFAULT_KIOSK_IDLE, updatedAt: null });
+  const layout = { categoryLayout: 'list', productLayout: 'list' };
+  const saved = await (await onRequestPut({ env: f.env, request: f.request('PUT', { layout, idle: { ...newIdle, title2: '  집중이\n필요할   때 ' } }) })).json();
+  assert.equal(saved.idle.title2, '집중이 필요할 때'); assert(saved.idle.updatedAt);
+  f.sqlite.prepare("INSERT INTO kiosk_devices (name, status, token_hash) VALUES ('시험', 'active', ?)").run(await deviceTokenHash(token));
+  const request = authorization => new Request('https://socialfactory.co.kr/api/kiosk/idle', { headers: authorization ? { authorization } : {} });
+  assert.equal((await getIdle({ env: f.env, request: request() })).status, 401);
+  assert.equal((await (await getIdle({ env: f.env, request: request('Bearer ' + token) })).json()).idle.description, '24시간 스터디카페');
+  // 구성만 저장하는 요청은 문구를 지우지 않습니다.
+  await onRequestPut({ env: f.env, request: f.request('PUT', { layout }) });
+  assert.equal((await (await onRequestGet({ env: f.env, request: f.request() })).json()).idle.title2, '집중이 필요할 때');
+});
+
+test('빈칸·긴 문구·모르는 항목이 있으면 문구와 구성 모두 저장하지 않음', async t => {
+  const f = fixture(t), layout = { categoryLayout: 'grid', productLayout: 'grid' };
+  for (const idle of [null, [], {}, { ...newIdle, subText: '  ' }, { ...newIdle, title1: 'ㄱ'.repeat(KIOSK_IDLE_LIMITS.title1 + 1) }, { ...newIdle, primary: 1 }, { ...newIdle, url: 'x' }]) {
+    assert.equal((await onRequestPut({ env: f.env, request: f.request('PUT', { layout, idle }) })).status, 400);
+  }
+  assert.equal((await readKioskUi(f.env)).categoryLayout, 'list');
+  assert.equal((await (await onRequestGet({ env: f.env, request: f.request() })).json()).idle.updatedAt, null);
+});
+
+test('단말기는 연결이 안 되면 기본 문구로 영업하고, 첫 화면에 있을 때만 새 문구로 바꿈', async () => {
+  const h = pluginHarness({ categoryLayout: 'list', productLayout: 'list' }); await tick(); await tick();
+  assert.equal(h.current.params.title.text2, '오늘도, 편하게'); assert.equal(h.idleReads, 1);
+  h.setIdle(newIdle); h.poll(); await tick(); await tick();
+  assert.equal(h.current.method, 'renderIdlePage'); assert.equal(h.current.params.title.text2, '집중이 필요할 때');
+  const drawn = h.rendered.length; h.poll(); await tick(); await tick(); assert.equal(h.rendered.length, drawn);
+  h.setIdle({ ...newIdle, title2: '새해 인사' }); h.poll();
+  h.current.params.primaryButton.onClick(); await tick(); await tick();
+  assert.equal(h.current.method, 'renderSelectPage');
+  const reads = h.idleReads; h.poll(); await tick(); assert.equal(h.idleReads, reads); assert.equal(h.current.method, 'renderSelectPage');
+  h.current.params.onBack(); assert.equal(h.current.params.title.text2, '새해 인사');
 });

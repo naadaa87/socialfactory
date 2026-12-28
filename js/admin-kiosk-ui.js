@@ -6,8 +6,15 @@
   var $ = A.$, $$ = A.$$, esc = A.esc;
   var form = $("#kui-form"), loaded = false, loading = false, saving = false;
   var saved = null, draft = UI.normalize(), products = [], categories = [], updatedAt = null;
-  var screen = "category", group = "day", previewOptions = [];
-  function dirty() { return !!saved && (draft.categoryLayout !== saved.categoryLayout || draft.productLayout !== saved.productLayout); }
+  var savedIdle = null, idleDraft = UI.normalizeIdle(), idleUpdatedAt = null;
+  var screen = "idle", group = "day", previewOptions = [];
+  var idleInputs = Array.prototype.slice.call(form.querySelectorAll("[data-kui-idle]"));
+  function clean(text) { return String(text || "").replace(/\s+/g, " ").trim(); }
+  function idleDirty() { return !!savedIdle && Object.keys(savedIdle).some(function (key) { return clean(idleDraft[key]) !== savedIdle[key]; }); }
+  function idleBlank() { return Object.keys(idleDraft).some(function (key) { return !clean(idleDraft[key]); }); }
+  function fillIdle() { idleInputs.forEach(function (input) { input.value = idleDraft[input.name]; }); }
+  function dirty() { return idleDirty() || !!saved && (draft.categoryLayout !== saved.categoryLayout || draft.productLayout !== saved.productLayout); }
+  function lastSaved() { return [updatedAt, idleUpdatedAt].filter(Boolean).sort().pop() || ""; }
   function say(text, error) {
     $("#kui-message").textContent = text;
     $("#kui-message").classList.toggle("kui-error", !!error);
@@ -15,10 +22,10 @@
   function syncControls() {
     form.querySelectorAll("fieldset").forEach(function (field) { field.disabled = !loaded || saving; });
     form.querySelectorAll('input[type="radio"]').forEach(function (input) { input.checked = draft[input.name] === input.value; });
-    $("#kui-save").disabled = !loaded || saving || !dirty();
-    $("#kui-save").textContent = saving ? "저장 중…" : "선택한 화면 저장";
+    $("#kui-save").disabled = !loaded || saving || !dirty() || idleBlank();
+    $("#kui-save").textContent = saving ? "저장 중…" : "화면 설정 저장";
     $("#kui-reset").disabled = !loaded || saving || !dirty();
-    $("#kui-saved").textContent = !loaded ? "설정 불러오기 필요" : updatedAt ? "저장: " + updatedAt.slice(0, 16) : "기본 설정 사용 중";
+    $("#kui-saved").textContent = !loaded ? "설정 불러오기 필요" : lastSaved() ? "저장: " + lastSaved().slice(0, 16) : "기본 설정 사용 중";
     $("#kui-draft-status").textContent = dirty() ? "저장 전 미리보기" : "저장된 설정";
     $("#kui-draft-status").classList.toggle("warn", dirty());
   }
@@ -39,6 +46,14 @@
     });
     $("#kui-groups").hidden = screen !== "product";
     $("#kui-back").hidden = screen !== "product";
+    if (screen === "idle") {
+      var idle = UI.idlePage(idleDraft);
+      previewOptions = [];
+      $("#kui-preview").innerHTML = '<div class="kui-idle"><h3>' + esc(idle.title.text1) + "<br>" + esc(idle.title.text2) + "</h3><p>" + esc(idle.description.text) + "</p><small>" + esc(idle.description.subText)
+        + '</small><div class="kui-idle-buttons"><span>' + esc(idle.primaryButton.text) + "</span><span>" + esc(idle.secondaryButton.text) + "</span></div></div>";
+      $("#kui-selection").textContent = "문구를 고치면 바로 보여요. 글자 크기와 배치는 실제 단말기와 조금 달라요.";
+      syncControls(); return;
+    }
     var page = screen === "category"
       ? UI.categoryPage(draft.categoryLayout, function (nextGroup) { group = nextGroup; screen = "product"; renderPreview(); }, imageUrl, categories, products)
       : UI.productPage(products, group, draft.productLayout, function (product) {
@@ -65,7 +80,8 @@
     return A.api("/api/admin/kiosk-ui").then(function (result) {
       saved = UI.normalize(result.layout); draft = UI.normalize(result.layout);
       updatedAt = result.layout.updatedAt; products = result.products || []; categories = result.categories || []; loaded = true;
-      say("구성을 선택해 미리 보고, 마음에 드는 화면을 저장해 주세요.");
+      savedIdle = UI.normalizeIdle(result.idle); idleDraft = UI.normalizeIdle(result.idle); idleUpdatedAt = result.idle && result.idle.updatedAt; fillIdle();
+      say("문구나 구성을 바꿔 미리 보고, 마음에 들면 저장해 주세요.");
       renderPreview();
     }).catch(function (error) {
       if (!A.guard(error)) say(error.message || "화면 설정을 불러오지 못했어요.", true);
@@ -80,13 +96,24 @@
     say(dirty() ? "아직 저장하지 않았어요. 미리 본 뒤 저장해 주세요." : "저장된 설정과 같아요.");
     renderPreview();
   });
+  form.addEventListener("input", function (event) {
+    if (!loaded || saving || !event.target.matches("[data-kui-idle]")) return;
+    idleDraft[event.target.name] = event.target.value; screen = "idle";
+    say(idleBlank() ? "빈칸이 있으면 저장할 수 없어요." : dirty() ? "아직 저장하지 않았어요. 미리 본 뒤 저장해 주세요." : "저장된 설정과 같아요.", idleBlank());
+    renderPreview();
+  });
+  $("#kui-idle-default").addEventListener("click", function () {
+    if (!loaded || saving) return;
+    idleDraft = UI.normalizeIdle(); fillIdle(); screen = "idle"; say(dirty() ? "기본 문구로 채웠어요. 저장해야 반영돼요." : "저장된 설정과 같아요."); renderPreview();
+  });
   form.addEventListener("submit", function (event) {
     event.preventDefault();
-    if (!loaded || saving || !dirty()) return;
-    saving = true; syncControls(); say("선택한 화면을 저장하고 있어요.");
-    A.api("/api/admin/kiosk-ui", { method: "PUT", body: { layout: UI.normalize(draft) } }).then(function (result) {
+    if (!loaded || saving || !dirty() || idleBlank()) return;
+    saving = true; syncControls(); say("화면 설정을 저장하고 있어요.");
+    A.api("/api/admin/kiosk-ui", { method: "PUT", body: { layout: UI.normalize(draft), idle: UI.normalizeIdle(idleDraft) } }).then(function (result) {
       saved = UI.normalize(result.layout); draft = UI.normalize(result.layout); updatedAt = result.layout.updatedAt;
-      say("저장했어요. 다음 ‘이용권 구매’부터 반영돼요.");
+      savedIdle = UI.normalizeIdle(result.idle); idleDraft = UI.normalizeIdle(result.idle); idleUpdatedAt = result.idle.updatedAt; fillIdle();
+      say("저장했어요. 첫 화면 문구는 5분 안에, 구성은 다음 ‘이용권 구매’부터 반영돼요.");
       A.toast("프론트 화면 설정을 저장했어요."); renderPreview();
     }).catch(function (error) {
       if (!A.guard(error)) say(error.message || "저장하지 못했어요. 다시 시도해 주세요.", true);
@@ -94,7 +121,7 @@
   });
   $("#kui-reset").addEventListener("click", function () {
     if (!loaded || saving) return;
-    draft = UI.normalize(saved); say("저장된 설정으로 되돌렸어요."); renderPreview();
+    draft = UI.normalize(saved); idleDraft = UI.normalizeIdle(savedIdle); fillIdle(); say("저장된 설정으로 되돌렸어요."); renderPreview();
   });
   $("#kui-retry").addEventListener("click", function () { A.loadKioskUi(); });
   $$("[data-kui-screen]").forEach(function (button) { button.addEventListener("click", function () {
