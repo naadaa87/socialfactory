@@ -657,7 +657,7 @@
   function renderDetail(r) {
     var tel = String(r.phone || "").replace(/[^0-9+]/g, ""), room = ROOMS[r.space], c = ROOM_KEYS.indexOf(r.space) >= 0 ? calcPrice(r.space, r.date, r.start_min, r.end_min) : null;
     var rule = refundRule(r), sug = r.pay_status === "unpaid" ? 0 : Math.round(r.amount * rule.rate / 100 / 100) * 100;
-    var bookingLink = r.booking_link;
+    var bookingLink = r.booking_link, canNotify = !bookingLink && r.status === "confirmed" && !!room && r.channel !== "spacecloud";
     var h = '<div class="dt-top">' + resStTag(r) + pstTag(r) + '<span class="mono small muted">' + esc(r.code) + "</span></div>"
       + '<div class="dt-when">' + esc(kdateY(r.date)) + " " + esc(timeText(r)) + "<small>" + esc(spaceName(r)) + (room ? " · 최대 " + room.max + "명" : "") + " · " + esc(dur(r.end_min - r.start_min)) + (r.end_min > 1440 ? " · " + esc(kdate(addDays(r.date, 1))) + "까지" : "") + "</small></div>"
       + spacecloudDetailStatus(r) + optionBadges(r) + requestNote(r)
@@ -665,7 +665,9 @@
       + '<div class="dt-acts"><button class="btn btn-primary btn-sm" type="button" id="dt-edit"'
       + (bookingLink ? ' aria-expanded="false" aria-controls="dt-rename">예약자명 수정' : '>수정')
       + '</button><button class="btn btn-light btn-sm" type="button" id="dt-copy">고객 안내문 복사</button>'
+      + (canNotify ? '<button class="btn btn-light btn-sm" type="button" id="dt-notify" aria-expanded="false" aria-controls="dt-notify-box">확정 알림톡 보내기</button>' : '')
       + (tel ? '<a class="btn btn-light btn-sm" href="tel:' + esc(tel) + '">전화</a><a class="btn btn-light btn-sm" href="sms:' + esc(tel) + '">문자</a>' : "") + "</div>"
+      + (canNotify ? '<form id="dt-notify-box" class="sub-form" hidden></form>' : '')
       + (bookingLink ? '<form id="dt-rename" class="sub-form" hidden><label class="f" for="dt-name">예약자 이름 · 단체'
         + '<input class="input" id="dt-name" required maxlength="40" value="' + esc(r.customer_name) + '"></label>'
         + (bookingLink.count > 1 ? '<p class="small muted">이 결제로 예약한 전체 ' + bookingLink.count + '회차의 예약자명이 함께 바뀝니다.</p>' : '')
@@ -730,6 +732,12 @@
       });
     });
     $("#dt-copy").addEventListener("click", function () { copyText(guideText(r)).then(function () { toast("고객 안내문을 복사했습니다. 카카오톡 · 문자에 붙여 넣으세요."); }, function () { toast("복사하지 못했습니다."); }); });
+    if (canNotify) $("#dt-notify").addEventListener("click", function () {
+      var box = $("#dt-notify-box");
+      box.hidden = !box.hidden;
+      this.setAttribute("aria-expanded", String(!box.hidden));
+      if (!box.hidden) loadNotice(r, box);
+    });
     var pay = $("#dt-pay"); if (pay) pay.addEventListener("click", function () { pay.disabled = true; act({ action: "pay", pay_method: $("#dt-pm").value, paid_at: $("#dt-pdate").value }, "결제 완료로 바꿨습니다.").catch(function (e) { pay.disabled = false; onErr(e); }); });
     var unpay = $("#dt-unpay"); if (unpay) unpay.addEventListener("click", function () { if (confirm("결제 전(입금 대기)으로 되돌릴까요? 매출에서 빠지고 미수금으로 셉니다.")) act({ action: "unpay" }, "결제 전으로 바꿨습니다.").catch(onErr); });
     var cancel = $("#dt-cancel"); if (cancel) cancel.addEventListener("click", function () {
@@ -742,6 +750,35 @@
       if (!confirm("예약 " + r.code + " (" + r.customer_name + ")을(를) 완전히 삭제할까요?\n취소와 달리 기록이 남지 않고 매출에서도 빠집니다. 되돌릴 수 없습니다.")) return;
       api("/api/admin/reservations", { method: "DELETE", body: { code: r.code } }).then(function () { delete RES[r.code]; closeDrawer($("#dr-detail")); toast("예약을 삭제했습니다."); reloadCurrent(); }).catch(onErr);
     });
+  }
+  var NOTICE_STATE = { accepted: "발송사 접수", failed: "발송 거절", skipped: "보내지 않음" };
+  /* 직접 등록한 예약의 확정 알림톡 — 고른 일정을 1통으로 묶고, 누를 때만 보냅니다. */
+  function loadNotice(r, box) {
+    box.innerHTML = '<p class="small muted">보낼 일정을 확인하고 있습니다.</p>';
+    api("/api/admin/reservation-notices?code=" + encodeURIComponent(r.code)).then(function (j) {
+      if (DT.code !== r.code) return;
+      box.innerHTML = "<b>확정 알림톡 보내기</b>"
+        + '<p class="small muted">“결제가 완료되어 예약이 확정되었습니다” 문구에 고른 일정과 총액을 담아 <b>1통</b>으로 보냅니다. 카카오톡으로 받지 못하면 문자로 대신 갑니다.</p>'
+        + (j.ready ? "" : '<p class="alert bad">고객 알림톡 실발송 설정이 꺼져 있어 지금은 보낼 수 없습니다.</p>')
+        + (j.history || []).map(function (n) { return '<p class="small">보낸 기록: ' + esc(String(n.updated_at).slice(0, 16)) + " · 끝번호 " + esc(n.last4) + " · " + n.count + "회 · " + esc(NOTICE_STATE[n.state] || "결과 확인 필요") + "</p>"; }).join("")
+        + j.sessions.map(function (s) {
+          return '<label class="chk"><input type="checkbox" data-notice="' + esc(s.code) + '"' + (s.selected ? " checked" : "") + (s.code === r.code ? " disabled" : "") + "> <span>" + esc(kdateY(s.date)) + " " + esc(timeText(s)) + " · " + won(s.amount) + "</span></label>";
+        }).join("")
+        + '<label class="f">받는 휴대폰 번호<input class="input" id="dt-notify-phone" type="tel" inputmode="tel" maxlength="20" required value="' + esc(j.phone || "") + '"></label>'
+        + '<label class="f">이용 인원<input class="input" id="dt-notify-people" type="number" min="1" max="500" step="1" required value="' + esc(j.people || "") + '"></label>'
+        + '<button class="btn btn-primary btn-sm" type="submit"' + (j.ready ? "" : " disabled") + '>내용 확인 후 보내기</button><p class="small" id="dt-notify-status" role="status"></p>';
+      box.onsubmit = function (event) {
+        event.preventDefault();
+        var on = $$("[data-notice]", box).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.notice; });
+        var picked = j.sessions.filter(function (s) { return on.indexOf(s.code) >= 0; }), total = picked.reduce(function (a, s) { return a + s.amount; }, 0);
+        var phone = $("#dt-notify-phone").value.trim(), people = Number($("#dt-notify-people").value), status = $("#dt-notify-status"), button = $("button[type=submit]", box);
+        if (!confirm(r.customer_name + " 님께 알림톡 1통을 보낼까요?\n받는 번호: " + phone + "\n일정: " + picked.length + "회 · 총 " + won(total) + " · " + people + "명\n\n확인을 누르면 고객에게 바로 발송됩니다.")) return;
+        button.disabled = true; status.textContent = "보내고 있습니다…";
+        api("/api/admin/reservation-notices", { method: "POST", body: { code: r.code, codes: on, phone: phone, people: people, expected_total: total } }).then(function (result) {
+          status.textContent = result.message; toast(result.message); button.disabled = result.state !== "failed";
+        }).catch(function (e) { button.disabled = false; if (!guard(e)) status.textContent = e.message; });
+      };
+    }).catch(function (e) { if (!guard(e)) box.innerHTML = '<p class="small" role="status">' + esc(e.message) + "</p>"; });
   }
   function guideText(r) {
     var room = ROOMS[r.space], L = [];
