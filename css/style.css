@@ -251,6 +251,7 @@ input::-webkit-datetime-edit { min-width: 0; padding: 0; }
 .journey .t { font-weight: 700; margin-top: 6px; font-size: 15px; }
 .journey .d { color: var(--muted); font-size: 13.5px; margin-top: 4px; }
 .journey li.now .y { color: var(--blue); }
+.section.navy .journey li.now .y { color: #9DB5FF; } /* 남색 배경 위 파란 글씨는 잘 안 보여 밝은 파랑으로 */
 
 /* 체크 리스트 */
 .checks li { position: relative; padding-left: 30px; margin-bottom: 12px; color: var(--navy-80); }
@@ -1401,7 +1402,8 @@ table.table td.strong a { min-width: 44px; }
 .pr-points li { padding-top: 10px; border-top: 2px solid rgba(157, 181, 255, 0.45); font-size: 13px; color: rgba(255, 255, 255, 0.7); }
 .pr-points b { display: block; font-size: 15px; color: #fff; margin-bottom: 2px; }
 .promo-big .btn-outline { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.4); }
-.promo-big .btn-outline:hover { border-color: #fff; color: #fff; }
+.promo-big .btn-ghost, .promo-big .btn-ghost:hover { color: #9DB5FF; }
+.promo-big .btn-outline:hover { background: rgba(255, 255, 255, 0.12); border-color: #fff; color: #fff; }
 .pr-foot { margin-top: 16px; font-size: 12.5px; color: rgba(255, 255, 255, 0.58); }
 @media (max-width: 900px) {
   .promo, .promo-big { grid-template-columns: 1fr; }
@@ -1568,7 +1570,7 @@ table.gear-matrix th:not(:first-child), table.gear-matrix td.gm { text-align: ce
 .room-card .rc-cap small.pre { margin: 0 4px 0 0; font-size: 12.5px; color: var(--muted); }
 .pill-list.on-navy li { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.2); color: #fff; }
 .btn-outline.on-navy { background: transparent; color: #fff; border-color: rgba(255, 255, 255, 0.4); }
-.btn-outline.on-navy:hover { border-color: #fff; color: #fff; }
+.btn-outline.on-navy:hover { background: rgba(255, 255, 255, 0.12); border-color: #fff; color: #fff; }
 table.mini-rate th, table.mini-rate td { padding: 12px 14px; }
 table.mini-rate td.num { font-size: 14px; }
 @media (max-width: 600px) { table.mini-rate th, table.mini-rate td { padding: 10px 8px; font-size: 13px; } table.mini-rate td.num { font-size: 12.5px; } }
@@ -2451,7 +2453,10 @@ main h1:not(.sr-only), .page-hero h1, .hero h1 { font-size: clamp(30px, 4.6vw, 5
 .section.bg :is(.card, .step, .quote, .room-card, .use-card, .office-card, .opt-card, .mz-card, .picker, .promo, .consult, .channel, .rd-block) { background: #fff; }
 .section.bg :is(.card, .room-card, .use-card, .office-card, .mz-card, .channel):hover { background: #fff; }
 .room-card .rc-media img, .office-card img, .mz-card .mz-card-media img { border-radius: 0; }
-.card.navy, .section.navy .card { background: var(--navy); }
+/* 남색 면(흰 글씨)은 회색 섹션 위에서도, 마우스를 올려도 남색 유지 — 위 '흰 면' 규칙보다 우선해야 글씨가 보입니다 */
+.section.navy .card,
+:is(.card.navy, .promo.promo-big), .section.bg :is(.card.navy, .promo.promo-big),
+:is(.card.navy, .promo.promo-big):hover, .section.bg :is(.card.navy, .promo.promo-big):hover { background: var(--navy); border-color: var(--navy); }
 /* 카드 안 작은 칸은 흰색 */
 :is(.card, .room-card, .rd-block, .opt-card) :is(.rate-grid > div, .field input, .field select, .field textarea) { background: #fff; }
 .picker :is(select, input) { background-color: #fff; }
@@ -2873,6 +2878,8 @@ main :is(#inquiry-form,#leader-form) :is(textarea,select){max-width:100%}
 #main .price-tiles .pt strong {font-size:clamp(16px,1.45vw,21px);letter-spacing:-.035em}
 #main .rate-table td.strong :is(.rt-calc,.rt-book) {min-height:38px;border-radius:9px}
 #main .rate-table .rt-room img {border-radius:9px}
+/* 방 이름·버튼·금액을 한 줄 가운데로 맞춤 */
+#main .rate-table:has(.rt-actions) td,#main .rate-table :is(.rt-room,.rt-actions) {vertical-align:middle}
 #main .est-tabs {background:var(--bg);border-radius:13px}
 #main .est-tabs button {border-radius:9px}
 #main .est-tabs button[aria-selected="true"] {background:var(--blue)}
@@ -2910,7 +2917,7 @@ main :is(#inquiry-form,#leader-form) :is(textarea,select){max-width:100%}
 #main .auth-wrap {padding-block:clamp(32px,6vw,88px)}
 #main .auth-wrap:has(+ .container) {padding-bottom:18px}
 #main .auth-wrap + .container {max-width:none;background:var(--bg);text-align:center;padding-bottom:clamp(32px,5vw,72px)}
-#main .auth-wrap + .container .note {margin:0;font-size:14px}
+#main .auth-wrap + .container .note {margin:0 auto;font-size:14px}
 #main .auth-wrap + .container a {display:inline-block;padding:10px 2px}
 #main .auth-card {max-width:488px}
 #main .auth-card.wide {max-width:600px}
