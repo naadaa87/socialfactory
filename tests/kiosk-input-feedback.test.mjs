@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../toss-front-plugin/app.js',import.meta.url),'utf8');
+const ui=readFileSync(new URL('../toss-front-plugin/ui.js',import.meta.url),'utf8');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function harness({soundFails=false}={}) {
  const pages=[],listeners=new Map(),timers=new Map();let timerId=0,sounds=0;
  const template={openToast(){}};
  for(const name of ['renderIdlePage','renderInputPage','renderOnboardingPage','renderSelectPage']) template[name]=params=>pages.push({name,params});
  const document={getElementById:()=>({contains:target=>target.inside!==false}),addEventListener:(name,callback)=>listeners.set(name,callback)};
- const window={SF_KIOSK_UI:{normalize:()=>({})},TossFrontSDK:{template,app:{playTouchSound(){sounds++;return soundFails?Promise.reject(new Error('fixture mute')):Promise.resolve()}},storage:{async get({key}){return {value:key==='sf_kiosk_token'?'fixture-token':null}}}}};
- vm.runInNewContext(source,{window,document,fetch:async()=>new Response(JSON.stringify({ok:true,products:[]})),location:{hostname:'fixture.invalid'},URL,AbortController,console,
+ const window={TossFrontSDK:{template,app:{playTouchSound(){sounds++;return soundFails?Promise.reject(new Error('fixture mute')):Promise.resolve()}},storage:{async get({key}){return {value:key==='sf_kiosk_token'?'fixture-token':null}}}}};
+ vm.runInNewContext(ui+'\n'+source,{window,document,fetch:async()=>new Response(JSON.stringify({ok:true,products:[]})),location:{hostname:'fixture.invalid'},URL,AbortController,console,
   setTimeout(callback,ms){const id=++timerId;timers.set(id,{callback,ms});return id},clearTimeout(id){timers.delete(id)}});
  await tick();
  return {get current(){return pages.at(-1)},get sounds(){return sounds},click(control,event={}){listeners.get('click')({target:control,...event})},pointerdown(control){listeners.get('pointerdown')({target:control})},
@@ -66,7 +67,8 @@ test('지연 click이 새 키패드로 넘어가면 차단하고 실제 다음 �
 test('조회 입력을 두고 떠나면 2분 뒤 첫 화면으로 복귀하고 기존 입력 화면 제거',async()=>{
  const h=await harness();h.current.params.secondaryButton.onClick();h.runTimers(40);
  assert.equal(h.current.name,'renderInputPage');h.runTimers(120000);
- assert.equal(h.current.name,'renderIdlePage');assert.equal(h.timers.size,0);
+ assert.equal(h.current.name,'renderIdlePage');assert(![...h.timers.values()].some(t=>t.ms===120000));
+ await tick();await tick();assert.equal(h.timers.size,0); // 첫 화면 문구 요청의 제한 시간도 남지 않음
 });
 test('입력 중 터치는 자동 복귀 타이머를 갱신하고 진행 화면에서는 타이머 해제',async()=>{
  const h=await harness();h.current.params.secondaryButton.onClick();h.runTimers(40);
