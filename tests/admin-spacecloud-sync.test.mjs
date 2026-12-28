@@ -329,3 +329,17 @@ test('queue SQL stays within the 50-byte LIKE pattern limit of D1',async()=>{
   assert.ok(patterns.length);
   for(const pattern of patterns)assert.ok(Buffer.byteLength(pattern)<=50,pattern);
 });
+
+test('dates guests can already book are held before unopened dates registered earlier',async()=>{
+  const env=await fixture(),day=n=>new Date(Date.now()+9*3600000+n*86400000).toISOString().slice(0,10);
+  insert(env,{code:'RFAR0001',date:day(120)});await reconcileAdminReservations(env);
+  env.sqlite.exec("UPDATE spacecloud_sync_jobs SET created_at=created_at-600000,action='verify'");
+  insert(env,{code:'RNEAR002',date:day(30)});insert(env,{code:'RNEAR001',date:day(7)});await reconcileAdminReservations(env);
+  const order=[];
+  for(let i=0;i<3;i++){const job=await claimSyncJob(env);order.push(job.date);await ack(env,job);}
+  assert.deepEqual(order,[day(7),day(30),day(120)]);
+  // Releasing time that guests are waiting for still comes first.
+  env.sqlite.exec("UPDATE reservations SET status='cancelled' WHERE code='RFAR0001'");insert(env,{code:'RNEAR003',date:day(9)});
+  await reconcileAdminReservations(env);
+  const next=await claimSyncJob(env);assert.equal(next.action,'release');assert.equal(next.date,day(120));
+});
