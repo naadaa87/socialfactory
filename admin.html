@@ -10,11 +10,11 @@
   <title>관리자 | 소셜팩토리</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-  <link rel="stylesheet" href="/css/admin.css?v=131a3781a3d5">
-  <link rel="stylesheet" href="/css/admin-kpi.css?v=admin-layout-spacing-20261202">
-  <link rel="stylesheet" href="/css/admin-community.css?v=cm-20261117">
-  <link rel="stylesheet" href="/css/admin-meet.css?v=mk-20261121">
-  <link rel="stylesheet" href="/css/admin-leaders.css?v=ld-20261213">
+  <link rel="stylesheet" href="/css/admin.css?v=7c9b1c15dbef">
+  <link rel="stylesheet" href="/css/admin-kpi.css?v=77ad65a500d2">
+  <link rel="stylesheet" href="/css/admin-community.css?v=aa0c013d5551">
+  <link rel="stylesheet" href="/css/admin-meet.css?v=4b2af927ac46">
+  <link rel="stylesheet" href="/css/admin-leaders.css?v=fbd8e31e91ba">
   <link rel="stylesheet" href="/css/admin-kiosk-ui.css?v=84175202a8">
 </head>
 <body class="adm">
@@ -64,7 +64,7 @@
       <button type="button" data-view="set">설정 상태</button>
     </nav>
     <div class="side-links" id="side-links"></div>
-    <div class="side-foot"><a href="/" target="_blank" rel="noopener">홈페이지 보기 ↗</a><button type="button" id="logout">로그아웃</button></div>
+    <div class="side-foot"><a href="/" target="_blank" rel="noopener">홈페이지 보기</a><button type="button" id="logout">로그아웃</button></div>
   </aside>
 
   <main class="main">
@@ -77,21 +77,21 @@
     <section class="view" id="view-dash">
       <header class="vh">
         <div><h1>오늘 확인할 것</h1><p class="muted small" id="dash-date"></p></div>
-        <div class="acts"><button class="btn btn-primary btn-sm" type="button" data-new-res>+ 예약 등록</button><button class="btn btn-light btn-sm" type="button" id="dash-reload">새로고침</button></div>
+        <div class="acts"><button class="btn btn-light btn-sm" type="button" id="dash-reload">새로고침</button></div>
       </header>
       <div class="sc-status-bar"><span class="small muted" data-sc-status role="status">스페이스클라우드 일정 확인 중…</span><button class="btn btn-light btn-xs" type="button" data-sc-refresh>외부 일정 새로 불러오기</button></div>
       <div class="kpis kpis-7" id="dash-kpis"></div>
       <div class="grid2">
-        <div class="card"><h2 class="ch"><span>오늘 예약</span><button class="btn btn-light btn-xs" type="button" data-go="board">예약 현황 →</button></h2><div id="dash-today" class="rlist"></div></div>
+        <div class="card"><h2 class="ch"><span>오늘 예약</span><button class="go" type="button" data-go="board">예약 현황 보기</button></h2><div id="dash-today" class="rlist"></div></div>
         <div class="card"><h2 class="ch"><span>내일 예약</span></h2><div id="dash-tomorrow" class="rlist"></div></div>
         <div class="card"><h2 class="ch"><span>결제 확인이 필요한 예약 <small>결제 전 · 이용일 순</small></span></h2><div id="dash-unpaid" class="rlist"></div></div>
-        <div class="card"><h2 class="ch"><span>답하지 않은 문의 <small>새 문의 · 오래된 순</small></span><button class="btn btn-light btn-xs" type="button" data-go="inq">문의 전체 →</button></h2><div id="dash-inq" class="rlist"></div></div>
+        <div class="card"><h2 class="ch"><span>답하지 않은 문의 <small>새 문의 · 오래된 순</small></span><button class="go" type="button" data-go="inq">문의 전체 보기</button></h2><div id="dash-inq" class="rlist"></div></div>
       </div>
-      <div class="card mt"><h2 class="ch"><span>다가오는 예약 <small>모레부터 7일</small></span><button class="btn btn-light btn-xs" type="button" data-go="list">일자별 예약 →</button></h2><div id="dash-upcoming" class="rlist"></div></div>
-      <div class="card mt"><h2 class="ch"><span>이번 달 매출 <small>이용일 기준 · 환불 차감</small></span><button class="btn btn-light btn-xs" type="button" data-go="sales">매출 자세히 →</button></h2><div id="dash-month"></div></div>
+      <div class="card mt"><h2 class="ch"><span>다가오는 예약 <small>모레부터 7일</small></span><button class="go" type="button" data-go="list">일자별 예약 보기</button></h2><div id="dash-upcoming" class="rlist"></div></div>
+      <div class="card mt"><h2 class="ch"><span>이번 달 매출 <small>이용일 기준 · 환불 차감</small></span><button class="go" type="button" data-go="sales">매출 자세히 보기</button></h2><div id="dash-month"></div></div>
       <p class="note mt" id="dash-unassigned" role="status" hidden></p>
       <div class="card mt"><h2 class="ch"><span>채널 바로가기 <small>새 창으로 열립니다</small></span></h2><div id="dash-links" class="ch-links"></div></div>
-      <div class="card mt"><h2 class="ch"><span>최근 온라인 결제 <small>대관 · 이용권</small></span><button class="btn btn-light btn-xs" type="button" data-go="ord">주문 · 결제 →</button></h2><div id="dash-orders" class="rlist"></div></div>
+      <div class="card mt"><h2 class="ch"><span>최근 온라인 결제 <small>대관 · 이용권</small></span><button class="go" type="button" data-go="ord">주문 · 결제 보기</button></h2><div id="dash-orders" class="rlist"></div></div>
     </section>
 
     <!-- 예약 현황 (룸별 시간표 · 달력) -->
@@ -99,7 +99,7 @@
       <header class="vh"><div><h1>KPI</h1><p class="muted small">본사용 핵심 지표입니다. 룸 매출 · 예약률 · 이용인원 · 취소율과 홈페이지 방문을 같은 기간으로 묶어 보고, 직전 같은 길이의 기간과 비교합니다.</p></div>
         <div class="acts"><button class="btn btn-light btn-sm" type="button" id="kpi-csv">CSV 내려받기</button><button class="btn btn-light btn-sm" type="button" id="kpi-reload">새로고침</button></div></header>
       <div class="kpi-bar">
-        <div class="chips" id="kpi-presets" role="group" aria-label="기간"><button type="button" class="chip on" data-preset="month">이번 달</button><button type="button" class="chip" data-preset="prev">지난달</button><button type="button" class="chip" data-preset="d30">최근 30일</button><button type="button" class="chip" data-preset="q3">최근 3개월</button><button type="button" class="chip" data-preset="year">올해</button><button type="button" class="chip" data-preset="y12">최근 12개월</button></div>
+        <div class="seg" id="kpi-presets" role="group" aria-label="기간"><button type="button" class="on" data-preset="month">이번 달</button><button type="button" data-preset="prev">지난달</button><button type="button" data-preset="d30">최근 30일</button><button type="button" data-preset="q3">최근 3개월</button><button type="button" data-preset="year">올해</button><button type="button" data-preset="y12">최근 12개월</button></div>
         <div class="kpi-range-in"><input class="input" type="date" id="kpi-from" aria-label="시작일"><span>–</span><input class="input" type="date" id="kpi-to" aria-label="종료일"><button class="btn btn-light btn-sm" type="button" id="kpi-apply">기간 적용</button></div>
         <div class="seg" id="kpi-basis" role="group" aria-label="매출 기준"><button type="button" class="on" data-basis="use">이용일 기준</button><button type="button" data-basis="paid">결제일 기준</button></div>
       </div>
@@ -170,7 +170,7 @@
     <section class="view" id="view-board" hidden>
       <header class="vh">
         <div><h1>예약 현황</h1><p class="muted small">룸별 시간표로 하루 예약을 봅니다. 빈 칸을 누르면 그 룸 · 시간으로 예약 등록 창이 열리고, 예약을 누르면 상세 내용이 열립니다.</p></div>
-        <div class="acts"><div class="seg" id="bd-mode" role="group" aria-label="보기"><button type="button" data-mode="day" class="on">일간</button><button type="button" data-mode="month">월간</button></div><button class="btn btn-primary btn-sm" type="button" data-new-res>+ 예약 등록</button></div>
+        <div class="acts"><div class="seg" id="bd-mode" role="group" aria-label="보기"><button type="button" data-mode="day" class="on">일간</button><button type="button" data-mode="month">월간</button></div></div>
       </header>
       <div class="sc-status-bar"><span class="small muted" data-sc-status role="status">스페이스클라우드 일정 확인 중…</span><button class="btn btn-light btn-xs" type="button" data-sc-refresh>외부 일정 새로 불러오기</button></div>
       <div class="bd-bar">
@@ -186,7 +186,7 @@
         <div id="bd-month" hidden></div>
         <div class="legend small"><span class="lg paid">결제 완료</span><span class="lg unpaid">결제 전</span><span class="lg cancel">취소</span><span class="lg sc-external">스페이스클라우드 일정</span><span class="lg night">심야 · 오전 요금 시간대</span></div>
       </div>
-      <div class="card mt" id="bd-sum-card"><h2 class="ch"><span id="bd-sum-title">이 날 예약</span><span class="acts"><span class="small muted" id="bd-sum"></span><button type="button" class="btn btn-light btn-xs" data-go="sales" data-board-sales="1">전체 매출 보기 →</button></span></h2><div id="bd-list" class="rlist"></div></div>
+      <div class="card mt" id="bd-sum-card"><h2 class="ch"><span id="bd-sum-title">이 날 예약</span><span class="acts"><span class="small muted" id="bd-sum"></span><button type="button" class="go" data-go="sales" data-board-sales="1">전체 매출 보기</button></span></h2><div id="bd-list" class="rlist"></div></div>
     </section>
 
     <!-- 일자별 예약 -->
@@ -197,7 +197,7 @@
       </header>
       <div class="sc-status-bar"><span class="small muted" data-sc-status role="status">스페이스클라우드 일정 확인 중…</span><button class="btn btn-light btn-xs" type="button" data-sc-refresh>외부 일정 새로 불러오기</button></div>
       <div class="ls-bar">
-        <div class="chips" id="ls-range" role="group" aria-label="기간"><button type="button" class="chip" data-range="week">이번 주</button><button type="button" class="chip" data-range="month">이번 달</button><button type="button" class="chip" data-range="next">다음 달</button><button type="button" class="chip on" data-range="upcoming">앞으로 전체</button><button type="button" class="chip" data-range="past">지난 예약</button></div>
+        <div class="seg" id="ls-range" role="group" aria-label="기간"><button type="button" data-range="week">이번 주</button><button type="button" data-range="month">이번 달</button><button type="button" data-range="next">다음 달</button><button type="button" class="on" data-range="upcoming">앞으로 전체</button><button type="button" data-range="past">지난 예약</button></div>
         <div class="dates"><input class="input" type="date" id="ls-from" aria-label="시작일"><span>~</span><input class="input" type="date" id="ls-to" aria-label="종료일"></div>
       </div>
       <div class="filters">
@@ -277,7 +277,7 @@
           <p class="small">수신 주소: <code id="ts-webhook-url">https://socialfactory.co.kr/api/toss-place/webhook</code><br>수신 이벤트: 앱 설치/설치 해제 · 결제 승인/취소</p>
           <p class="small">먼저 서명 키를 서버 Secret에 저장하고 매장에 앱을 설치하면 아래에 매장 이름과 Open API 매장 ID가 나타납니다. 실제 소셜팩토리 매장인지 확인한 뒤 TOSS_PLACE_MERCHANT_ID를 연결합니다. 설치 이벤트만으로 매출 수집이 켜지지는 않습니다.</p>
           <p class="tiny muted">Cloudflare 서버 설정: TOSS_PLACE_MERCHANT_ID · TOSS_PLACE_ACCESS_KEY · TOSS_PLACE_SECRET_KEY · TOSS_PLACE_WEBHOOK_SECRET. 비밀 키는 채팅이나 파일에 넣지 말고 서버 Secret으로 저장합니다.</p>
-          <a class="small" href="https://developers.tossplace.com" target="_blank" rel="noopener">토스 개발자센터 열기 ↗</a>
+          <a class="small" href="https://developers.tossplace.com" target="_blank" rel="noopener">토스 개발자센터 열기</a>
         </details>
         <h3 class="mt">과거 거래내역 가져오기</h3>
         <form id="ts-history-form">
@@ -545,7 +545,7 @@
     <!-- 주문 · 결제 -->
     <section class="view" id="view-parking" hidden><div class="view-head"><div><h1>주차권 관리</h1><p class="muted">서버 자동 등록 상태와 차량별 처리 결과를 확인합니다. 확인이 필요한 건은 아마노 내역을 대조해 처리합니다. 결제 취소는 페이앱 판매자센터에서 처리하며 통보 결과가 자동 반영됩니다.</p></div><button class="btn btn-light" id="pk-admin-reload" type="button">새로고침</button></div><div id="pk-admin-status" class="note" role="status" aria-live="polite"></div>
 <section class="panel mt-24" id="pk-automation"><h2>아마노 서버 자동 등록</h2><p class="muted mt-16">기존 메가스팟 서버에 연결된 한아름건물 아마노 계정과 잔액을 사용합니다. 정상 결제 승인 후 아마노 입차를 바로 확인해 등록합니다. 주말·공휴일·야간을 포함해 미입차·미처리 차량은 1분 간격으로 다시 확인합니다.</p><p class="note mt-16" id="pk-automation-status" role="status">서버 연결 확인 중</p><p class="note mt-16" id="pk-paid-alert-status" role="status">관리자 결제 문자 연결 확인 중</p><ul class="small muted mt-16" id="pk-paid-alert-history"></ul><p class="note mt-16" id="pk-automation-alert-status" role="status">관리자 오류 문자 연결 확인 중</p><p class="small muted">차량번호 정정 요청과 입차 요청 뒤 10분이 지나도 입차 기록이 잡히지 않은 주문은 관리자에게 문자로 알립니다.</p><ul class="small muted mt-16" id="pk-automation-alert-history"></ul><p class="small muted mt-16">무료 1시간 우선 적용 · 유료 할인 차감: 시간권은 시간당 3,000원(주문별 최대 18,000원), 당일권·24시간권 20,000원. 추가 충전 없음. 환불·정정 문의·중복 입차·등록 결과 불명은 자동 재등록을 중지합니다.</p><div class="toolbar mt-16"><button class="btn btn-primary" id="pk-automation-enable" data-pk-auto="enable" type="button" disabled>서버 자동 등록 켜기</button><button class="btn btn-light" id="pk-automation-disable" data-pk-auto="disable" type="button" disabled>자동 등록 중지</button><button class="btn btn-light" id="pk-automation-check" data-pk-auto="check" type="button">연결 확인</button></div></section><details class="panel mt-24"><summary>주차권 판매·운영 조건</summary><form id="pk-admin-settings" class="mt-24"><div class="pk-admin-grid"><label class="chk"><input type="checkbox" name="enabled"> 온라인 판매 켜기</label><label class="chk"><input type="checkbox" name="confirmed"> 운영 조건 확인 완료</label><label class="chk"><input type="checkbox" name="dailyEnabled"> 당일권 판매 (이용일 자정 종료)</label><label class="f">최대 처리 시간(분)<input class="input" name="process" type="number" min="1" max="180" required></label><label class="f">당일권 종료·재입차·초과 조건<textarea class="input" name="dailyDetails" rows="3" maxlength="400"></textarea></label></div><p class="small muted mt-16">자동 등록은 주말·공휴일·야간을 포함해 매일 24시간 처리합니다. 판매는 페이앱 연결과 주차 알림톡 4종 승인을 확인한 뒤 켤 수 있습니다.</p><button class="btn btn-primary mt-16" type="submit">운영 조건 저장</button><p id="pk-settings-message" role="status" aria-live="polite"></p></form></details>
-<div class="toolbar mt-24" role="group" aria-label="빠른 기간 조회"><button class="btn btn-light" type="button" data-pk-period="today">오늘</button><button class="btn btn-light" type="button" data-pk-period="yesterday">어제</button><button class="btn btn-light" type="button" data-pk-period="week" title="월요일부터 일요일까지">이번 주</button><button class="btn btn-light" type="button" data-pk-period="month">이번 달</button></div>
+<div class="mt-24"><div class="seg" id="pk-periods" role="group" aria-label="빠른 기간 조회"><button type="button" data-pk-period="today">오늘</button><button type="button" data-pk-period="yesterday">어제</button><button type="button" data-pk-period="week" title="월요일부터 일요일까지">이번 주</button><button type="button" data-pk-period="month">이번 달</button></div></div>
 <div class="toolbar mt-16 pk-period-fields" role="group" aria-label="주차권 조회 기간"><label class="f">날짜 기준<select class="select" id="pk-admin-date-basis"><option value="visit">이용일</option><option value="paid">결제일</option></select></label><label class="f">시작일<input class="input" type="date" id="pk-admin-start"></label><label class="f">종료일<input class="input" type="date" id="pk-admin-end"></label><button class="btn btn-light" id="pk-admin-period-reset" type="button">기간 초기화</button></div><p class="note mt-16" id="pk-admin-summary" role="status" aria-live="polite">기간을 선택하면 결제 차량 대수와 결제금액 합계를 확인할 수 있습니다.</p><div class="toolbar mt-16" style="flex-wrap:wrap"><div class="panel" style="flex:1 1 180px;min-width:0"><small>결제금액</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-paid">—</strong></div><div class="panel" style="flex:1 1 180px;min-width:0"><small>환불금액</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-refunded">—</strong></div><div class="panel" style="flex:1 1 180px;min-width:0"><small>실매출 (환불 차감 후)</small><strong style="display:block;font-size:24px;margin-top:8px" id="pk-total-net">—</strong></div></div>
 <div class="toolbar mt-24 pk-search" role="search" aria-label="주차권 조회"><select class="select" id="pk-admin-filter" aria-label="주차권 상태"><option value="all">전체 구매 내역</option><option value="paid">결제 완료</option><option value="applied">등록 완료</option><option value="queue">처리 대기</option><option value="requested">입차 접수</option><option value="review">확인 필요</option></select><input class="input" id="pk-admin-q" placeholder="차량번호·주문번호·이름·휴대폰" aria-label="주차권 검색"><div class="acts"><button class="btn btn-light" id="pk-admin-search" type="button">검색</button><button class="btn btn-light" id="pk-admin-export" type="button">엑셀 다운로드</button></div></div><div class="table-wrap mt-16"><table class="table"><thead><tr><th>차량 · 고객</th><th>이용일 · 주차권</th><th>결제 상태 · 금액</th><th>아마노 등록 상태</th><th>처리</th></tr></thead><tbody id="pk-admin-rows"></tbody></table></div><div id="pk-admin-editor" class="panel mt-24" hidden></div><h2 class="mt-24">주차 알림톡 발송 이력</h2><p class="small muted">‘발송 접수’는 업체가 요청을 받은 상태입니다. 실제 도착은 알리고 전송내역에서 확인합니다. 결과 미확인 건은 자동 재발송하지 않습니다.</p><div class="table-wrap mt-16"><table class="table"><thead><tr><th>주문번호</th><th>종류</th><th>결과</th><th>시각 · 메시지 번호</th></tr></thead><tbody id="pk-admin-events"></tbody></table></div></section>
     <section class="view" id="view-ord" hidden>
@@ -588,7 +588,7 @@
     <!-- 커뮤니티 (모임 소개 · 자유게시판) -->
     <section class="view" id="view-community" hidden>
       <header class="vh"><div><h1>커뮤니티</h1><p class="muted small">모임 소개 · 자유게시판의 글과 댓글, 신고를 관리합니다. 회원이 올린 글은 바로 공개되며, 문제가 있는 글은 여기서 숨기거나 지웁니다. 운영자 공지 · 추천 모임 · 예약 발행도 여기서 합니다.</p></div>
-        <div class="acts"><a class="btn btn-light btn-sm" href="/community" target="_blank" rel="noopener">커뮤니티 열기 ↗</a><button class="btn btn-light btn-sm" type="button" id="cmm-reload">새로고침</button><button class="btn btn-primary btn-sm" type="button" id="cmm-new">+ 운영자 글 쓰기</button></div></header>
+        <div class="acts"><a class="btn btn-light btn-sm" href="/community" target="_blank" rel="noopener">커뮤니티 열기</a><button class="btn btn-light btn-sm" type="button" id="cmm-reload">새로고침</button><button class="btn btn-primary btn-sm" type="button" id="cmm-new">+ 운영자 글 쓰기</button></div></header>
       <div class="cmm-tiles" id="cmm-tiles"></div>
       <div class="seg cmm-tabs" id="cmm-tabs" role="tablist" aria-label="커뮤니티 관리">
         <button type="button" class="on" data-cmm-tab="posts">게시글</button><button type="button" data-cmm-tab="comments">댓글</button><button type="button" data-cmm-tab="reports">신고<em id="cmm-rep-n" hidden></em></button><button type="button" data-cmm-tab="members">회원</button><button type="button" data-cmm-tab="settings">설정</button>
@@ -690,7 +690,7 @@
     <!-- 커뮤니티 리더 지원 -->
     <section class="view" id="view-leaders" hidden>
       <header class="vh"><div><h1>리더 지원</h1><p class="muted small">/leaders 페이지에서 들어온 커뮤니티 리더(모임장) 지원서를 검토합니다. 상태를 '검토 중 → 인터뷰 → 선정'으로 옮기고, 선정한 리더에게는 단계(스타터 · 레귤러 · 시그니처)를 정합니다. 모집 열고 닫기, 기수 · 마감일, 단계별 리더 요율은 '모집 설정'에서 바꿉니다.</p></div>
-        <div class="acts"><a class="btn btn-light btn-sm" href="/leaders" target="_blank" rel="noopener">모집 페이지 열기 ↗</a><button class="btn btn-light btn-sm" type="button" id="ld-csv">CSV 내려받기</button><button class="btn btn-light btn-sm" type="button" id="ld-reload">새로고침</button></div></header>
+        <div class="acts"><a class="btn btn-light btn-sm" href="/leaders" target="_blank" rel="noopener">모집 페이지 열기</a><button class="btn btn-light btn-sm" type="button" id="ld-csv">CSV 내려받기</button><button class="btn btn-light btn-sm" type="button" id="ld-reload">새로고침</button></div></header>
       <div class="cmm-tiles ld-tiles" id="ld-tiles"></div>
       <div class="seg ld-tabs" id="ld-tabs" role="tablist" aria-label="리더 지원 관리">
         <button type="button" class="on" data-ld-tab="apps">지원서</button><button type="button" data-ld-tab="settings">모집 설정</button>
@@ -737,7 +737,7 @@
     <!-- 초대장 · 룸 가이드 -->
     <section class="view" id="view-meet" hidden>
       <header class="vh"><div><h1>초대장 · 룸 가이드</h1><p class="muted small">예약자가 만든 모임 초대장과 참석 응답을 확인하고, 스페이스클라우드 · 전화 예약처럼 다른 채널 예약에는 초대장을 직접 만들어 줍니다. 방마다 붙이는 룸 가이드 QR과 와이파이 정보도 여기서 관리합니다.</p></div>
-        <div class="acts"><a class="btn btn-light btn-sm" href="/play" target="_blank" rel="noopener">모임 도구 열기 ↗</a><button class="btn btn-light btn-sm" type="button" id="mk-reload">새로고침</button><button class="btn btn-primary btn-sm" type="button" id="mk-new">+ 초대장 만들기</button></div></header>
+        <div class="acts"><a class="btn btn-light btn-sm" href="/play" target="_blank" rel="noopener">모임 도구 열기</a><button class="btn btn-light btn-sm" type="button" id="mk-reload">새로고침</button><button class="btn btn-primary btn-sm" type="button" id="mk-new">+ 초대장 만들기</button></div></header>
       <div class="cmm-tiles mk-tiles" id="mk-tiles"></div>
       <div class="seg mk-tabs" id="mk-tabs" role="tablist" aria-label="초대장 · 룸 가이드 관리">
         <button type="button" class="on" data-mk-tab="invites">초대장</button><button type="button" data-mk-tab="rooms">룸 가이드 QR</button><button type="button" data-mk-tab="wifi">와이파이</button>
@@ -834,7 +834,7 @@
         <p class="small muted">노트북을 꺼도 클라우드에서 예약을 처리합니다. 정해 둔 사용 한도에 도달하면 추가 실행을 멈춥니다. <span id="booking-cloud-verification-note">호스트 연결과 일정 조회 설정을 함께 확인합니다.</span> 로그인 화면을 사용하는 경우 원래의 5분 유효시간을 유지합니다.</p>
         <div class="acts"><button class="btn btn-light btn-sm" type="button" id="booking-cloud-start" disabled>호스트 로그인 다시 연결</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-guest-start" disabled>카카오로 고객 달력 연결</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-revalidate" hidden>저장 상태 재확인</button></div>
         <div id="booking-cloud-login" class="mt" hidden>
-          <div class="acts"><a class="btn btn-primary btn-sm" id="booking-cloud-view" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">로그인 화면 열기 ↗</a><button class="btn btn-primary btn-sm" type="button" id="booking-cloud-save">로그인 저장</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-cancel">연결 취소</button></div>
+          <div class="acts"><a class="btn btn-primary btn-sm" id="booking-cloud-view" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">로그인 화면 열기</a><button class="btn btn-primary btn-sm" type="button" id="booking-cloud-save">로그인 저장</button><button class="btn btn-light btn-sm" type="button" id="booking-cloud-cancel">연결 취소</button></div>
           <p id="booking-cloud-expiry" class="small muted"></p>
           <div id="booking-cloud-type" class="mt" hidden>
             <p class="small muted">휴대폰에서 키보드가 뜨지 않으면: 로그인 화면에서 입력칸을 한 번 누른 뒤, 여기에 입력하고 <b>보내기</b>를 누르세요. 입력한 내용은 저장하지 않습니다.</p>
@@ -882,7 +882,7 @@
         <p class="small muted">아래 주소를 모니터 브라우저에서 열면 바로 예약 안내가 표시됩니다. 관리자 로그인이나 기기 연결 링크 발급은 필요하지 않습니다. 예약자명은 마스킹하며 연락처·결제금액·내부 메모는 표시하지 않습니다.</p>
         <div class="form">
           <div class="f"><label for="board-view-link">예약 안내 주소</label><input class="input" type="text" id="board-view-link" value="https://socialfactory.co.kr/reservation-board" readonly autocomplete="off" spellcheck="false"></div>
-          <div class="acts"><a class="btn btn-primary btn-sm" href="/reservation-board" target="_blank" rel="noopener">예약 안내 화면 열기 ↗</a><button class="btn btn-light btn-sm" type="button" id="board-view-copy">주소 복사</button><a class="btn btn-light btn-sm" href="/reservation-board?demo=1" target="_blank" rel="noopener">예시 화면 보기 ↗</a></div>
+          <div class="acts"><a class="btn btn-primary btn-sm" href="/reservation-board" target="_blank" rel="noopener">예약 안내 화면 열기</a><button class="btn btn-light btn-sm" type="button" id="board-view-copy">주소 복사</button><a class="btn btn-light btn-sm" href="/reservation-board?demo=1" target="_blank" rel="noopener">예시 화면 보기</a></div>
           <p class="small muted">검색 제외 태그를 적용하고 사이트맵·홈페이지 메뉴에서 제외한 화면입니다. 주소를 아는 사람은 조회할 수 있습니다.</p>
           <p class="small muted" id="board-view-status" role="status"></p>
         </div>
@@ -1029,10 +1029,10 @@
 </div>
 <script src="/js/booking-rates.js?v=one-hour-20261205"></script>
 <script src="/js/site-config.js?v=payapp-gu-20261116"></script>
-<script src="/js/admin.js?v=a77515c6cbb8"></script>
-<script src="/js/admin-bookings.js?v=booking-payment-reminder-20261213"></script>
+<script src="/js/admin.js?v=f320b79cd940"></script>
+<script src="/js/admin-bookings.js?v=52e1670462f4"></script>
 <script src="/js/admin-booking-bundles.js?v=one-hour-bundle-20261205"></script>
-<script src="/js/admin-booking-cloud.js?v=20261118-continuous-sync"></script>
+<script src="/js/admin-booking-cloud.js?v=74b6f86ebdd8"></script>
 <script src="/js/admin-toss-sales.js?v=20261106-sort"></script>
 <script src="/js/admin-payapp-sales.js?v=payapp-gu-20261116"></script>
 <script src="js/spacecloud-import.js?v=paid20261024"></script>
@@ -1043,10 +1043,10 @@
 <script src="/js/admin-passes.js?v=20261208-payment-review"></script>
 <script src="/js/admin-kiosk-products.js?v=20261030-products-submenu"></script>
 <script src="/js/admin-board-devices.js?v=20261031-direct"></script>
-<script src="/js/admin-kpi.js?v=sales-use-date-20261202"></script>
-<script src="/js/admin-community.js?v=cm-20261117"></script>
+<script src="/js/admin-kpi.js?v=50baf47da851"></script>
+<script src="/js/admin-community.js?v=bf9d943b988d"></script>
 <script src="/js/vendor/qrcode.js?v=mk-20261121"></script>
-<script src="/js/admin-meet.js?v=mk-20261121"></script>
+<script src="/js/admin-meet.js?v=c09ccbac3ada"></script>
 <script src="/js/admin-leaders.js?v=ld-20261213"></script>
-<script src="/js/parking-periods.js?v=20261116"></script><script src="/js/admin-parking.js?v=db6cda2fcfe7"></script><script src="/js/admin-parking-automation.js?v=instant-guidance-20261114"></script></body>
+<script src="/js/parking-periods.js?v=20261116"></script><script src="/js/admin-parking.js?v=be8ba6f32088"></script><script src="/js/admin-parking-automation.js?v=8d7ecc6a4254"></script></body>
 </html>

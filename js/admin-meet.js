@@ -117,7 +117,7 @@
       + "<p><b>" + esc(dlabel(v.date)) + " " + esc(hm(v.startMin)) + " ~ " + esc(hm(v.endMin)) + "</b> · " + esc(v.spaceName) + (v.people ? " · 예약 인원 " + v.people + "명" : "") + "</p>"
       + (v.bookingClosed ? '<p class="bad small">연결된 예약이 확정 상태가 아니어서 일행에게는 닫힌 초대장으로 보입니다.</p>' : "") + "</div>";
     h += '<div class="mk-links"><div class="mk-qr">' + qrSvg(v.url) + '</div><div class="mk-link-list">'
-      + '<div><span class="lbl">초대장 (일행에게 보내는 링크)</span><div class="mk-copyrow"><input class="input" readonly value="' + esc(v.url) + '"><button type="button" class="btn btn-light btn-sm" data-mk-c="' + esc(v.url) + '">복사</button><a class="btn btn-light btn-sm" href="' + esc(v.url) + '" target="_blank" rel="noopener">열기 ↗</a></div></div>'
+      + '<div><span class="lbl">초대장 (일행에게 보내는 링크)</span><div class="mk-copyrow"><input class="input" readonly value="' + esc(v.url) + '"><button type="button" class="btn btn-light btn-sm" data-mk-c="' + esc(v.url) + '">복사</button><a class="btn btn-light btn-sm" href="' + esc(v.url) + '" target="_blank" rel="noopener">열기</a></div></div>'
       + '<div><span class="lbl">관리 링크 (모임장에게만 전달)</span><div class="mk-copyrow"><input class="input" readonly value="' + esc(v.manageUrl) + '"><button type="button" class="btn btn-light btn-sm" data-mk-c="' + esc(v.manageUrl) + '">복사</button></div><p class="note small">' + (admin ? "다른 채널로 예약한 손님에게 이 링크를 보내면, 손님이 직접 초대장을 고치고 참석 응답을 볼 수 있습니다." : "예약자는 예약 상세 화면에서 같은 관리 화면으로 들어갑니다.") + "</p></div></div></div>";
     h += '<div class="cmm-tiles mk-tiles4"><div class="cmm-tile"><span>참석</span><b>' + num(c.yes) + '명</b></div><div class="cmm-tile"><span>불참</span><b>' + num(c.no) + '명</b></div><div class="cmm-tile"><span>차량</span><b>' + num(c.cars) + '대</b></div><div class="cmm-tile"><span>열람</span><b>' + num(v.views) + "회</b></div></div>";
     if (v.capacity && c.yes > v.capacity) h += '<p class="bad small">참석 응답(' + c.yes + "명)이 " + esc(v.spaceName) + " 최대 인원(" + v.capacity + "명)을 넘었습니다.</p>";
@@ -181,7 +181,7 @@
     api("/api/admin/meet/rooms").then(function (d) {
       ROOMS = d.rooms || [];
       box.innerHTML = ROOMS.map(function (r) {
-        return '<div class="mk-room"><div class="mk-qr">' + qrSvg(r.url) + "</div><div><b>" + esc(r.name) + "</b><small>" + esc(r.sub) + '</small><div class="mk-room-acts"><a class="btn btn-light btn-sm" href="' + esc(r.url) + '" target="_blank" rel="noopener">열어 보기 ↗</a><button type="button" class="btn btn-light btn-sm" data-mk-print="' + r.id + '">인쇄</button><button type="button" class="btn btn-light btn-sm" data-mk-rotate="' + r.id + '">주소 바꾸기</button></div></div></div>';
+        return '<div class="mk-room"><div class="mk-qr">' + qrSvg(r.url) + "</div><div><b>" + esc(r.name) + "</b><small>" + esc(r.sub) + '</small><div class="mk-room-acts"><a class="btn btn-light btn-sm" href="' + esc(r.url) + '" target="_blank" rel="noopener">열어 보기</a><button type="button" class="btn btn-light btn-sm" data-mk-print="' + r.id + '">인쇄</button><button type="button" class="btn btn-light btn-sm" data-mk-rotate="' + r.id + '">주소 바꾸기</button></div></div></div>';
       }).join("");
     }).catch(function (e) { if (!A.guard(e)) box.innerHTML = A.emptyMsg(e.message); });
   }
