@@ -224,11 +224,14 @@
   var RES = {};   // 예약번호 → 예약 (화면에 불러온 것)
   function remember(list) { (list || []).forEach(function (r) { RES[r.code] = r; }); return list || []; }
   function bookerLabel(r) { return r.admin_name || r.customer_name; }
+  // 홈페이지 예약은 모임 목적이 영문 코드로 저장된다. 저장값은 두고 표시만 한국어로 바꾼다.
+  var PURPOSE_LABEL = { meeting: "회의", education: "교육·클래스", seminar: "세미나·강연", study: "스터디", workshop: "워크숍", shooting: "촬영", other: "기타" };
+  function purposeText(v) { return Object.prototype.hasOwnProperty.call(PURPOSE_LABEL, v) ? PURPOSE_LABEL[v] : v || ""; }
   function resRow(r, o) {
     o = o || {};
     var t = o.withDate ? kdate(r.date) + "<small>" + esc(timeText(r)) + "</small>" : esc(hm(r.start_min)) + "<small>~ " + esc(hm(r.end_min)) + "</small>";
     if (o.day && r.date !== o.day) t = "전날부터<small>~ " + esc(hm(r.end_min - 1440)) + "</small>";
-    var sub = [r.people ? r.people + "명" : "", r.purpose, r.phone].filter(Boolean).map(esc).join(" · ");
+    var sub = [r.people ? r.people + "명" : "", purposeText(r.purpose), r.phone].filter(Boolean).map(esc).join(" · ");
     var btn = o.payBtn && r.pay_status === "unpaid" && r.status === "confirmed" ? '<button class="btn btn-ok btn-xs" type="button" data-pay-now="' + esc(r.code) + '">결제 확인</button>' : "";
     return '<div class="rrow' + (r.status === "cancelled" ? " cancelled" : "") + '" data-code="' + esc(r.code) + '" tabindex="0">'
       + '<div class="t">' + t + "</div>"
@@ -435,7 +438,7 @@
     endOptions(st, src.end_min != null ? +src.end_min : Math.min(st + 120, st + 1440));
     rf.customer_name.value = src.customer_name || ""; rf.phone.value = src.phone ? fmtPhone(src.phone) : "";
     rf.people.value = src.people != null ? src.people : "";
-    if (src.purpose && !Array.prototype.some.call(rf.purpose.options, function (o) { return o.value === src.purpose; })) { var op = document.createElement("option"); op.textContent = src.purpose; rf.purpose.appendChild(op); }
+    if (src.purpose && !Array.prototype.some.call(rf.purpose.options, function (o) { return o.value === src.purpose; })) { var op = document.createElement("option"); op.value = src.purpose; op.textContent = purposeText(src.purpose); rf.purpose.appendChild(op); }
     rf.purpose.value = src.purpose || ""; rf.channel.value = src.channel || (item ? "" : "kakao");
     rf.amount.value = item ? item.amount : (src.amount != null ? src.amount : "");
     rf.amount_note.value = src.amount_note || "";
@@ -678,7 +681,7 @@
         + (bookingLink.count > 1 ? '<p class="small muted">이 결제로 예약한 전체 ' + bookingLink.count + '회차의 예약자명이 함께 바뀝니다.</p>' : '')
         + '<button class="btn btn-primary btn-sm" type="submit">예약자명 저장</button><p class="small" id="dt-rename-status" role="status"></p></form>' : '')
       + '<div class="sec"><h3>예약자</h3>' + kv("이름 · 단체", esc(bookerLabel(r))) + kv("연락처", esc(r.phone || "")) + kv("인원", r.people != null ? esc(r.people + "명") + (room && r.people > room.max ? ' <span class="st bad">최대 ' + room.max + "명 초과</span>" : "") : "")
-      + kv("모임 목적", esc(r.purpose || "")) + kv("모임 내용", esc(bookingLink?.purpose_detail || ""))
+      + kv("모임 목적", esc(purposeText(r.purpose))) + kv("모임 내용", esc(bookingLink?.purpose_detail || ""))
       + kv("예약 경로", esc(CHL[r.channel] || "")) + kv("연결 문의", esc(r.inquiry_ref || "")) + "</div>"
       + '<div class="sec"><h3>결제</h3>' + kv("결제 금액", "<b>" + won(r.amount) + "</b>" + (r.list_amount != null && r.list_amount !== r.amount ? ' <small class="muted">요금표 ' + won(r.list_amount) + "</small>" : ""))
       + kv("금액 메모", esc(r.amount_note || "")) + kv("결제수단", pmTag(r.pay_method)) + kv("결제 상태", pstTag(r) + (r.paid_at ? ' <small class="muted">' + esc(kdateY(r.paid_at)) + " 결제</small>" : ""))
@@ -1146,7 +1149,7 @@
               return '<tr class="click' + (r.status === "cancelled" ? " cancelled" : "") + '" data-code="' + esc(r.code) + '">'
                 + "<td>" + esc(timeText(r)) + "<small>" + esc(dur(r.end_min - r.start_min)) + "</small></td>"
                 + "<td>" + esc(spaceName(r)) + "</td>"
-                + '<td><b class="nm">' + esc(bookerLabel(r)) + "</b>" + optionBadges(r) + "<small>" + esc([r.phone, r.purpose].filter(Boolean).join(" · ")) + "</small></td>"
+                + '<td><b class="nm">' + esc(bookerLabel(r)) + "</b>" + optionBadges(r) + "<small>" + esc([r.phone, purposeText(r.purpose)].filter(Boolean).join(" · ")) + "</small></td>"
                 + "<td>" + (r.people != null ? esc(r.people) + "명" : "—") + "</td>"
                 + '<td class="r"><b>' + (r.external ? externalAmount(r) : won(r.amount)) + "</b>" + (r.external && r.payment ? '<small>예약 전체' + (r.payment.refund_amount ? ' · 환불 ' + won(r.payment.refund_amount) : '') + '</small>' : r.refund_amount ? "<small>환불 " + won(r.refund_amount) + "</small>" : "") + "</td>"
                 + "<td>" + pmTag(r.pay_method) + "<br>" + pstTag(r) + (r.status === "cancelled" ? ' <span class="st bad">취소</span>' : "") + "</td>"
@@ -1168,7 +1171,7 @@
     var list = listFiltered(); if (!list.length) { toast("내려받을 예약이 없습니다."); return; }
     var cols = ["이용일", "요일", "시작", "종료", "이용 시간(분)", "공간", "예약자", "연락처", "인원", "모임 목적", "예약 경로", "요금표 금액", "결제 금액", "환불 금액", "매출", "결제수단", "결제 상태", "결제일", "예약 상태", "예약번호", "문의번호", "금액 메모", "메모", "등록 일시"];
     csvDownload("소셜팩토리_예약_" + ($("#ls-from").value || "처음") + "_" + ($("#ls-to").value || "이후") + ".csv", cols, list.map(function (r) {
-      return [r.date, DOW[dow(r.date)], hm(r.start_min), hm(r.end_min), r.end_min - r.start_min, spaceName(r), r.external && /^[=+@\-\t\r]/.test(r.customer_name) ? "'" + r.customer_name : r.customer_name, r.phone, r.people == null ? "" : r.people, r.purpose, CHL[r.channel] || "", r.list_amount == null ? "" : r.list_amount, r.external ? "" : r.amount, r.external ? "" : r.refund_amount || 0, r.external ? "" : net(r), PAYL[r.pay_method] || r.pay_method, (r.external ? "금액 미제공" : (PST[r.pay_status] || [r.pay_status])[0]), r.paid_at || "", r.status === "cancelled" ? "취소" : "예약 확정", r.code, r.inquiry_ref || "", r.amount_note || "", r.memo || "", r.created_at];
+      return [r.date, DOW[dow(r.date)], hm(r.start_min), hm(r.end_min), r.end_min - r.start_min, spaceName(r), r.external && /^[=+@\-\t\r]/.test(r.customer_name) ? "'" + r.customer_name : r.customer_name, r.phone, r.people == null ? "" : r.people, purposeText(r.purpose), CHL[r.channel] || "", r.list_amount == null ? "" : r.list_amount, r.external ? "" : r.amount, r.external ? "" : r.refund_amount || 0, r.external ? "" : net(r), PAYL[r.pay_method] || r.pay_method, (r.external ? "금액 미제공" : (PST[r.pay_status] || [r.pay_status])[0]), r.paid_at || "", r.status === "cancelled" ? "취소" : "예약 확정", r.code, r.inquiry_ref || "", r.amount_note || "", r.memo || "", r.created_at];
     }));
   });
 

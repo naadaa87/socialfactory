@@ -31,7 +31,7 @@
 .mk-net { border: 1px solid var(--line); border-radius: var(--r-lg); background: #fff; padding: 14px 16px 16px; margin: 0 0 12px; }
 .mk-net legend { font-weight: 700; padding: 0 6px; }
 .mk-spaces { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.mk-warn-pub { background: var(--amber-bg); border: 1px solid var(--amber-line); color: var(--amber); border-radius: var(--r-lg); padding: 10px 14px; font-size: 13px; margin-bottom: 12px; }
+.mk-warn-pub { color: var(--amber); font-size: 13px; margin-bottom: 12px; }
 @media (max-width: 900px) {
   #view-meet .mk-tiles, .mk-tiles4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .mk-links { grid-template-columns: 1fr; }
