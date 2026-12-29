@@ -25,7 +25,7 @@ export const BOOKING_TEMPLATES = {
 // 출입 비밀번호 안내를 넣은 예약 확정 알림. 카카오 승인 후 BOOKING_ALIMTALK_CONFIRMED_DOOR 에 코드를 넣으면
 // 승인 본문·버튼 일치를 확인한 뒤에만 자동으로 바꿔 보냅니다. 그 전에는 기존 승인본(UN_4601)을 그대로 씁니다.
 export const BOOKING_DOOR_TEMPLATES = {
-  confirmed:template('공간대관 예약 확정','소셜팩토리_공간대관_예약확정_출입안내_v1','BOOKING_ALIMTALK_CONFIRMED_DOOR','',
+  confirmed:template('공간대관 예약 확정','소셜팩토리_공간대관_예약확정_출입안내_v2','BOOKING_ALIMTALK_CONFIRMED_DOOR','',
     '결제가 완료되어 예약이 확정되었습니다.\n\n'+schedule+'\n이용 인원: #{인원}명\n결제금액: #{결제금액}원\n\n'+DOOR_NOTICE+'\n\n입실 및 이용 안내는 예약 상세에서 확인해 주세요.',
     {button:[buttons.button[0],DOOR_BUTTON]})
 };

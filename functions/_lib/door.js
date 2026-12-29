@@ -15,7 +15,7 @@ export const DOOR_EARLY_MINUTES = 60;
 export const DOOR_URL = "https://socialfactory.co.kr/door?k=#{출입키}";
 export const DOOR_BUTTON = { name: "출입 비밀번호 보기", linkType: "WL", linkMo: DOOR_URL, linkPc: DOOR_URL };
 // 알림톡 본문에 들어가는 고정 안내 (변수 없음). 카카오 승인본과 글자 하나까지 같아야 합니다.
-export const DOOR_NOTICE = "■ 출입 안내\n10:00~18:00에는 출입문이 열려 있어 자유롭게 입장하실 수 있습니다.\n그 외 시간(18:00~다음 날 10:00)에는 아래 [출입 비밀번호 보기]에서 비밀번호를 확인하고 입장해 주세요.\n비밀번호는 이용 시작 1시간 전부터 이용 종료 시각까지 확인하실 수 있습니다.";
+export const DOOR_NOTICE = "■ 출입 안내\n10:00~18:00에는 출입문이 열려 있어 자유롭게 입장하실 수 있습니다.\n\n그 외 시간(18:00~다음 날 10:00)에는 아래 [출입 비밀번호 보기]에서 비밀번호를 확인하고 입장해 주세요.\n\n비밀번호는 이용 시작 1시간 전부터 이용 종료 시각까지 확인하실 수 있습니다.";
 
 const CODE_PATTERN = /^[0-9*#]{4,16}$/;
 const KEY_PATTERN = /^([pqb])([A-Za-z0-9-]{1,40})\.([A-Za-z0-9_-]{22})$/;

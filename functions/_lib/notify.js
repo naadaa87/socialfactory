@@ -47,12 +47,12 @@ export const TEMPLATES = {
 const guide = { name: "이용 안내", linkType: "WL", linkMo: "https://socialfactory.co.kr/guide", linkPc: "https://socialfactory.co.kr/guide" };
 export const DOOR_TEMPLATES = {
   purchase: {
-    title: "구매 완료", env: "ALIMTALK_TPL_PURCHASE_DOOR", code: "", name: "소셜팩토리_이용권_구매완료_출입안내_v1",
+    title: "구매 완료", env: "ALIMTALK_TPL_PURCHASE_DOOR", code: "", name: "소셜팩토리_이용권_구매완료_출입안내_v2",
     text: "[소셜팩토리 건대] 이용권 구매 완료\n\n이용권이 정상적으로 등록되었습니다.\n\n■ 구매 상품: #{이용권}\n■ 결제 금액: #{금액}원\n■ 이용 시작: #{시작일시}\n■ 이용 종료: #{종료일시}\n\n" + DOOR_NOTICE + "\n\n공간 이용 방법과 시설 안내는 아래 이용 안내를 통해 확인 부탁드립니다.",
     buttons: { button: [DOOR_BUTTON, guide] }
   },
   website_purchase: {
-    title: "구매 완료", env: "ALIMTALK_TPL_WEBSITE_PURCHASE_DOOR", code: "", name: "소셜팩토리_홈페이지_구매완료_출입안내_v1",
+    title: "구매 완료", env: "ALIMTALK_TPL_WEBSITE_PURCHASE_DOOR", code: "", name: "소셜팩토리_홈페이지_구매완료_출입안내_v2",
     text: "[소셜팩토리 건대] 이용권 구매 완료\n\n이용권이 정상적으로 등록되었습니다.\n\n■ 주문번호: #{주문번호}\n■ 구매 상품: #{이용권}\n■ 결제 금액: #{금액}원\n■ 이용 시작: #{시작일시}\n■ 이용 종료: #{종료일시}\n\n" + DOOR_NOTICE + "\n\n아래 버튼에서 주문을 확인하고 이용 시작 전에 시간을 변경할 수 있습니다.\n공간 이용 방법은 이용 안내 버튼에서 확인해 주세요.",
     buttons: { button: [TEMPLATES.website_purchase.buttons.button[0], DOOR_BUTTON, guide] }
   }
