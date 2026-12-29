@@ -971,13 +971,16 @@
       BD.items = remember(j.results);
       renderSpacecloudStatus(j.spacecloud);
       if (BD.mode === "day") drawDay(); else drawMonth();
-      BD.renderedKey = key;
+      BD.renderedKey = key; BD.failures = 0;
     }).catch(function (e) {
       if (seq !== BD.requestSeq || (controller && controller.signal.aborted)) return;
       if (guard(e)) return;
       // A failed background refresh must not erase a usable calendar.
       if (BD.renderedKey === key) { toast(e.message); return; }
       BD.renderedKey = null;
+      // 화면이 비어 있을 때만 잠시 뒤 스스로 다시 불러온다. 계속 실패하면 간격을 늘린다.
+      BD.failures = (BD.failures || 0) + 1;
+      setTimeout(function () { if (seq === BD.requestSeq && CUR === "board" && !document.hidden) loadBoard(); }, Math.min(60000, 5000 * Math.pow(2, BD.failures - 1)));
       box.innerHTML = emptyMsg(e.message || "불러오지 못했습니다.") + '<button type="button" class="btn" data-board-retry>다시 불러오기</button>';
     }).then(function () {
       if (BD.pending === pending) { BD.pending = null; BD.controller = null; }

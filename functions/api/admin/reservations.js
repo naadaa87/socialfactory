@@ -140,7 +140,6 @@ async function conflicts(env, v, exceptCode) {
 export async function onRequestGet({ request, env, waitUntil }) {
   const deny = await adminGate(request, env); if (deny) return deny;
   // Expiry/payment maintenance runs independently on the worker, not on calendar reads.
-  if(syncEnabled(env))await ensureBookingSchema(env);
   const u = new URL(request.url), p = (k, n = 40) => clean(u.searchParams.get(k) || "", n);
   const where = [], args = [];
   const add = (sql, val) => { args.push(val); where.push(sql.replace("?", "?" + args.length)); };
@@ -161,18 +160,35 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const q = p("q", 60).replace(/-/g, "");
   if (q) { args.push("%" + q + "%"); const n = args.length; where.push(`(customer_name LIKE ?${n} OR REPLACE(phone, '-', '') LIKE ?${n} OR REPLACE(code, '-', '') LIKE ?${n} OR memo LIKE ?${n} OR inquiry_ref LIKE ?${n})`); }
   const sql = `SELECT ${COLS} FROM reservations` + (where.length ? " WHERE " + where.join(" AND ") : "") + " ORDER BY date ASC, start_min ASC, id ASC LIMIT 3000";
-  try {
+  let step;
+  const read = async () => {
+    step='예약 표 준비';
+    if(syncEnabled(env))await ensureBookingSchema(env);
+    step='예약 목록';
     const {results}=await env.DB.prepare(sql).bind(...args).all();
+    step='외부 일정';
     const external=code && !/^SC[1-5]-[a-f0-9]{16}$/.test(code) && !(results||[]).some(row=>row.channel==='spacecloud')
       ?null:await loadCalendarDisplay(env,{from:isIsoDate(from)?from:undefined,to:isIsoDate(to)?to:undefined,waitUntil});
     const rows = mergeCalendarRows(results || [], external ? filterExternal(external.results, u.searchParams) : [],
       { info: external?.info, sourceRows: external?.results || [] });
     const sourceRows = external?.results || [];
+    step='결제 연결';
     const payments = await attachCalendarPayments(env,rows,{adminSourceRows:sourceRows,sourceRows});
+    step='연동 상태';
     const linked = await attachSourceSync(env,await adminReservationSyncStatus(env,payments),sourceRows);
     if(code && linked[0] && !linked[0].external)linked[0]={...linked[0],booking_link:await bookingLinked(env,code)};
     return json({ ok: true, today: kstToday(), results: linked, spacecloud: external && external.info });
-  } catch (e) { console.error("res-get", e && e.message); return json({ ok: false, error: "db-error" }, 500); }
+  };
+  // The first read on a new server also prepares every table. Reading is repeatable,
+  // so one brief database error must not blank the calendar.
+  for (let attempt = 1; ; attempt++) {
+    try { return await read(); }
+    catch (e) {
+      console.error("res-get", step, e && e.message);
+      if (attempt < 2) { await new Promise(resolve => setTimeout(resolve, 300)); continue; }
+      return json({ ok: false, error: "db-error", step, message: `예약을 불러오지 못했습니다. 잠시 뒤 다시 불러와 주세요. (확인 단계: ${step})` }, 500);
+    }
+  }
 }
 
 export async function onRequestPost({ request, env }) {
