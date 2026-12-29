@@ -127,6 +127,7 @@
       var bookings=results[0],payments=results[1];rows=bookings.results || [];ready=!!payments.ready;syncEnabled=!!(bookings.sync && bookings.sync.enabled);syncReady=!!(bookings.sync && bookings.sync.ready);
       var sellerName=payments.account==='gu'?'지유공간개발':'블랭크';
       $('#payapp-ready').textContent=ready?'새 청구는 '+sellerName+' 계정으로 발급합니다. 기존 청구의 결제·환불은 발급 당시 계정으로 처리합니다.':sellerName+' 페이앱 연결 설정을 확인해 주세요. PAYAPP_ACTIVE_ACCOUNT와 해당 계정의 판매자 ID·연동 KEY/VALUE·결제 KEY, PAYAPP_SITE_URL이 필요합니다.';
+      if($('#payapp-ready').classList)$('#payapp-ready').classList.toggle('bad',!ready||syncEnabled&&!syncReady);
       if(payments.account==='gu' && !payments.legacyConfigured)$('#payapp-ready').textContent+=' 기존 블랭크 거래의 결제·환불 처리를 위해 구 계정 설정도 유지해 주세요.';
       $('#office-invoice-submit').disabled=!ready;
       if(syncEnabled)$('#payapp-ready').textContent+=' '+(syncReady?'공간대관은 외부 시간 확보 후 결제 링크를 준비합니다.':'스페이스클라우드 자동 일정 확인 연결을 점검해 주세요. 확인 전에는 결제가 진행되지 않습니다.');

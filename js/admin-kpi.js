@@ -341,13 +341,13 @@
     Array.prototype.forEach.call(document.querySelectorAll("#kpi-presets [data-preset]"), function (b) { b.classList.toggle("on", b.dataset.preset === state.preset); });
     Array.prototype.forEach.call(document.querySelectorAll("#kpi-basis [data-basis]"), function (b) { b.classList.toggle("on", b.dataset.basis === state.basis); });
     var serial = ++state.loading;
-    $("#kpi-body").setAttribute("aria-busy", "true"); $("#kpi-status").textContent = "KPI를 계산하고 있습니다…"; $("#kpi-status").hidden = false;
+    $("#kpi-body").setAttribute("aria-busy", "true"); $("#kpi-status").textContent = "KPI를 계산하고 있습니다…"; $("#kpi-status").hidden = false; $("#kpi-status").classList.remove("bad");
     return api("/api/admin/kpi?from=" + state.from + "&to=" + state.to + "&basis=" + state.basis).then(function (d) {
       if (serial !== state.loading) return;
       state.data = d; $("#kpi-status").hidden = true; $("#kpi-body").hidden = false; render();
     }).catch(function (e) {
       if (serial !== state.loading || A.guard(e)) return;
-      $("#kpi-status").textContent = (e.data && e.data.message) || e.message;
+      $("#kpi-status").textContent = (e.data && e.data.message) || e.message; $("#kpi-status").classList.add("bad");
     }).finally(function () { if (serial === state.loading) $("#kpi-body").setAttribute("aria-busy", "false"); });
   }
   function csv() {

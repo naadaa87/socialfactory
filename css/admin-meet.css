@@ -3,7 +3,8 @@
 #view-meet .mk-tabs { margin-bottom: 14px; }
 #view-meet .bad, #dr-mk-view .bad { color: var(--red); }
 #view-meet .mk-row { cursor: pointer; }
-#view-meet .mk-row:hover td { background: var(--blue-25); }
+#view-meet .mk-row td:nth-child(3) { white-space: nowrap; }
+#view-meet .mk-row:hover td { background: #FAFBFD; }
 #view-meet .mk-row td b { display: block; }
 #view-meet .mk-acts { white-space: nowrap; }
 #view-meet .mk-acts .btn + .btn { margin-left: 4px; }
@@ -13,10 +14,10 @@
 .mk-qr { width: 120px; height: 120px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-lg); background: #fff; }
 .mk-qr svg { width: 100%; height: 100%; display: block; }
 .mk-link-list { display: grid; gap: 12px; min-width: 0; }
-.mk-link-list .lbl { display: block; font-weight: 700; font-size: 12.5px; margin-bottom: 4px; }
+.mk-link-list .lbl { display: block; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
 .mk-link-list .note { margin: 4px 0 0; }
 .mk-copyrow { display: flex; gap: 6px; }
-.mk-copyrow .input { flex: 1; min-width: 0; font-size: 12.5px; background: var(--bg); }
+.mk-copyrow .input { flex: 1; min-width: 0; font-size: 13px; background: var(--bg); }
 .mk-tiles4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .mk-edit { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
 .mk-edit h3 { font-size: 16px; margin-bottom: 10px; }
@@ -28,7 +29,7 @@
 .mk-room-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .mk-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
 .mk-net { border: 1px solid var(--line); border-radius: var(--r-lg); background: #fff; padding: 14px 16px 16px; margin: 0 0 12px; }
-.mk-net legend { font-weight: 800; padding: 0 6px; }
+.mk-net legend { font-weight: 700; padding: 0 6px; }
 .mk-spaces { display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .mk-warn-pub { background: var(--amber-bg); border: 1px solid var(--amber-line); color: var(--amber); border-radius: var(--r-lg); padding: 10px 14px; font-size: 13px; margin-bottom: 12px; }
 @media (max-width: 900px) {
