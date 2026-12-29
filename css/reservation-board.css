@@ -101,3 +101,13 @@ main{padding:30px 2.6vw 0;display:grid;grid-template-columns:minmax(0,43fr) minm
 
 /* 휴대폰으로 볼 때: 10px 이하 글자를 읽을 수 있게 키우고, 안내 멈춤 버튼을 누르기 쉽게 */
 @media(max-width:520px){.brand small{font-size:11px}.eyebrow{font-size:11px;letter-spacing:1.4px}.map-caption,.map-caption small{font-size:12px}.map-heading{flex-wrap:wrap;row-gap:8px}.map-heading h2{white-space:nowrap}.tour-controls{font-size:12px}.tour-controls button{font-size:12px;padding:8px 12px;min-height:36px;white-space:nowrap}.room-identity small,.slot small,.badge,.day-top span,.day-item time,.empty-sub{font-size:11.5px}.slot time{font-size:12px}.empty{font-size:13px}.schedule-bottom,footer{font-size:11.5px}.room-photo .eyebrow{font-size:10px}.pin>span{font-size:11px}.preview-bar{font-size:12px}}
+
+/* 스터디카페: 예약하는 방이 아니라 자동 안내와 상관없이 늘 같은 자리에 표시한다. */
+.map-zones .cafe-zone{fill:var(--green);stroke:var(--green);opacity:1}
+.cafe-mark{position:absolute;z-index:2;left:var(--x);top:var(--y);transform:translate(-50%,-50%);padding:6px 11px;border:2px solid #fff;border-radius:8px;background:var(--green);color:#fff;text-align:center;line-height:1.2;white-space:nowrap;box-shadow:0 2px 10px #14245333}
+.cafe-mark b{display:block;font-size:15px;font-weight:800;letter-spacing:-.4px}
+.cafe-mark small{display:block;margin-top:2px;font-size:11px;font-weight:600}
+.cafe-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:5px}
+@media(min-width:1700px){.cafe-mark b{font-size:18px}.cafe-mark small{font-size:12px}}
+@media(min-width:1100px) and (max-height:850px){.cafe-mark{padding:4px 8px}.cafe-mark b{font-size:13px}.cafe-mark small{font-size:10px}}
+@media(max-width:800px){.cafe-mark{left:54%;top:36%;padding:4px 7px;border-radius:6px}.cafe-mark b{font-size:12px}.cafe-mark small{display:none}}

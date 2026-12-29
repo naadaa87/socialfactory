@@ -7,7 +7,7 @@
   <meta name="referrer" content="same-origin">
   <title>오늘의 예약 안내 | 소셜팩토리 건대</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/css/reservation-board.css?v=20261228-pin-label">
+  <link rel="stylesheet" href="/css/reservation-board.css?v=20261229-study-cafe">
   <script type="module" src="/js/reservation-board.js?v=20261206-room-photo"></script>
 </head>
 <body>
@@ -24,22 +24,24 @@
       <div class="room-guide" id="room-guide"><strong id="guide-room">1번룸</strong><div><b><span id="guide-arrow" aria-hidden="true">←</span> 주출입구에서 <span id="guide-direction">왼쪽 복도</span></b><span id="guide-location">지도 아래쪽 가운데</span></div></div>
       <div class="tour-progress" role="progressbar" aria-label="다음 방 안내까지 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="tour-progress"></span></div>
       <div class="floor-map">
-        <img src="/images/aerial/03-overhead.webp" width="1600" height="900" alt="4층 조감도. 주출입구 오른쪽은 휴게 공간과 5번룸, 왼쪽 복도를 따라 1·2·3·4번룸이 있습니다.">
+        <img src="/images/aerial/03-overhead.webp" width="1600" height="900" alt="4층 조감도. 주출입구 오른쪽은 휴게 공간과 5번룸, 왼쪽 복도를 따라 1·2·3·4번룸이 있습니다. 스터디카페는 지도 위쪽 가운데, 왼쪽 복도 초입에 있습니다.">
         <svg class="map-zones" viewBox="0 0 1600 900" aria-hidden="true">
           <rect data-zone="r1" x="475" y="532" width="286" height="232" rx="12"/>
           <rect data-zone="r2" x="117" y="551" width="347" height="212" rx="12"/>
           <rect data-zone="r3" x="120" y="416" width="335" height="129" rx="12"/>
           <rect data-zone="r4" x="118" y="94" width="346" height="316" rx="12"/>
           <rect data-zone="r5" x="1075" y="233" width="308" height="354" rx="12"/>
+          <rect class="cafe-zone" x="652" y="84" width="298" height="346" rx="12"/>
         </svg>
         <button class="pin" data-room="r1" style="--x:37.9%;--y:71.5%" aria-label="1번룸 위치와 예약 보기"><b>1</b><span>1번룸</span></button>
         <button class="pin" data-room="r2" style="--x:17.9%;--y:72.9%" aria-label="2번룸 위치와 예약 보기"><b>2</b><span>2번룸</span></button>
         <button class="pin" data-room="r3" style="--x:16.3%;--y:53.1%" aria-label="3번룸 위치와 예약 보기"><b>3</b><span>3번룸</span></button>
         <button class="pin" data-room="r4" style="--x:19.1%;--y:26.9%" aria-label="4번룸 위치와 예약 보기"><b>4</b><span>4번룸</span></button>
         <button class="pin" data-room="r5" style="--x:76.2%;--y:46.7%" aria-label="5번룸 위치와 예약 보기"><b>5</b><span>5번룸</span></button>
+        <span class="cafe-mark" style="--x:50.1%;--y:21.5%"><b>스터디카페</b><small>24시간 코워킹</small></span>
         <span class="entry" style="--x:64.2%;--y:85%"><b>↑ 주출입구</b><small>이곳을 기준으로 찾으세요</small></span>
       </div>
-      <div class="map-caption"><span><i class="blue-dot"></i>파란색으로 표시된 공간이 지금 안내하는 방입니다</span><small>홈페이지 조감도 기준 · 가구 배치는 예시</small></div>
+      <div class="map-caption"><span><i class="blue-dot"></i>파란색으로 표시된 공간이 지금 안내하는 방입니다</span><span><i class="cafe-dot"></i>스터디카페 · 왼쪽 복도 초입</span><small>홈페이지 조감도 기준 · 가구 배치는 예시</small></div>
       <div class="room-photo" id="room-photo"><img id="room-image" src="/images/space/room-1-20261030-01-sm.webp" alt="1번룸 내부" style="object-position:50% 65%"><div><span class="eyebrow">YOUR ROOM</span><h3 id="photo-title">1번룸</h3><p id="photo-description">주출입구에서 왼쪽 복도 · 최대 36명</p></div><span class="photo-number" id="photo-number">01</span></div>
     </section>
     <section class="reservations" aria-labelledby="schedule-title">
