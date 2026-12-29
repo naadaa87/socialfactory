@@ -10,6 +10,14 @@ main{padding:30px 2.6vw 0;display:grid;grid-template-columns:minmax(0,43fr) minm
 @media(max-width:1150px){.welcome p{position:static}.welcome p br{display:none}.column-labels,.room-row{grid-template-columns:85px 1fr 1fr;padding-left:15px;padding-right:15px;gap:9px}.room-identity{gap:7px}.room-identity .number{width:28px;height:30px;font-size:16px}.room-identity h3{font-size:15px}.slot strong{font-size:18px}.slot+.slot{padding-left:10px}.photo-number{display:none}.room-photo img{width:85px;height:70px}.map-heading span{display:none}.wayfinding{padding:24px}.schedule-heading h2{font-size:21px}.count{font-size:10px}.clock{gap:12px;font-size:13px}.clock strong{font-size:28px}.header-title{display:none}.schedule-bottom{flex-wrap:wrap}}
 @media(max-width:800px){.board-header{height:80px;padding:0 20px}.brand{font-size:17px;gap:8px}.brand img{width:30px;height:30px}.brand small{font-size:10px}.clock{gap:10px}.clock>span{display:none}main{grid-template-columns:1fr;padding:20px 16px 0;gap:20px}.wayfinding{order:2}.reservations{order:1}.day-schedule{order:3}.welcome h1{font-size:32px}.welcome h1 br{display:none}.welcome p{font-size:13px}.floor-map{margin:12px -10px 0}.room-photo img{width:110px}.photo-number{display:block}.day-items{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.day-heading>div:first-child{display:block}.day-heading h2{margin-bottom:5px}.day-schedule{padding:20px}.day-items>.day-item:last-child:nth-child(odd){grid-column:1/-1}.preview-bar{padding:8px 16px;font-size:10px}.schedule-heading h2{font-size:24px}.column-labels,.room-row{grid-template-columns:82px minmax(0,1fr) minmax(0,1fr)}.slot strong{font-size:17px}.slot time{font-size:11px}.room-row{padding-top:16px;padding-bottom:16px}.empty{font-size:12px}.empty-sub{font-size:10px}footer{padding:20px 16px;flex-direction:column;gap:5px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+/* 안내판에서는 기존 화면 비율과 상태 색을 유지한다. */
+:root{--blue:#2855E8;--ink:#18233A;--muted:#5B6578;--paper:#F7F8FA;--line:#E4E8EF}
+.board-header{box-shadow:0 3px 14px #18233a05}
+.board-header .clock,.room-row,.day-schedule{font-variant-numeric:tabular-nums}
+.wayfinding,.day-schedule{border-color:var(--line);box-shadow:0 6px 22px #18233a05}
+.welcome h1,.schedule-heading h2,.day-heading h2{letter-spacing:-.045em}
+.room-guide,.day-schedule,.room-photo{border-radius:16px}
 /* Landscape signage: keep all five rooms and the daily strip on one screen. */
 @media(min-width:1200px){
   .board-header{height:88px}main{padding-top:24px;gap:22px}.wayfinding{padding:24px}.welcome h1{font-size:34px;line-height:1.25;margin:12px 0 14px;letter-spacing:-1.5px}.welcome h1 br{display:none}.welcome p{position:static;font-size:13px;line-height:1.6}.welcome p br{display:none}.eyebrow{font-size:10px}.map-heading{margin-top:18px}.map-heading h2{font-size:17px}.map-heading span{font-size:11px}.floor-map{max-width:600px;margin:8px auto 0}.map-caption{font-size:11px;margin:6px 0 12px;gap:4px 12px}.map-caption small{font-size:10px}.room-photo{padding-top:14px}.room-photo img{width:108px;height:68px}.room-photo h3{font-size:22px;margin:5px 0}.room-photo p{font-size:12px}.room-photo .eyebrow{font-size:9px}.photo-number{font-size:42px}.room-list{flex:0;gap:10px}.room-row{padding:12px 24px;min-height:96px}.schedule-heading{margin-bottom:20px}.schedule-heading h2{font-size:28px}.slot strong{font-size:24px;margin:6px 0 2px}.slot time{font-size:15px}.badge{font-size:11px;padding:3px 6px}.room-identity h3{font-size:19px}.room-identity small{font-size:11px}.room-identity .number{width:38px;height:38px;font-size:22px}.day-schedule{padding:17px 26px}.day-items{margin-top:12px;min-height:53px}.day-heading h2{font-size:18px}.day-heading span{font-size:12px}.day-item{gap:4px}.day-item>strong{font-size:19px}.day-top b{font-size:14px}.day-top span,.day-item time{font-size:12px}footer{font-size:11px;padding-top:14px;padding-bottom:16px}
@@ -37,7 +45,8 @@ main{padding:30px 2.6vw 0;display:grid;grid-template-columns:minmax(0,43fr) minm
 .pin>span{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:4px;padding:3px 7px;border-radius:5px;background:white;color:#30446d;box-shadow:0 1px 7px #18243b21;font-family:inherit;font-size:12px;font-weight:750;white-space:nowrap;letter-spacing:-.3px}
 .floor-map .pin.selected{z-index:3;transform:translate(-50%,-50%) scale(1.17);background:var(--blue);color:white;border-color:white;box-shadow:0 0 0 4px var(--blue),0 0 0 11px #2852ed27,0 4px 18px #18243b40}
 .pin.selected>span{background:var(--blue);color:white;font-size:14px;padding:4px 9px;box-shadow:0 3px 12px #18243b30}
-.pin[data-room="r3"]>span{left:calc(100% + 7px);top:50%;transform:translateY(-50%);margin-top:0}
+/* 4번룸 이름표를 아래에 두면 3번룸 번호를 가려서 둘 다 오른쪽에 둡니다 */
+.pin:is([data-room="r3"],[data-room="r4"])>span{left:calc(100% + 7px);top:50%;transform:translateY(-50%);margin-top:0}
 .entry{z-index:4;background:#172741;border:2px solid white;box-shadow:0 2px 12px #18243b33;text-align:center;font-size:14px;padding:6px 12px;line-height:1.2}
 .entry b{display:block}.entry small{display:block;font-size:9px;font-weight:500;margin-top:4px;color:#d4e0f5}
 .room-row.selected{background:#edf2ff;border:2px solid var(--blue);box-shadow:0 4px 15px #2852ed12}
@@ -92,3 +101,13 @@ main{padding:30px 2.6vw 0;display:grid;grid-template-columns:minmax(0,43fr) minm
 
 /* 휴대폰으로 볼 때: 10px 이하 글자를 읽을 수 있게 키우고, 안내 멈춤 버튼을 누르기 쉽게 */
 @media(max-width:520px){.brand small{font-size:11px}.eyebrow{font-size:11px;letter-spacing:1.4px}.map-caption,.map-caption small{font-size:12px}.map-heading{flex-wrap:wrap;row-gap:8px}.map-heading h2{white-space:nowrap}.tour-controls{font-size:12px}.tour-controls button{font-size:12px;padding:8px 12px;min-height:36px;white-space:nowrap}.room-identity small,.slot small,.badge,.day-top span,.day-item time,.empty-sub{font-size:11.5px}.slot time{font-size:12px}.empty{font-size:13px}.schedule-bottom,footer{font-size:11.5px}.room-photo .eyebrow{font-size:10px}.pin>span{font-size:11px}.preview-bar{font-size:12px}}
+
+/* 스터디카페: 예약하는 방이 아니라 자동 안내와 상관없이 늘 같은 자리에 표시한다. */
+.map-zones .cafe-zone{fill:var(--green);stroke:var(--green);opacity:1}
+.cafe-mark{position:absolute;z-index:2;left:var(--x);top:var(--y);transform:translate(-50%,-50%);padding:6px 11px;border:2px solid #fff;border-radius:8px;background:var(--green);color:#fff;text-align:center;line-height:1.2;white-space:nowrap;box-shadow:0 2px 10px #14245333}
+.cafe-mark b{display:block;font-size:15px;font-weight:800;letter-spacing:-.4px}
+.cafe-mark small{display:block;margin-top:2px;font-size:11px;font-weight:600}
+.cafe-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);margin-right:5px}
+@media(min-width:1700px){.cafe-mark b{font-size:18px}.cafe-mark small{font-size:12px}}
+@media(min-width:1100px) and (max-height:850px){.cafe-mark{padding:4px 8px}.cafe-mark b{font-size:13px}.cafe-mark small{font-size:10px}}
+@media(max-width:800px){.cafe-mark{left:54%;top:36%;padding:4px 7px;border-radius:6px}.cafe-mark b{font-size:12px}.cafe-mark small{display:none}}

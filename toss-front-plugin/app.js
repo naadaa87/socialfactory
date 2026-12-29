@@ -262,16 +262,27 @@
   }
 
   /* ---------- 대기 화면 ---------- */
+  var idleText = null, idleVersion = -1, idleLoading = false;
+  function drawIdle() {
+    idleVersion = render("renderIdlePage", UI.idlePage(idleText, afterIdleTap(startPurchase, 40), afterIdleTap(startLookup)));
+  }
+  // 어드민에서 저장한 첫 화면 문구를 읽습니다. 실패하면 마지막 문구로 계속 영업합니다.
+  function refreshIdle() {
+    if (!token || idleLoading || idleVersion !== screenVersion) return;
+    idleLoading = true;
+    api("/api/kiosk/idle").then(function (j) {
+      var next = UI.normalizeIdle(j.idle);
+      if (JSON.stringify(next) === JSON.stringify(UI.normalizeIdle(idleText))) return;
+      idleText = next;
+      // 손님이 이미 버튼을 눌렀거나 다른 화면이면 다음에 첫 화면으로 돌아올 때 적용합니다.
+      if (idleVersion === screenVersion && !idleTapAction) drawIdle();
+    }).catch(function () {}).finally(function () { idleLoading = false; });
+  }
   function renderIdle() {
     staffToken = null;
     flushLogs();
-    render("renderIdlePage", {
-      type: "twoButton",
-      title: { text1: CFG.storeName || "소셜팩토리", text2: "오늘도, 편하게" },
-      description: { text: "24시간 코워킹 · 스터디 라운지", subText: "첫 이용권은 바로 시작해요" },
-      primaryButton: { text: "이용권 구매", onClick: afterIdleTap(startPurchase, 40) },
-      secondaryButton: { text: "내 이용권 확인", onClick: afterIdleTap(startLookup) }
-    });
+    drawIdle();
+    refreshIdle();
     recoverPending();
   }
 
@@ -687,5 +698,7 @@
   /* ---------- 시작 ---------- */
   if (!sdk || !UI) { document.getElementById("app").textContent = "화면을 불러오지 못했어요. 플러그인 파일을 확인해 주세요."; return; }
   installTouchFeedback();
+  // 손님 없이 첫 화면에 머물러 있어도 바뀐 문구를 5분 안에 반영합니다.
+  if (typeof setInterval === "function") setInterval(refreshIdle, 300000);
   sget(K_TOKEN).then(function (t) { token = t; if (token) renderIdle(); else renderPair(); });
 })();

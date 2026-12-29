@@ -11,7 +11,7 @@ export class CalendarReadError extends ReviewRequired {
 const stageLabels = {
   'open-room':'호스트 달력 열기', 'read-initial':'호스트 일정 조회', 'verify-owned':'기존 시간 확보 확인',
   'verify-public-available':'고객용 예약 가능 시간 조회', 'read-before-change':'변경 전 일정 조회',
-  'create-owned':'외부 시간 확보 요청', 'remove-owned':'외부 시간 해제 요청',
+  'create-owned':'외부 시간 확보 요청', 'create-unopened':'아직 열리지 않은 날짜의 시간 미리 확보', 'remove-owned':'외부 시간 해제 요청',
   'read-after-block':'확보 후 일정 조회', 'read-after-release':'해제 후 일정 조회',
   'verify-public-block':'고객용 달력에 차단 반영 확인', 'verify-public-release':'고객용 달력에 해제 반영 확인'
 };
@@ -80,7 +80,7 @@ export function inspectRecords(records, segment, replacements=[]) {
 
 export async function executeJob(rawJob, driver, heartbeat) {
   const job = planJob(rawJob), receipt = {marker:job.marker,room:job.room,date:job.date,start_min:job.start_min,end_min:job.end_min,segments:job.segments};
-  let writeAttempted=false,retriedRead=false,phase='open-room';
+  let writeAttempted=false,submitted=0,retriedRead=false,phase='open-room';
   const observationTimes=[];
   async function readAgain(read,{host=false}={}) {
     try { return await read(); }
@@ -174,7 +174,7 @@ export async function executeJob(rawJob, driver, heartbeat) {
       } else {
         if(current.conflicts.length)throw new ReviewRequired('작업 도중 다른 예약이 확인되었습니다. 결제를 보류합니다.');
         if(!current.own) {
-          phase='create-owned';await heartbeat();writeAttempted=true;await driver.createSegment(segment);
+          phase='create-owned';await heartbeat();writeAttempted=true;await driver.createSegment(segment);submitted++;
         }
       }
       if(!grouped) {
@@ -214,6 +214,7 @@ export async function executeJob(rawJob, driver, heartbeat) {
     receipt[job.action === 'release' ? 'verified_released' : 'verified_blocked']=true;
     return {status:'succeeded',receipt};
   } catch (error) {
+    if(phase==='create-owned' && error?.notSubmitted===true && !submitted){phase='create-unopened';writeAttempted=false;}
     driver.reportReview?.({phase,kind:error?.name || 'Error',reason:error instanceof ReviewRequired ? error.message : error instanceof TypeError || error?.name==='TimeoutError' ? String(error.message).split('\n')[0].replace(/https?:\/\/\S+/g,'[url]').slice(0,160) : null});
     // The UI may have accepted a write before a timeout. Never blindly retry or delete on uncertainty.
     const reason = error instanceof CalendarReadError ? readIssueLabels.get(error.kind)

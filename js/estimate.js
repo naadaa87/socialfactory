@@ -62,7 +62,7 @@
     (PR.options || []).forEach(function (o) {
       if (o.key === "laptop") {
         var q = Math.max(0, Math.min(10, parseInt(form.elements["opt-laptop"].value, 10) || 0));
-        if (q) { var v = q * (o.price || 0); sum += v; list.push({ key: o.key, name: o.name + " " + q + o.unit, amount: v, text: won(v) }); }
+        if (q) { var v = q * (o.price || 0); sum += v; list.push({ key: o.key, quantity: q, name: o.name + " " + q + o.unit, amount: v, text: won(v) }); }
       } else if (form.elements["opt-" + o.key] && form.elements["opt-" + o.key].checked) {
         list.push({ key: o.key, name: o.name, amount: 0, text: o.price === 0 ? "무료" : (o.note || "별도 안내") });
       }
@@ -247,7 +247,12 @@
         var purposes = {"강연 · 세미나":"seminar","수업 · 교육":"education","회의 · 면접":"meeting","스터디":"study","워크숍 · 팀빌딩":"workshop","상영 · 촬영":"shooting"};
         booking.set("purpose", purposes[s.type] || "other"); booking.set("purpose_detail", s.type);
       }
-      var requestedOptions = options().list.map(function (item) { return item.name; });
+      var requestedOptions = options().list.filter(function (item) {
+        // The booking form charges one laptop; further units stay a request for staff.
+        if (item.key !== "laptop") return true;
+        booking.set("laptop", "1");
+        return item.quantity > 1;
+      }).map(function (item) { return item.key === "laptop" ? item.name + "(이 중 1대는 예약 화면에서 선택)" : item.name; });
       if (requestedOptions.length) booking.set("requests", "추가 요청: " + requestedOptions.join(", ") + ". 가능 여부와 별도 금액 안내를 요청합니다.");
       actionUrl = "/booking?" + booking.toString();
       disabled = !r || !validRoomTime(s) || !form.elements.date.validity.valid;
@@ -255,7 +260,7 @@
       if (s.hours < MIN_HOURS) { actionText = "온라인 예약은 " + duration(MIN_HOURS) + "부터 가능합니다"; shortText = "최소 " + duration(MIN_HOURS); }
       else if (s.hours > 24) { actionText = "온라인 예약은 24시간까지 가능합니다"; shortText = "최대 24시간"; }
       else if (!validRoomTime(s)) { actionText = "시작·이용 시간을 30분 단위로 골라 주세요"; shortText = "시간 선택 확인"; }
-      paymentNote = "선택한 방과 일정은 예약 화면으로 이어집니다. 가능한 시간과 대관료를 다시 확인해 주세요. 추가 장비·다과는 별도로 안내합니다.";
+      paymentNote = "선택한 방과 일정은 예약 화면으로 이어집니다. 가능한 시간과 대관료를 다시 확인해 주세요. 노트북은 1대까지 함께 결제하고, 추가분과 다과는 별도로 안내합니다.";
       if (!form.elements.date.validity.valid) paymentNote = "오늘부터 365일 이내의 날짜를 골라 주세요.";
       else if (s.hours < MIN_HOURS) paymentNote = "대관은 최소 " + duration(MIN_HOURS) + "입니다. 이용 시간을 다시 골라 주세요.";
       else if (s.hours > 24) paymentNote = "대관은 1회 최대 24시간입니다. 이용 시간을 다시 골라 주세요.";

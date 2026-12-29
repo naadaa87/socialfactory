@@ -18,6 +18,23 @@
       productLayout: value && value.productLayout === "grid" ? "grid" : "list"
     };
   }
+  // 첫 화면 문구. 어드민에서 저장한 값이 없거나 비어 있으면 기본 문구를 씁니다.
+  var idleDefaults = { title1: "소셜팩토리 건대", title2: "오늘도, 편하게", description: "24시간 코워킹 · 스터디 라운지",
+    subText: "첫 이용권은 바로 시작해요", primary: "이용권 구매", secondary: "내 이용권 확인" };
+  function normalizeIdle(value) {
+    var out = {};
+    Object.keys(idleDefaults).forEach(function (key) {
+      var text = value && typeof value[key] === "string" ? value[key].trim() : "";
+      out[key] = text || idleDefaults[key];
+    });
+    return out;
+  }
+  function idlePage(value, onPrimary, onSecondary) {
+    var idle = normalizeIdle(value);
+    return { type: "twoButton", title: { text1: idle.title1, text2: idle.title2 },
+      description: { text: idle.description, subText: idle.subText },
+      primaryButton: { text: idle.primary, onClick: onPrimary }, secondaryButton: { text: idle.secondary, onClick: onSecondary } };
+  }
   function page(layout, title, subtitle, items) {
     var grid = layout === "grid";
     return { method: grid ? "renderSelectGridPage" : "renderSelectPage", params: {
@@ -55,5 +72,6 @@
       }));
   }
   root.SF_KIOSK_UI = { defaults: defaults, categories: categories, normalize: normalize,
+    idleDefaults: idleDefaults, normalizeIdle: normalizeIdle, idlePage: idlePage,
     productLabel: productLabel, categoryPage: categoryPage, productPage: productPage };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -201,9 +201,10 @@ export async function onRequestGet({ request, env }) {
     periodTotals(directDate, "amount-refund_amount", `FROM ${TOSS_SOURCE}`),
     periodTotals(directDate, "amount-refund_amount", `FROM ${PAYAPP_DIRECT}`)
   ];
+  let kioskTotals = null;
   if (withOrders) requests.push(
     periodTotals(orderDate, netOrderAmount, "FROM orders WHERE status IN ('paid', 'used', 'refund_requested') AND test_mode = 0"),
-    periodTotals(kioskDate, KNET, KIOSK),
+    kioskTotals = periodTotals(kioskDate, KNET, KIOSK),
     periodTotals(invoiceDate, ONET, OFFICE),
     periodTotals(invoiceDate, ONET, BUNDLE,"DISTINCT code")
   );
@@ -219,6 +220,12 @@ export async function onRequestGet({ request, env }) {
     allTime: bookingCount("n"), thisMonth: bookingCount("thisCount"), lastMonth: bookingCount("lastCount"),
     annual: Object.keys(PAY_METHODS).reduce((sum, k) => sum + (countBy[k] || 0), 0) + (withOrders ? countBy.room_bundle || 0 : 0)
   };
+  // 스터디카페(토스프론트 이용권) 건수: '토스프론트 이용권' 금액과 같은 원장(KIOSK)을 셉니다. 이용권을 빼고 보면 없습니다.
+  const kioskRow = kioskTotals ? periodRows[requests.indexOf(kioskTotals)] : null;
+  const studyCafe = kioskRow ? {
+    allTime: Number(kioskRow.n) || 0, thisMonth: Number(kioskRow.thisCount) || 0,
+    lastMonth: Number(kioskRow.lastCount) || 0, annual: countBy.kiosk || 0
+  } : null;
   const unpaid = await one(`SELECT COUNT(*) AS n, COALESCE(SUM(amount), 0) AS s FROM ${SALES_SOURCE} WHERE pay_status = 'unpaid' AND status = 'confirmed'`);
   const sources=[{label:'공간 예약',date:dcol,amount:NET,source:`FROM ${SALES_SOURCE} WHERE ${PAID}`},
     {label:'토스 일반 단말기',date:directDate,amount:'amount-refund_amount',source:`FROM ${TOSS_SOURCE} WHERE 1=1`},
@@ -245,7 +252,7 @@ export async function onRequestGet({ request, env }) {
     months, byMethod, countBy, total, n, refunds, unassigned, ...parking,
     bySpace, byChannel, channelTotal: total, ...calendar,
     allTime: { total: Number(totals.total) || 0, n: Number(totals.n) || 0 },
-    bookings, allTimeBreakdown,
+    bookings, studyCafe, allTimeBreakdown,
     unpaid: { n: Number(unpaid.n) || 0, amount: Number(unpaid.s) || 0 },
     thisMonth: { ym: thisYm, total: Number(totals.thisTotal) || 0, n: Number(totals.thisCount) || 0 },
     lastMonth: { ym: lastYm, total: Number(totals.lastTotal) || 0, n: Number(totals.lastCount) || 0 }

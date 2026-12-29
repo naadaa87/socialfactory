@@ -211,7 +211,7 @@
   function resStTag(r) {
     if (r.external) return '<span class="st sc-tag">' + (r.history_source === 'host_verified' ? '이용완료 확인' : r.historical ? '지난 외부 일정' : '외부 일정') + '</span>';
     var sync = r.spacecloud_sync;
-    var syncTag = sync ? '<span class="st '+(sync.state==='review'?'bad':sync.state==='blocked'?'ok':'gray')+'">'+({review:'외부연동 확인 필요',pending:'외부연동 처리 중',blocked:'외부시간 확보',released:'외부시간 해제'}[sync.state] || '')+'</span>' : '';
+    var syncTag = sync ? '<span class="st '+(sync.waiting_open?'blue':sync.state==='review'?'bad':sync.state==='blocked'?'ok':'gray')+'">'+(sync.waiting_open?'외부예약 오픈 대기':{review:'외부연동 확인 필요',pending:'외부연동 처리 중',blocked:'외부시간 확보',released:'외부시간 해제'}[sync.state] || '')+'</span>' : '';
     if (r.status === "cancelled") return syncTag + '<span class="st bad">취소</span>';
     var ph = phase(r); return syncTag + (ph === "done" ? '<span class="st gray">이용 완료</span>' : ph === "now" ? '<span class="st blue">이용 중</span>' : '<span class="st blue">예약 확정</span>');
   }
@@ -657,15 +657,17 @@
   function renderDetail(r) {
     var tel = String(r.phone || "").replace(/[^0-9+]/g, ""), room = ROOMS[r.space], c = ROOM_KEYS.indexOf(r.space) >= 0 ? calcPrice(r.space, r.date, r.start_min, r.end_min) : null;
     var rule = refundRule(r), sug = r.pay_status === "unpaid" ? 0 : Math.round(r.amount * rule.rate / 100 / 100) * 100;
-    var bookingLink = r.booking_link;
+    var bookingLink = r.booking_link, canNotify = !bookingLink && r.status === "confirmed" && !!room && r.channel !== "spacecloud";
     var h = '<div class="dt-top">' + resStTag(r) + pstTag(r) + '<span class="mono small muted">' + esc(r.code) + "</span></div>"
       + '<div class="dt-when">' + esc(kdateY(r.date)) + " " + esc(timeText(r)) + "<small>" + esc(spaceName(r)) + (room ? " · 최대 " + room.max + "명" : "") + " · " + esc(dur(r.end_min - r.start_min)) + (r.end_min > 1440 ? " · " + esc(kdate(addDays(r.date, 1))) + "까지" : "") + "</small></div>"
       + spacecloudDetailStatus(r) + optionBadges(r) + requestNote(r)
-      + (r.spacecloud_sync ? '<div class="alert '+(r.spacecloud_sync.state==='review'?'bad':'')+'">'+esc(r.spacecloud_sync.message)+'</div>' : '')
+      + (r.spacecloud_sync ? '<div class="alert '+(r.spacecloud_sync.state==='review'&&!r.spacecloud_sync.waiting_open?'bad':'')+'">'+esc(r.spacecloud_sync.message)+'</div>' : '')
       + '<div class="dt-acts"><button class="btn btn-primary btn-sm" type="button" id="dt-edit"'
       + (bookingLink ? ' aria-expanded="false" aria-controls="dt-rename">예약자명 수정' : '>수정')
       + '</button><button class="btn btn-light btn-sm" type="button" id="dt-copy">고객 안내문 복사</button>'
+      + (canNotify ? '<button class="btn btn-light btn-sm" type="button" id="dt-notify" aria-expanded="false" aria-controls="dt-notify-box">확정 알림톡 보내기</button>' : '')
       + (tel ? '<a class="btn btn-light btn-sm" href="tel:' + esc(tel) + '">전화</a><a class="btn btn-light btn-sm" href="sms:' + esc(tel) + '">문자</a>' : "") + "</div>"
+      + (canNotify ? '<form id="dt-notify-box" class="sub-form" hidden></form>' : '')
       + (bookingLink ? '<form id="dt-rename" class="sub-form" hidden><label class="f" for="dt-name">예약자 이름 · 단체'
         + '<input class="input" id="dt-name" required maxlength="40" value="' + esc(r.customer_name) + '"></label>'
         + (bookingLink.count > 1 ? '<p class="small muted">이 결제로 예약한 전체 ' + bookingLink.count + '회차의 예약자명이 함께 바뀝니다.</p>' : '')
@@ -730,6 +732,12 @@
       });
     });
     $("#dt-copy").addEventListener("click", function () { copyText(guideText(r)).then(function () { toast("고객 안내문을 복사했습니다. 카카오톡 · 문자에 붙여 넣으세요."); }, function () { toast("복사하지 못했습니다."); }); });
+    if (canNotify) $("#dt-notify").addEventListener("click", function () {
+      var box = $("#dt-notify-box");
+      box.hidden = !box.hidden;
+      this.setAttribute("aria-expanded", String(!box.hidden));
+      if (!box.hidden) loadNotice(r, box);
+    });
     var pay = $("#dt-pay"); if (pay) pay.addEventListener("click", function () { pay.disabled = true; act({ action: "pay", pay_method: $("#dt-pm").value, paid_at: $("#dt-pdate").value }, "결제 완료로 바꿨습니다.").catch(function (e) { pay.disabled = false; onErr(e); }); });
     var unpay = $("#dt-unpay"); if (unpay) unpay.addEventListener("click", function () { if (confirm("결제 전(입금 대기)으로 되돌릴까요? 매출에서 빠지고 미수금으로 셉니다.")) act({ action: "unpay" }, "결제 전으로 바꿨습니다.").catch(onErr); });
     var cancel = $("#dt-cancel"); if (cancel) cancel.addEventListener("click", function () {
@@ -742,6 +750,53 @@
       if (!confirm("예약 " + r.code + " (" + r.customer_name + ")을(를) 완전히 삭제할까요?\n취소와 달리 기록이 남지 않고 매출에서도 빠집니다. 되돌릴 수 없습니다.")) return;
       api("/api/admin/reservations", { method: "DELETE", body: { code: r.code } }).then(function () { delete RES[r.code]; closeDrawer($("#dr-detail")); toast("예약을 삭제했습니다."); reloadCurrent(); }).catch(onErr);
     });
+  }
+  var NOTICE_STATE = { accepted: "발송사 접수", failed: "발송 거절", skipped: "보내지 않음" };
+  /* 직접 등록한 예약의 확정 알림톡 — 고른 일정을 1통으로 묶고, 누를 때만 보냅니다. */
+  function loadNotice(r, box) {
+    box.innerHTML = '<p class="small muted">보낼 일정을 확인하고 있습니다.</p>';
+    api("/api/admin/reservation-notices?code=" + encodeURIComponent(r.code)).then(function (j) {
+      if (DT.code !== r.code) return;
+      box.innerHTML = "<b>확정 알림톡 보내기</b>"
+        + '<p class="small muted">“결제가 완료되어 예약이 확정되었습니다” 문구에 고른 일정과 총액을 담아 <b>1통</b>으로 보냅니다. 카카오톡으로 받지 못하면 문자로 대신 갑니다.</p>'
+        + (j.ready ? "" : '<p class="alert bad">고객 알림톡 실발송 설정이 꺼져 있어 지금은 보낼 수 없습니다.</p>')
+        + (j.history || []).map(function (n) { return '<p class="small">보낸 기록: ' + esc(String(n.updated_at).slice(0, 16)) + " · 끝번호 " + esc(n.last4) + " · " + n.count + "회 · " + esc(NOTICE_STATE[n.state] || "결과 확인 필요") + "</p>"; }).join("")
+        + j.sessions.map(function (s) {
+          return '<label class="chk"><input type="checkbox" data-notice="' + esc(s.code) + '"' + (s.selected ? " checked" : "") + "> <span>" + esc(kdateY(s.date)) + " " + esc(timeText(s)) + " · " + won(s.amount) + "</span></label>";
+        }).join("")
+        + '<label class="f">받는 휴대폰 번호<input class="input" id="dt-notify-phone" type="tel" inputmode="tel" maxlength="20" required value="' + esc(j.phone || "") + '"></label>'
+        + '<label class="f">이용 인원<input class="input" id="dt-notify-people" type="number" min="1" max="500" step="1" required value="' + esc(j.people || "") + '"></label>'
+        + '<div class="f">보낼 문구 미리보기<div class="memo-box" id="dt-notify-preview" aria-live="polite">문구를 불러오고 있습니다…</div></div>'
+        + '<button class="btn btn-primary btn-sm" type="submit"' + (j.ready ? "" : " disabled") + '>내용 확인 후 보내기</button><p class="small" id="dt-notify-status" role="status"></p>';
+      var pickedCodes = function () { return $$("[data-notice]", box).filter(function (x) { return x.checked; }).map(function (x) { return x.dataset.notice; }); };
+      var turn = 0, timer, preview = function () {
+        var mine = ++turn, out = $("#dt-notify-preview");
+        api("/api/admin/reservation-notices", { method: "POST", body: { action: "preview", code: r.code, codes: pickedCodes(), people: Number($("#dt-notify-people").value) } }).then(function (p) {
+          if (mine !== turn) return;
+          out.textContent = p.text + "\n\n" + p.buttons.map(function (b) { return "[버튼] " + b; }).join("\n") + (p.too_long ? "\n\n※ 일정이 많아 한 통에 담을 수 없습니다. 나눠서 보내 주세요." : "");
+        }).catch(function (e) { if (mine === turn && !guard(e)) out.textContent = "미리보기를 불러오지 못했습니다. " + e.message; });
+      };
+      var refresh = function () { turn++; clearTimeout(timer); $("#dt-notify-preview").textContent = "문구를 불러오고 있습니다…"; timer = setTimeout(function () { if (box.contains($("#dt-notify-preview"))) preview(); }, 300); };
+      $("#dt-notify-people").addEventListener("input", refresh);
+      // 지금 열어 둔 예약은 꼭 포함합니다. 회색으로 잠그면 빠진 것처럼 보여, 끄면 다시 켜고 알려 줍니다.
+      box.onchange = function (event) {
+        if (!event.target.dataset.notice) return;
+        if (event.target.dataset.notice !== r.code || event.target.checked) { refresh(); return; }
+        event.target.checked = true; toast("지금 열어 둔 예약은 뺄 수 없습니다. 빼려면 다른 날짜의 예약을 열어 주세요.");
+      };
+      box.onsubmit = function (event) {
+        event.preventDefault();
+        var on = pickedCodes();
+        var picked = j.sessions.filter(function (s) { return on.indexOf(s.code) >= 0; }), total = picked.reduce(function (a, s) { return a + s.amount; }, 0);
+        var phone = $("#dt-notify-phone").value.trim(), people = Number($("#dt-notify-people").value), status = $("#dt-notify-status"), button = $("button[type=submit]", box);
+        if (!confirm(r.customer_name + " 님께 알림톡 1통을 보낼까요?\n받는 번호: " + phone + "\n일정: " + picked.length + "회 · 총 " + won(total) + " · " + people + "명\n\n확인을 누르면 고객에게 바로 발송됩니다.")) return;
+        button.disabled = true; status.textContent = "보내고 있습니다…";
+        api("/api/admin/reservation-notices", { method: "POST", body: { code: r.code, codes: on, phone: phone, people: people, expected_total: total } }).then(function (result) {
+          status.textContent = result.message; toast(result.message); button.disabled = result.state !== "failed";
+        }).catch(function (e) { button.disabled = false; if (!guard(e)) status.textContent = e.message; });
+      };
+      preview();
+    }).catch(function (e) { if (!guard(e)) box.innerHTML = '<p class="small" role="status">' + esc(e.message) + "</p>"; });
   }
   function guideText(r) {
     var room = ROOMS[r.space], L = [];
@@ -829,14 +884,19 @@
   document.addEventListener("visibilitychange", function () { if (!document.hidden) { pollScheduleUpdates(true); pollSourceAlerts(); } });
   window.addEventListener("focus", function () { pollScheduleUpdates(true); pollSourceAlerts(); });
 
-  var sourceAlertBusy=false,sourceAlertKey='',sourceAttentionKey='';
+  var sourceAlertBusy=false,sourceAlertKey='';
   function renderSourceAlerts(data) {
     var box=$('#sc-sync-alert'),c=data.counts||{},attention=(c.review||0)+(c.delayed||0),items=data.items||[];
+    var waiting=c.waiting||0,working=(c.pending||0)-waiting,openUntil=(items.find(function(r){return r.state==='waiting';})||{}).open_until;
     var badge=$('#sc-sync-count');badge.textContent=attention||'';badge.hidden=!attention;badge.classList.toggle('warn',!!attention);
     box.hidden=!(c.pending||0);box.classList.toggle('bad',!!attention);box.classList.toggle('warning',!attention&&!!c.retrying);
     $('#sc-sync-heading').textContent=attention?'스페이스클라우드 반영 확인 필요 '+attention+'건'
-      :c.retrying?'스페이스클라우드 자동 재시도 중 '+c.retrying+'건':'스페이스클라우드 반영 처리 중 '+(c.pending||0)+'건';
-    $('#sc-sync-check').textContent='서버가 자동 처리하며 5초마다 상태를 확인합니다.'
+      :c.retrying?'스페이스클라우드 자동 재시도 중 '+c.retrying+'건':working?'스페이스클라우드 반영 처리 중 '+working+'건'
+      :'스페이스클라우드 예약 오픈 대기 '+waiting+'건';
+    $('#sc-sync-check').textContent=(waiting?(working?'예약 오픈 대기 '+waiting+'건: ':'')
+      +'스페이스클라우드가 오늘 기준 '+(openUntil?kdateY(openUntil):'약 90일 뒤')+'까지만 예약을 받고 있습니다. '
+      +'그 이후 날짜는 열리는 대로 외부 예약을 자동으로 등록합니다. 오류가 아니며 따로 하실 일은 없습니다.':'')
+      +(working?(waiting?' · ':'')+'서버가 자동 처리하며 5초마다 상태를 확인합니다.':'')
       +(c.delayed?' · 반영 지연 '+c.delayed+'건은 자동 재시도·처리를 계속합니다.':'')
       +(c.review?' · 원본 확인 필요 '+c.review+'건은 내역을 확인해 주세요.':'');
     var key=JSON.stringify(items)+'|'+data.more;
@@ -844,19 +904,16 @@
       sourceAlertKey=key;
       function describe(p){return p?esc(p.date+' '+(SPL[p.space]||p.space)+' '+hm(p.start_min)+'–'+hm(p.end_min)):'';}
       $('#sc-sync-items').innerHTML=items.map(function(r){
-        var label=r.state==='review'?'원본 확인 필요':r.needs_attention?'반영 지연':r.retrying?'자동 재시도 중':'처리 중';
+        var label=r.state==='waiting'?'예약 오픈 대기':r.state==='review'?'원본 확인 필요':r.needs_attention?'반영 지연':r.retrying?'자동 재시도 중':'처리 중';
         return '<article class="sc-sync-item"><strong>'+esc((r.before&&r.before.title)||'예약')+' · '+label+'</strong>'
           +'<span class="sc-sync-route small">'+describe(r.before)+(r.target?' → '+describe(r.target):r.action==='cancel'?' → 취소 요청':'')+'</span>'
-          +'<p class="small">'+esc(r.message)+(r.attempts?' · 시도 '+r.attempts+'회':'')
+          +'<p class="small">'+esc(r.message)+(r.attempts&&r.state!=='waiting'?' · 시도 '+r.attempts+'회':'')
           +(r.retrying&&r.next_retry_at?' · 다음 자동 재시도 '+esc(new Date(r.next_retry_at).toLocaleTimeString('ko-KR',{timeZone:'Asia/Seoul'})):'')+'</p>'
           +'<div class="acts">'+(r.source_url?'<a class="btn btn-light btn-xs" href="'+esc(r.source_url)+'" target="_blank" rel="noopener noreferrer">스페이스클라우드 원본 확인</a>':'')
           +(r.kind==='admin'?'<button class="btn btn-light btn-xs" type="button" data-source-alert-open="'+esc(r.code)+'">어드민 예약 상세</button>':'')
           +(r.kind==='source'&&r.state==='review'?'<button class="btn btn-light btn-xs" type="button" data-source-alert-retry="'+esc(r.id)+'">원본 재확인</button>':'')+'</div></article>';
       }).join('')+(data.more?'<p class="small">처리 중인 내역 '+data.more+'건이 더 있습니다.</p>':'');
     }
-    var attentionKey=items.filter(function(r){return r.needs_attention;}).map(function(r){return r.id;}).join('|');
-    if(attentionKey&&attentionKey!==sourceAttentionKey)$('#sc-sync-details').open=true;
-    sourceAttentionKey=attentionKey;
   }
   function pollSourceAlerts() {
     if(app.hidden||document.hidden||sourceAlertBusy)return;
@@ -1218,7 +1275,8 @@
       return '<span><span class="nw"><strong>주차권 마진</strong> ' + won(d.parkingMargin[period]) + "</span>" + sales + "</span>";
     }
     function bookingCount(period) {
-      return d.bookings ? ' · <span class="nw">공간 예약 ' + num(d.bookings[period]) + "건</span>" : "";
+      return (d.bookings ? ' · <span class="nw">공간 예약 ' + num(d.bookings[period]) + "건</span>" : "")
+        + (d.studyCafe ? ' · <span class="nw">스터디카페 ' + num(d.studyCafe[period]) + "건</span>" : "");
     }
     $("#sl-kpis").innerHTML = '<div class="kpi accent"><small>누적 총매출</small><b>' + num(d.allTime.total) + "<em>원</em></b><span>전체 기간 " + num(d.allTime.n) + "건" + bookingCount("allTime") + "</span>" + parkingSalesLine("allTime") + afterParkingCost("allTime", d.allTime.total) + "</div>"
       + '<div class="kpi"><small>' + esc(d.year) + "년 매출</small><b>" + num(d.total) + "<em>원</em></b><span>" + num(d.n) + "건" + bookingCount("annual") + (d.refunds ? " · 환불 " + won(d.refunds) + " 차감" : "") + "</span>" + parkingSalesLine("annual") + afterParkingCost("annual", d.total) + "</div>"

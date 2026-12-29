@@ -6,7 +6,7 @@ import { payappConfig } from '../../_lib/booking-payapp.js';
 import { wakeCloudRunner } from '../../_lib/spacecloud-runner.js';
 import { assertCloudAdmission } from '../../_lib/booking-cloud-admission.js';
 import {bookingHoldScope} from '../../_lib/booking-hold-scope.js';
-import {selectedBookingOptions} from '../../_lib/booking-options.js';
+import {LAPTOP_FEE,selectedBookingOptions} from '../../_lib/booking-options.js';
 
 import { scheduleBookingNotices } from '../../_lib/booking-notify.js';
 
@@ -28,7 +28,7 @@ export async function onRequestPost({request,env,waitUntil}) {
     if (typeof body.receiptId !== 'string' || !/^receipt-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(body.receiptId))
       return json({ok:false,error:'not-found'},404);
     try {
-      const booking = await env.DB.prepare(`SELECT b.code,b.room,b.date,b.start_min,b.end_min,b.people,b.amount,b.status,b.options_json,s.access_token
+      const booking = await env.DB.prepare(`SELECT b.code,b.room,b.date,b.start_min,b.end_min,b.people,b.amount,b.status,b.options_json,b.laptop_fee,s.access_token
         FROM booking_requests b LEFT JOIN spacecloud_blocks s ON s.code=b.code WHERE b.submission_id=?1`).bind(body.receiptId).first();
       if (!booking) return json({ok:false,error:'not-found'},404);
       return json({ok:true,code:booking.code,amount:booking.amount,status:booking.status,
@@ -72,17 +72,18 @@ export async function onRequestPost({request,env,waitUntil}) {
     if (await externalBookingConflict(env,value,{padded:automatic})) return json({ok:false,error:'conflict',field:'start_min',message:automatic
       ? '선택한 시간 또는 외부 일정 확보에 필요한 앞뒤 시간에 다른 예약이 있습니다. 다른 시간을 골라 주세요.'
       : '선택한 시간에 다른 예약이 있습니다. 다른 시간을 골라 주세요.'},409);
-    const amount = calculateBookingAmount(value);
+    const laptopFee = value.laptop ? LAPTOP_FEE : 0;
+    const amount = calculateBookingAmount(value) + laptopFee;
     const start = Date.parse(value.date+'T00:00:00+09:00') + value.start_min * 60000;
     const expires = kstTimestamp(Math.min(Date.now() + 24 * 3600000,start));
     for (let attempt = 0; attempt < 3; attempt++) {
       const code = 'B'+value.date.replace(/-/g,'').slice(2)+'-'+randomToken(8).replace(/[^A-Za-z0-9]/g,'').slice(0,10).toUpperCase();
       try {
         const insert=env.DB.prepare(`INSERT INTO booking_requests
-          (code,submission_id,fingerprint,room,date,start_min,end_min,people,customer_name,phone,email,company,purpose,purpose_detail,requests,amount,consent,notice_version,ip_hash,expires_at,options_json)
-          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,1,'2026-11-06',?17,?18,?19)`)
+          (code,submission_id,fingerprint,room,date,start_min,end_min,people,customer_name,phone,email,company,purpose,purpose_detail,requests,amount,consent,notice_version,ip_hash,expires_at,options_json,laptop_fee)
+          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,1,'2026-11-06',?17,?18,?19,?20)`)
           .bind(code,value.submission_id,fingerprint,value.room,value.date,value.start_min,value.end_min,value.people,value.customer_name,value.phone,value.email,value.company,
-            value.purpose,value.purpose_detail,value.requests,amount,ip,expires,value.options_json||'[]');
+            value.purpose,value.purpose_detail,value.requests,amount,ip,expires,value.options_json||'[]',laptopFee);
         let sync=null;
         if(syncEnabled(env))sync=await startSynchronizedBooking(env,{...value,code},{initialInsert:insert});
         else await insert.run();

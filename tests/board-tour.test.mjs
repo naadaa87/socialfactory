@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createRoomTour,ROOM_GUIDES} from '../js/reservation-board-model.mjs';
+import {readFileSync} from 'node:fs';
+import {createRoomTour,ROOM_GUIDES,ROOM_IDS} from '../js/reservation-board-model.mjs';
 
 test('default tour advances every four seconds and visits all rooms without input or reservation refresh',()=>{
   const tour=createRoomTour(1000);
@@ -27,4 +28,11 @@ test('return from a hidden screen catches up to the schedule and locations disti
   assert.equal(ROOM_GUIDES.r5.arrow,'→');assert.equal(ROOM_GUIDES.r5.direction,'오른쪽');
   assert(['r1','r2','r3','r4'].every(id=>ROOM_GUIDES[id].arrow==='←'));
   assert.equal(new Set(Object.values(ROOM_GUIDES).map(g=>g.location)).size,5);
+});
+test('study cafe is always marked on the map but never joins the bookable room tour',()=>{
+  const html=readFileSync(new URL('../reservation-board.html',import.meta.url),'utf8');
+  const mark=html.match(/<span class="cafe-mark"[^>]*>.*?<\/small><\/span>/)?.[0]||'';
+  assert.match(mark,/스터디카페/);assert.doesNotMatch(mark,/data-room/);
+  assert.match(html,/<rect class="cafe-zone"(?![^>]*data-zone)[^>]*>/);
+  assert.deepEqual(ROOM_IDS,['r1','r2','r3','r4','r5']);
 });

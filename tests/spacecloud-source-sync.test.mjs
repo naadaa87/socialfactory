@@ -253,3 +253,34 @@ test('new cancellation of an old local booking is timed from its current release
  const report=await readSyncAlerts(f.env,{now});assert.equal(report.counts.delayed,0);assert.equal(report.items[0].created_at,now);assert.equal(report.items[0].attempts,0);
  assert.equal((await readSyncAlerts(f.env,{now:now+300001})).counts.delayed,1);
 });
+
+test('holds waiting for SpaceCloud to open the date are explained instead of reported as faults',async t=>{
+ const {ensureSyncSchema}=await import('../functions/_lib/booking-spacecloud-sync.js');
+ const {adminReservationSyncStatus}=await import('../functions/_lib/admin-spacecloud-sync.js');
+ const {readSyncAlerts}=await import('../functions/_lib/spacecloud-sync-alerts.js');
+ const f=await fixture(t,{linked:true});await ensureSyncSchema(f.env);const now=Date.parse('2026-12-25T14:00:00+09:00');
+ const failed='고객용 예약 가능 시간 조회 실패. 최신 일정을 다시 확인해 주세요.';
+ const add=(id,date,{state='review',error=failed,desired=1}={})=>{
+  f.sqlite.prepare(`INSERT INTO spacecloud_admin_links(sync_code,reservation_code,room,date,original_start,original_end,desired,created_at) VALUES(?,?,'r1',?,840,960,?,?)`).run('BADM'+id,'R'+id,date,desired,now-86400000);
+  f.sqlite.prepare(`INSERT INTO spacecloud_blocks(code,room,date,start_min,end_min,marker,access_token,state,error,created_at,updated_at) VALUES(?,'r1',?,840,960,?,?,?,?,?,?)`).run('BADM'+id,date,'SFWEB:BADM'+id,'t'+id,state,error,now-86400000,now-86400000);
+ };
+ add('far','2027-04-05');add('retry','2027-05-10',{state:'blocking',error:'기존 시간 확보 확인 실패. 최신 일정을 다시 확인해 주세요.'});
+ let report=await readSyncAlerts(f.env,{now});
+ assert.deepEqual(report.counts,{pending:2,review:0,delayed:0,retrying:0,waiting:2});
+ const item=report.items.find(r=>r.id==='BADMfar');
+ assert.equal(item.state,'waiting');assert.equal(item.needs_attention,false);assert.equal(item.opens_on,'2027-01-05');assert.equal(item.open_until,'2027-03-25');
+ assert.match(item.message,/1월 5일쯤 열리면 자동으로 외부 예약을 등록합니다/);
+ // Open dates, conflicts, login problems and cancellations keep the red warning.
+ add('open','2027-03-25');add('conflict','2027-04-12',{state:'conflict'});
+ add('login','2027-04-19',{error:'호스트 달력 열기 실패 · 스페이스클라우드 로그인 또는 접근 권한 확인 필요. 최신 일정을 다시 확인해 주세요.'});
+ add('cancel','2027-04-26',{desired:0});
+ report=await readSyncAlerts(f.env,{now});assert.equal(report.counts.waiting,2);assert.equal(report.counts.review,4);
+ // It turns back into a warning when the date has opened and is still not held.
+ assert.equal((await readSyncAlerts(f.env,{now:Date.parse('2027-01-05T01:59:00+09:00')})).items.find(r=>r.id==='BADMfar').state,'waiting');
+ assert.equal((await readSyncAlerts(f.env,{now:Date.parse('2027-01-05T02:00:00+09:00')})).items.find(r=>r.id==='BADMfar').state,'review');
+ t.mock.method(Date,'now',()=>now);
+ const env={...f.env,SPACECLOUD_SYNC_ENABLED:'true'};
+ const [far,open]=await adminReservationSyncStatus(env,[{code:'Rfar'},{code:'Ropen'}]);
+ assert.equal(far.spacecloud_sync.state,'review');assert.equal(far.spacecloud_sync.waiting_open,true);assert.match(far.spacecloud_sync.message,/오류가 아닙니다/);
+ assert.equal(open.spacecloud_sync.waiting_open,undefined);assert.match(open.spacecloud_sync.message,/일정 확인 필요/);
+});

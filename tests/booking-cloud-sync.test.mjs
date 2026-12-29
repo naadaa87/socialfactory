@@ -65,7 +65,9 @@ test('exact verified receipt gates checkout freshness; replay never creates a se
   await finishSyncJob(env,complete(verify));assert.equal((await requireVerifiedBlock(env,scope)).state,'blocked');
 });
 
-test('mismatched scope, partial midnight proof or uncertain conflict quarantines capacity',async()=>{
+test('mismatched scope, partial midnight proof or uncertain conflict quarantines capacity',async t=>{
+  // The hold must still be upcoming: a past uncertain hold no longer stalls the room.
+  let clock=Date.parse('2026-12-07T12:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
   for(const bad of [job=>({...receipt(job),room:'r1'}),job=>({...receipt(job),segments:[]}),job=>({...receipt(job),no_conflicts:false})]) {
     const env=setup(),scope=booking({start_min:1380,end_min:1500});await enqueueSync(env,scope);const job=await claimSyncJob(env);
     const result=await finishSyncJob(env,complete(job,{receipt:bad(job)}));assert.equal(result.state,'review');

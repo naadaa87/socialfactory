@@ -170,3 +170,13 @@ CREATE TABLE IF NOT EXISTS kiosk_ui_settings (
   product_layout TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS kiosk_idle_settings (
+  id INTEGER PRIMARY KEY CHECK(id = 1),
+  title1 TEXT NOT NULL,
+  title2 TEXT NOT NULL,
+  description TEXT NOT NULL,
+  sub_text TEXT NOT NULL,
+  primary_button TEXT NOT NULL,
+  secondary_button TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);

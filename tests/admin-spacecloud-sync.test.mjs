@@ -6,7 +6,7 @@ import {prepareBookings} from '../functions/_lib/booking.js';
 import {reconcileAdminReservations,adminReservationSyncStatus} from '../functions/_lib/admin-spacecloud-sync.js';
 import {claimSyncJob,finishSyncJob,getSync,bookingSegments,enqueueSync} from '../functions/_lib/booking-spacecloud-sync.js';
 import {onRequestPost,onRequestPatch,onRequestDelete} from '../functions/api/admin/reservations.js';
-import {executeJob,planJob,memoFor} from '../integrations/spacecloud-worker/safety.mjs';
+import {CalendarReadError,executeJob,planJob,memoFor} from '../integrations/spacecloud-worker/safety.mjs';
 import {SpacecloudUI} from '../integrations/spacecloud-worker/spacecloud-ui.mjs';
 
 async function fixture() {
@@ -197,6 +197,107 @@ test('a review in one day does not stall another day in the same room',async()=>
   assert.equal(await claimSyncJob(env),null);
 });
 
+test('an uncertain website release stalls its room only until the reserved time has passed',async t=>{
+  let clock=Date.parse('2026-12-20T16:59:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();
+  await enqueueSync(env,{code:'B261220-STUCK01',room:'r1',date:'2026-12-20',start_min:810,end_min:1020},'release');
+  await ack(env,await claimSyncJob(env),'review');
+  const dates=['2027-02-15','2027-02-22'];
+  dates.forEach((date,i)=>insert(env,{code:'RADMIN0'+i,space:'r1',date,start_min:840,end_min:960}));
+  await reconcileAdminReservations(env);
+  assert.equal(await claimSyncJob(env),null);
+  clock=Date.parse('2026-12-20T17:01:00+09:00');
+  const claimed=[];
+  for(let i=0;i<dates.length;i++){const job=await claimSyncJob(env);assert.equal(job.action,'block');claimed.push(job.date);await ack(env,job);}
+  assert.deepEqual(claimed.sort(),dates);
+  assert.equal(await claimSyncJob(env),null);
+  assert(links(env).every(link=>link.state==='blocked'));
+  assert.equal((await getSync(env,'B261220-STUCK01')).state,'review');
+});
+
+test('a date SpaceCloud has not opened yet keeps being probed and is held once it opens',async t=>{
+  let clock=Date.parse('2026-12-24T16:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-03-29',start_min:840,end_min:960});
+  let open=false,records=[],created=0;
+  const driver={config:{publicAvailabilityMode:'public-api-v1'},async openRoom(){},async recordsFor(){return [...records];},
+    async assertPublicAvailable(){},async verifyPublic(){},
+    async createSegment(segment){if(!open)throw Object.assign(new Error('date not selectable'),{notSubmitted:true});created++;records.push(owned(segment));}};
+  const step=async()=>{
+    await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)return null;
+    const result=await executeJob(job,driver,async()=>{});
+    await finishSyncJob(env,{...result,job_id:job.id,lease_token:job.lease_token});return job.action;
+  };
+  const actions=[];for(let action;(action=await step());)actions.push(action);
+  assert.deepEqual(actions,['block','verify','verify','block']);assert.equal(created,0);
+  assert.match(links(env)[0].state,/review/);
+  // Beyond the window: at most one probe a day.
+  clock+=23*3600000;assert.equal(await step(),null);
+  clock+=3600000;assert.equal(await step(),'block');assert.equal(await step(),null);
+  // The date enters the 90-day window on 2026-12-29 KST.
+  clock=Date.parse('2026-12-28T20:00:00+09:00');assert.equal(await step(),'block');
+  clock=Date.parse('2026-12-28T23:59:00+09:00');assert.equal(await step(),null);
+  // Inside the window a failed pre-check is probed again every 30 minutes.
+  clock=Date.parse('2026-12-29T00:01:00+09:00');assert.equal(await step(),'block');
+  clock+=29*60000;assert.equal(await step(),null);
+  open=true;clock+=60000;assert.equal(await step(),'block');
+  assert.equal(created,1);assert.equal(links(env)[0].state,'blocked');
+  clock+=2*86400000;assert.equal(await step(),null);
+});
+test('a refused early submission gets one more try when the date opens',async t=>{
+  let clock=Date.parse('2026-12-24T18:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-04-05',start_min:840,end_min:960});
+  const fail=async()=>{await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)return false;
+    await finishSyncJob(env,{job_id:job.id,lease_token:job.lease_token,status:'review',message:job.action==='verify'
+      ?'기존 시간 확보 확인 실패. 최신 일정을 다시 확인해 주세요.':'외부 시간 확보 요청 실패. 변경 반영 여부를 확인해 주세요.'});return job.action;};
+  const actions=[];for(let action;(action=await fail());)actions.push(action);
+  assert.deepEqual(actions,['block','verify','verify','block']);
+  clock=Date.parse('2027-01-04T23:59:00+09:00');assert.equal(await fail(),false);
+  clock=Date.parse('2027-01-05T00:01:00+09:00');assert.equal(await fail(),'block');
+  clock+=3*86400000;assert.equal(await fail(),false);
+});
+test('a failed public check is probed again after 30 minutes even for a far date',async t=>{
+  let clock=Date.parse('2026-12-24T18:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-04-05',start_min:840,end_min:960});
+  const fail=async()=>{await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)return false;
+    await finishSyncJob(env,{job_id:job.id,lease_token:job.lease_token,status:'review',message:job.action==='verify'
+      ?'기존 시간 확보 확인 실패. 최신 일정을 다시 확인해 주세요.':'고객용 예약 가능 시간 조회 실패. 최신 일정을 다시 확인해 주세요.'});return job.action;};
+  while(await fail());
+  clock+=29*60000;assert.equal(await fail(),false);clock+=60000;assert.equal(await fail(),'block');
+});
+test('a lost host login is retried daily, then every 30 minutes once the date opens, without duplicating a hold',async t=>{
+  let clock=Date.parse('2026-12-25T15:47:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-04-05',start_min:840,end_min:960});
+  let login=false,records=[],created=0;
+  const driver={config:{publicAvailabilityMode:'public-api-v1'},async openRoom(){if(!login)throw new CalendarReadError('login','login required');},
+    async recordsFor(){return [...records];},async assertPublicAvailable(){},async verifyPublic(){},
+    async createSegment(segment){created++;records.push(owned(segment));}};
+  const step=async()=>{
+    await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)return null;
+    const result=await executeJob(job,driver,async()=>{});
+    await finishSyncJob(env,{...result,job_id:job.id,lease_token:job.lease_token});return job.action;
+  };
+  while(await step());
+  assert.match(env.sqlite.prepare('SELECT error FROM spacecloud_blocks').get().error,/^호스트 달력 열기 실패/);
+  clock+=23*3600000;assert.equal(await step(),null);
+  clock+=3600000;assert.equal(await step(),'block');assert.equal(await step(),null);
+  // The date enters the 90-day window on 2027-01-05 KST.
+  clock=Date.parse('2027-01-05T00:01:00+09:00');assert.equal(await step(),'block');
+  clock+=29*60000;assert.equal(await step(),null);
+  // An operator may have accepted the same marker meanwhile: read it back, never create it again.
+  const {marker}=env.sqlite.prepare('SELECT marker FROM spacecloud_blocks').get();
+  records=[owned({marker,date:'2027-04-05',start_min:840,end_min:960})];
+  login=true;clock+=60000;assert.equal(await step(),'block');
+  assert.equal(created,0);assert.equal(links(env)[0].state,'blocked');
+  clock+=2*86400000;assert.equal(await step(),null);
+});
+test('an uncertain write is never retried by the unopened-date probe',async t=>{
+  let clock=Date.parse('2026-12-24T16:00:00+09:00');t.mock.method(Date,'now',()=>++clock);
+  const env=await fixture();insert(env,{space:'r1',date:'2027-02-15',start_min:840,end_min:960});
+  for(;;){await reconcileAdminReservations(env);const job=await claimSyncJob(env);if(!job)break;
+    await finishSyncJob(env,{job_id:job.id,lease_token:job.lease_token,status:'review',message:'외부 시간 확보 요청 실패. 변경 반영 여부를 확인해 주세요.'});}
+  clock+=3*86400000;await reconcileAdminReservations(env);assert.equal(await claimSyncJob(env),null);
+});
+
 test('a missing manual hold is reconciled once with its original marker after two read-only checks',async t=>{
   let clock=Date.now();t.mock.method(Date,'now',()=>++clock);
   const env=await fixture();insert(env,{start_min:630,end_min:810});
@@ -243,4 +344,28 @@ test('cancellation after an uncertain creation queues an exact owned release and
   await ack(env,retry,'review');await reconcileAdminReservations(env);
   assert.equal(await claimSyncJob(env),null);
   assert.equal(links(env)[0].state,'review');
+});
+
+test('queue SQL stays within the 50-byte LIKE pattern limit of D1',async()=>{
+  // node:sqlite allows far longer patterns, so production alone would fail here.
+  const env=await fixture(),seen=[],prepare=env.DB.prepare;
+  env.DB.prepare=sql=>{seen.push(sql);return prepare(sql);};
+  insert(env);await reconcileAdminReservations(env);await claimSyncJob(env);
+  const patterns=seen.flatMap(sql=>[...sql.matchAll(/\b(?:LIKE|GLOB)\s+'((?:[^']|'')*)'/gi)].map(match=>match[1]));
+  assert.ok(patterns.length);
+  for(const pattern of patterns)assert.ok(Buffer.byteLength(pattern)<=50,pattern);
+});
+
+test('dates guests can already book are held before unopened dates registered earlier',async()=>{
+  const env=await fixture(),day=n=>new Date(Date.now()+9*3600000+n*86400000).toISOString().slice(0,10);
+  insert(env,{code:'RFAR0001',date:day(120)});await reconcileAdminReservations(env);
+  env.sqlite.exec("UPDATE spacecloud_sync_jobs SET created_at=created_at-600000,action='verify'");
+  insert(env,{code:'RNEAR002',date:day(30)});insert(env,{code:'RNEAR001',date:day(7)});await reconcileAdminReservations(env);
+  const order=[];
+  for(let i=0;i<3;i++){const job=await claimSyncJob(env);order.push(job.date);await ack(env,job);}
+  assert.deepEqual(order,[day(7),day(30),day(120)]);
+  // Releasing time that guests are waiting for still comes first.
+  env.sqlite.exec("UPDATE reservations SET status='cancelled' WHERE code='RFAR0001'");insert(env,{code:'RNEAR003',date:day(9)});
+  await reconcileAdminReservations(env);
+  const next=await claimSyncJob(env);assert.equal(next.action,'release');assert.equal(next.date,day(120));
 });

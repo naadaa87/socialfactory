@@ -52,6 +52,14 @@ test('closed dates before the requested day may omit times while the requested d
   delete selected.times;
   assert.throws(()=>parsePublicAvailability(data,scope),{name:'ReviewRequired'});
 });
+test('closed dates beyond the booking window may omit times without hiding an open requested day',()=>{
+  const data=month(),requested={...scope,date:'2026-11-01'};
+  data.days=[day('2026-11-01'),day('2026-11-02'),day('2026-12-01')];data.month='11';data.year='2026';
+  for(const item of data.days.slice(1)){item.available=false;delete item.times;}
+  assert.deepEqual(parsePublicAvailability(data,requested).hours,Array(24).fill(true));
+  data.days[1].available=true;
+  assert.throws(()=>parsePublicAvailability(data,requested),{name:'ReviewRequired'});
+});
 test('missing, duplicate, impossible or out-of-range date identities are rejected',()=>{
   const mutations=[
     data=>{data.month='11';},data=>{data.year='2025';},data=>{data.days.splice(1,1);},data=>{data.days.push(structuredClone(data.days[1]));},
@@ -118,4 +126,26 @@ test('the final host submit is bracketed by lease checks and a fresh public pref
     if(blocked){await assert.rejects(operation,{name:'ReviewRequired'});assert.deepEqual(events,['lease','public']);}
     else {await operation;assert.deepEqual(events,['lease','public','lease','submit','settle']);}
   }
+});
+
+test('only an operator reservation may be held on a date SpaceCloud has not opened',async t=>{
+  const data=()=>({year:'2027',month:'04',days:[{...day('2027-04-05'),available:false,times:undefined}]});
+  const scope={room:'r1',date:'2027-04-05'};
+  assert.throws(()=>parsePublicAvailability(data(),scope),{name:'ReviewRequired'});
+  assert.deepEqual(parsePublicAvailability(data(),scope,{allowUnopened:true}),{...scope,day_available:false,unopened:true,hours:Array(24).fill(false)});
+  const open=data();open.days[0].available=true;
+  assert.throws(()=>parsePublicAvailability(open,scope,{allowUnopened:true}),{name:'ReviewRequired'});
+  t.mock.method(globalThis,'fetch',async()=>response(data()));
+  const ui=new SpacecloudUI(null,{publicAvailabilityMode:PUBLIC_AVAILABILITY_MODE,allowWrites:true});ui.room='r1';
+  const target={date:scope.date,start_min:840,end_min:960};
+  ui.job={code:'B270405-WEBSITE1'};
+  await assert.rejects(ui.assertPublicAvailable(target),{name:'ReviewRequired'});
+  await assert.rejects(ui.verifyPublic(target,[target]),{name:'ReviewRequired'});
+  ui.job={code:'BADM'+'a'.repeat(32)};
+  await ui.assertPublicAvailable(target);await ui.verifyPublic(target,[target]);await ui.verifyPublic(target,[]);
+  // The host form refusing the date happens before submission and is reported as such.
+  ui.fillSegment=async()=>{throw new Error('date not selectable');};
+  await assert.rejects(ui.createSegment(target),error=>error.notSubmitted===true);
+  ui.unopenedDate=null;
+  await assert.rejects(ui.createSegment(target),error=>error.notSubmitted===undefined);
 });

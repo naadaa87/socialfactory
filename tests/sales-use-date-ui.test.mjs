@@ -207,8 +207,11 @@ test('sales cards show space booking counts beside total counts only when provid
   assert.match(html,/전체 기간 3건 · <span class="nw">공간 예약 2건<\/span>/);
   assert.match(html,/1건 · <span class="nw">공간 예약 1건<\/span>/);
   assert.match(html,/0건 · <span class="nw">공간 예약 0건<\/span>/);
+  const both=harness(query=>report(query,{bookings:{allTime:2,annual:1,thisMonth:0,lastMonth:1},studyCafe:{allTime:5,annual:4,thisMonth:3,lastMonth:1}}));await both.hooks.loadSales();
+  assert.match(both.select('#sl-kpis').innerHTML,/전체 기간 3건 · <span class="nw">공간 예약 2건<\/span> · <span class="nw">스터디카페 5건<\/span>/);
+  assert.match(both.select('#sl-kpis').innerHTML,/공간 예약 0건<\/span> · <span class="nw">스터디카페 3건<\/span>/);
   h=harness();await h.hooks.loadSales();
-  assert(!h.select('#sl-kpis').innerHTML.includes('공간 예약'));
+  assert(!h.select('#sl-kpis').innerHTML.includes('공간 예약'));assert(!h.select('#sl-kpis').innerHTML.includes('스터디카페'));
 });
 
 test('the cumulative total breakdown lists years and undated sources with escaping',async()=>{

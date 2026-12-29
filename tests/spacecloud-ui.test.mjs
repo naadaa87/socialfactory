@@ -198,7 +198,8 @@ test('sync alerts are visible across all admin views and escape source names whi
  assert(h.nodes.get('#sc-sync-heading').textContent.includes('확인 필요 1건'));
  const html=h.nodes.get('#sc-sync-items').innerHTML;assert(!html.includes('<img'));assert(html.includes('&lt;img'));
  assert(html.includes('다음 자동 재시도'));assert(html.includes('시도 3회'));assert(html.includes('2026-12-02'));assert(!html.includes('data-source-alert-retry'));
- assert.equal(h.nodes.get('#sc-sync-details').open,true);
+ // The operator opens the details; alerts never expand them.
+ assert(!h.nodes.get('#sc-sync-details')?.open);
  h.hooks.renderSourceAlerts({counts:{pending:0},items:[]});assert.equal(h.nodes.get('#sc-sync-alert').hidden,true);assert.equal(h.nodes.get('#sc-sync-count').hidden,true);
 });
 test('status polling failures cannot silently erase pending sync alerts and recover on the next poll',async()=>{

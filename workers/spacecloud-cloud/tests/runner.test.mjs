@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { ensureStore,encryptState,decryptState,saveState,loadState,loadVersionedHostState,rejectHostSession,savePublicState,loadPublicState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,reserveBudget,settleBudget,lockRunner,lockSourceRunner,unlockRunner,dailyLimit,monthlyLimit,rollingLimit } from '../store.mjs';
+import { budgetStatus,ensureStore,encryptState,decryptState,saveState,loadState,loadVersionedHostState,rejectHostSession,savePublicState,loadPublicState,savePublicCandidate,loadPublicCandidate,promotePublicCandidate,publicCandidateStatus,reserveBudget,settleBudget,lockRunner,lockSourceRunner,unlockRunner,dailyLimit,monthlyLimit,rollingLimit } from '../store.mjs';
 import { createRunner } from '../runner.mjs';
 import { persistentConnector } from '../connection.mjs';
 import { QueueClient } from '../../../integrations/spacecloud-worker/queue.mjs';
@@ -145,7 +145,8 @@ test('metered reservation work continues beyond daily, eight-hour monthly and te
  assert.equal(budget(f).month_ms,used+5000);assert.equal(budget(f).day_ms,2*3600000+5000);
  const status=await f.runner.status(f.env);
  assert.equal(status.budget.mode,'metered');assert.equal(status.budget.monthly_limit_ms,null);
- assert.equal(status.budget.rolling_32d_reserved_ms,used+5000);assert.equal(lock(f).token,null);
+ // status()는 실제 현재 시각으로 최근 32일을 세므로, 고정된 테스트 날짜 기준으로 따로 확인합니다.
+ assert.equal((await budgetStatus(f.env,{now:f.now()})).rolling_32d_reserved_ms,used+5000);assert.equal(lock(f).token,null);
 });
 test('metered idle polling opens no browser and does not consume tracked usage',async()=>{
  const f=await ready(fixture(METERED));f.setJob(null);

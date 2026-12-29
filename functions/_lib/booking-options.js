@@ -1,5 +1,7 @@
 import { clean } from './auth.js';
 
+// One laptop per booking. js/site-config.js shows the same price to customers.
+export const LAPTOP_FEE=10000;
 export const FREE_BOOKING_OPTIONS=Object.freeze([
   Object.freeze({id:'microphone',label:'마이크 대여',fee:0}),
   Object.freeze({id:'mirror',label:'전신거울 대여',fee:0})

@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="/css/admin-community.css?v=cm-20261117">
   <link rel="stylesheet" href="/css/admin-meet.css?v=mk-20261121">
   <link rel="stylesheet" href="/css/admin-leaders.css?v=ld-20261213">
-  <link rel="stylesheet" href="/css/admin-kiosk-ui.css?v=d24708b714">
+  <link rel="stylesheet" href="/css/admin-kiosk-ui.css?v=84175202a8">
 </head>
 <body class="adm">
 <div id="admin-root">
@@ -416,36 +416,49 @@
         <div class="kui-workspace">
           <form id="kui-form" class="card kui-controls">
             <fieldset disabled>
-              <legend><span class="kui-step">1</span> 분류 선택 화면</legend>
-              <p class="muted small">손님이 이용권 종류를 고르는 첫 화면이에요.</p>
+              <legend><span class="kui-step">1</span> 첫 화면 문구</legend>
+              <p class="muted small">손님이 없을 때 매장 화면에 보이는 문구예요. 버튼은 이름만 바뀌고 하는 일은 같아요.</p>
+              <div class="kui-idle-fields">
+                <label class="f">제목 첫째 줄 <span class="muted">(최대 20자)</span><input class="input" type="text" name="title1" data-kui-idle maxlength="20" autocomplete="off"></label>
+                <label class="f">제목 둘째 줄 <span class="muted">(최대 20자)</span><input class="input" type="text" name="title2" data-kui-idle maxlength="20" autocomplete="off"></label>
+                <label class="f">설명 <span class="muted">(최대 30자)</span><input class="input" type="text" name="description" data-kui-idle maxlength="30" autocomplete="off"></label>
+                <label class="f">작은 설명 <span class="muted">(최대 30자)</span><input class="input" type="text" name="subText" data-kui-idle maxlength="30" autocomplete="off"></label>
+                <label class="f">구매 버튼 <span class="muted">(최대 12자)</span><input class="input" type="text" name="primary" data-kui-idle maxlength="12" autocomplete="off"></label>
+                <label class="f">조회 버튼 <span class="muted">(최대 12자)</span><input class="input" type="text" name="secondary" data-kui-idle maxlength="12" autocomplete="off"></label>
+              </div>
+              <button class="btn btn-light btn-sm" type="button" id="kui-idle-default">기본 문구로 채우기</button>
+            </fieldset>
+            <fieldset disabled>
+              <legend><span class="kui-step">2</span> 분류 선택 화면</legend>
+              <p class="muted small">‘이용권 구매’를 누르면 이용권 종류를 고르는 화면이에요.</p>
               <div class="kui-choices">
                 <label class="kui-choice"><input type="radio" name="categoryLayout" value="list" checked><span class="kui-mini kui-mini-list" aria-hidden="true"><i></i><i></i><i></i></span><strong>목록형</strong><span>설명을 함께 보여줘요</span></label>
                 <label class="kui-choice"><input type="radio" name="categoryLayout" value="grid"><span class="kui-mini kui-mini-grid" aria-hidden="true"><i></i><i></i><i></i></span><strong>그리드형</strong><span>종류를 타일로 보여줘요</span></label>
               </div>
             </fieldset>
             <fieldset disabled>
-              <legend><span class="kui-step">2</span> 상품 선택 화면</legend>
+              <legend><span class="kui-step">3</span> 상품 선택 화면</legend>
               <p class="muted small">선택한 분류의 이용권과 가격을 보여줘요.</p>
               <div class="kui-choices">
                 <label class="kui-choice"><input type="radio" name="productLayout" value="list" checked><span class="kui-mini kui-mini-list" aria-hidden="true"><i></i><i></i></span><strong>목록형</strong><span>상품명과 가격을 나눠요</span></label>
                 <label class="kui-choice"><input type="radio" name="productLayout" value="grid"><span class="kui-mini kui-mini-grid" aria-hidden="true"><i></i><i></i><i></i></span><strong>그리드형</strong><span>상품명과 가격을 타일에 담아요</span></label>
               </div>
             </fieldset>
-            <div class="kui-save-row"><button class="btn btn-primary" type="submit" id="kui-save" disabled>선택한 화면 저장</button><button class="btn btn-light" type="button" id="kui-reset" disabled>저장한 설정으로</button></div>
+            <div class="kui-save-row"><button class="btn btn-primary" type="submit" id="kui-save" disabled>화면 설정 저장</button><button class="btn btn-light" type="button" id="kui-reset" disabled>저장한 설정으로</button></div>
             <p class="small" id="kui-message" role="status" aria-live="polite">화면 설정을 불러오고 있어요.</p>
             <button class="btn btn-light btn-sm" type="button" id="kui-retry" hidden>다시 불러오기</button>
-            <p class="kui-apply-note">저장하면 다음 ‘이용권 구매’부터 반영돼요. 구매 중인 화면은 그대로 유지돼요.</p>
+            <p class="kui-apply-note">첫 화면 문구는 저장 후 5분 안에, 구성은 다음 ‘이용권 구매’부터 반영돼요. 구매 중인 화면은 그대로 유지돼요.</p>
           </form>
           <div class="card kui-preview-card">
             <div class="kui-preview-top"><h3>화면 미리보기</h3><span class="st blue" id="kui-draft-status">저장된 설정</span></div>
-            <div class="kui-preview-tools"><span class="small muted">미리 볼 화면</span><div class="seg" role="group" aria-label="미리 볼 화면"><button type="button" data-kui-screen="category" class="on" aria-pressed="true">분류 선택</button><button type="button" data-kui-screen="product" aria-pressed="false">상품 선택</button></div></div>
+            <div class="kui-preview-tools"><span class="small muted">미리 볼 화면</span><div class="seg" role="group" aria-label="미리 볼 화면"><button type="button" data-kui-screen="idle" class="on" aria-pressed="true">첫 화면</button><button type="button" data-kui-screen="category" aria-pressed="false">분류 선택</button><button type="button" data-kui-screen="product" aria-pressed="false">상품 선택</button></div></div>
             <div id="kui-groups" class="kui-preview-tools" hidden><span class="small muted">미리 볼 상품</span><div class="chips" role="group" aria-label="미리 볼 상품 분류"><button type="button" class="chip on" data-kui-group="day" aria-pressed="true">잠깐 · 하루</button><button type="button" class="chip" data-kui-group="regular" aria-pressed="false">꾸준히 이용</button><button type="button" class="chip" data-kui-group="friend" aria-pressed="false">친구와 함께</button></div></div>
             <div class="kui-device"><div class="kui-device-bar"><button type="button" id="kui-back" aria-label="분류 선택 미리보기로 돌아가기" hidden>←</button><span>소셜팩토리 건대</span><small>세로형 800 × 1280</small></div><div class="kui-screen" id="kui-preview" aria-label="선택한 프론트 화면 구성"></div></div>
             <p class="small" id="kui-selection" role="status" aria-live="polite">분류를 눌러 상품 화면도 확인해 보세요.</p>
             <p class="tiny muted">800 × 1280 세로 비율로 축소한 구성 예시예요. 긴 목록은 화면 안에서 스크롤해 보세요. 글자 크기·간격·그리드 배치는 실제 토스프론트에서 최종 확인해 주세요.</p>
           </div>
         </div>
-        <p class="tiny muted mt">이 설정을 지원하는 플러그인은 최초 한 번 새 버전으로 배포해야 해요. 이후 목록형·그리드형 변경은 어드민에서 저장하면 됩니다.</p>
+        <p class="tiny muted mt">첫 화면 문구는 매장 토스프론트에 이 기능이 들어간 새 플러그인(2026-12-28 이후)이 설치된 뒤부터 반영돼요. 그 뒤에는 여기서 저장만 하면 됩니다.</p>
       </div>
 
     <!-- 토스프론트 상품: 홈페이지 상품과 별도로 관리 -->
@@ -1026,7 +1039,7 @@
 </div>
 <script src="/js/booking-rates.js?v=one-hour-20261205"></script>
 <script src="/js/site-config.js?v=payapp-gu-20261116"></script>
-<script src="/js/admin.js?v=8b71f9be342c"></script>
+<script src="/js/admin.js?v=a77515c6cbb8"></script>
 <script src="/js/admin-bookings.js?v=booking-payment-reminder-20261213"></script>
 <script src="/js/admin-booking-bundles.js?v=one-hour-bundle-20261205"></script>
 <script src="/js/admin-booking-cloud.js?v=20261118-continuous-sync"></script>
@@ -1035,8 +1048,8 @@
 <script src="js/spacecloud-import.js?v=paid20261024"></script>
 <script src="js/spacecloud-auto.js?v=20261108-cloud"></script>
 <script src="js/spacecloud-history.js?v=20261025-1"></script>
-<script src="/toss-front-plugin/ui.js?v=20261030-product-discount"></script>
-<script src="/js/admin-kiosk-ui.js?v=749a2de995"></script>
+<script src="/toss-front-plugin/ui.js?v=54c0b27d74"></script>
+<script src="/js/admin-kiosk-ui.js?v=6bd50862ed"></script>
 <script src="/js/admin-passes.js?v=20261223-door"></script>
 <script src="/js/admin-kiosk-products.js?v=20261030-products-submenu"></script>
 <script src="/js/admin-board-devices.js?v=20261031-direct"></script>

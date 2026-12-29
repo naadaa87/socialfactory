@@ -61,6 +61,14 @@
 .booking-field input[aria-invalid="true"], .booking-field select[aria-invalid="true"] { border-color: #b42318; }
 .booking-field small { color: var(--muted); font-weight: 400; font-size: 12px; }
 .booking-field > textarea + small, .booking-field .booking-number + small { position: static; }
+.booking-options { margin: 4px 0 22px; }
+.booking-options h3 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
+.booking-option { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 12px 14px; border: 1px solid #cbd2dd; border-radius: 9px; background: #fff; font-size: 15px; cursor: pointer; }
+.booking-option input { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; accent-color: var(--blue); }
+.booking-option strong { margin-left: auto; white-space: nowrap; }
+.booking-option:has(input:checked) { border-color: var(--blue); background: var(--blue-25); }
+.booking-option:focus-within { outline: 2px solid var(--blue); outline-offset: 1px; }
+.booking-options .booking-hint { margin-top: 8px; }
 .booking-number { position: relative; width: 100%; }
 .booking-number input { padding-right: 38px; }
 .booking-number > span { position: absolute; top: 12px; right: 14px; color: var(--muted); font-weight: 400; }

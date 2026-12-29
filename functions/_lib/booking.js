@@ -46,6 +46,9 @@ export function validateBooking(body, now = Date.now()) {
   if(body.options!==undefined)v.requests=bookingOptionRequests(body.requests,options);
   // Preserve fingerprints for older clients that did not select free options.
   if(options.length)v.options_json=JSON.stringify(options);
+  if(body.laptop!==undefined && typeof body.laptop!=='boolean')return error('laptop','노트북 대여 선택을 다시 확인해 주세요.');
+  // Omitted when unselected so fingerprints of earlier submissions still match.
+  if(body.laptop)v.laptop=true;
   if (!BOOKING_RATES.rooms[v.room]) return error('room','이용할 방을 골라 주세요.');
   const today = new Date(now + 9 * 3600000).toISOString().slice(0,10);
   if (!isIsoDate(v.date) || v.date < today || v.date > addDaysIso(today,365)) return error('date','오늘부터 1년 이내의 이용일을 골라 주세요.');
