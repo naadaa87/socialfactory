@@ -8,9 +8,9 @@ const direct = a => `${a}.space IN ('r1','r2','r3','r4','r5')
 const current = `EXISTS(SELECT 1 FROM reservations r WHERE r.code=l.reservation_code
   AND r.status='confirmed' AND ${direct('r')}
   AND r.space=l.room AND r.date=l.date AND r.start_min=l.original_start AND r.end_min=l.original_end)`;
-// Must match the 'verify-public-available', 'create-unopened' and 'create-owned' stage
+// Must match the 'open-room', 'verify-public-available', 'create-unopened' and 'create-owned' stage
 // labels in integrations/spacecloud-worker/safety.mjs.
-const PUBLIC_CHECK_FAILED='고객용 예약 가능 시간 조회 실패',UNOPENED_FAILED='아직 열리지 않은 날짜의 시간 미리 확보 실패',CREATE_FAILED='외부 시간 확보 요청 실패';
+const HOST_OPEN_FAILED='호스트 달력 열기 실패',PUBLIC_CHECK_FAILED='고객용 예약 가능 시간 조회 실패',UNOPENED_FAILED='아직 열리지 않은 날짜의 시간 미리 확보 실패',CREATE_FAILED='외부 시간 확보 요청 실패';
 // D1 rejects LIKE patterns over 50 bytes (about 16 Korean letters), and one such error
 // rolls back this whole batch and stops the queue. Compare the prefix without LIKE.
 const failedWith=text=>`instr(COALESCE(b.error,''),'${text}')=1`;
@@ -71,12 +71,13 @@ export async function reconcileAdminReservations(env) {
            AND EXISTS(SELECT 1 FROM spacecloud_sync_jobs v WHERE v.booking_code=l.sync_code AND v.action='verify'
              AND v.state='review'))))`).bind(now),
     // These failures happen before any write, so keep retrying instead of giving up.
+    // A lost login or connection must not leave the hold stopped after it recovers.
     // A refused submission stays in review, but gets another try once the date opens:
     // the host calendar is read first, so an accepted hold is never duplicated.
     env.DB.prepare(`UPDATE spacecloud_sync_jobs SET state='cancelled',updated_at=?1
       WHERE state='review' AND action IN ('block','verify') AND booking_code IN
       (SELECT l.sync_code FROM spacecloud_admin_links l JOIN spacecloud_blocks b ON b.code=l.sync_code
-       WHERE l.desired=1 AND b.state='review' AND (${failedWith(PUBLIC_CHECK_FAILED)} OR ${failedWith(UNOPENED_FAILED)}
+       WHERE l.desired=1 AND b.state='review' AND (${failedWith(HOST_OPEN_FAILED)} OR ${failedWith(PUBLIC_CHECK_FAILED)} OR ${failedWith(UNOPENED_FAILED)}
          OR (${failedWith(CREATE_FAILED)} AND b.updated_at<${opensAt} AND ${opensAt}<=?1))
        AND (SELECT COUNT(*) FROM spacecloud_sync_jobs v WHERE v.booking_code=l.sync_code AND v.action='verify')>=2
        AND (CAST(strftime('%s',l.date) AS INTEGER)-32400+l.original_end*60)*1000>?1
