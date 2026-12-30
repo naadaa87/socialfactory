@@ -46,7 +46,7 @@ export const REF_TYPES = {
   direct: '직접 방문 · 북마크', naver: '네이버', google: '구글', daum: '다음 · 카카오 검색', kakao: '카카오톡', instagram: '인스타그램',
   facebook: '페이스북', youtube: '유튜브', blog: '블로그 · 카페', spacecloud: '스페이스클라우드', family: '패밀리 사이트', campaign: '광고 · 캠페인 링크', other: '기타 사이트', internal: '홈페이지 안'
 };
-const FAMILY = ['megaspot.kr', 'hellomingle.kr', 'ssople.com', 'playtion.kr', 'vacancy.co.kr', 'coremood.kr', 'orbis-estate.com', 'choisijun.com', 'yeodeol.kr'];
+const FAMILY = ['megaspot.kr', 'mezzanine.life', 'outable.life', 'restel.kr', 'hellomingle.kr', 'ssople.com', 'playtion.kr', 'vacancy.co.kr', 'coremood.kr', 'orbis-estate.com', 'choisijun.com', 'yeodeol.kr'];
 const BOT = /bot|crawl|spider|slurp|headless|lighthouse|pagespeed|preview|facebookexternalhit|kakaotalk-scrap|yeti|daumoa|bingpreview|python|curl|wget|httpclient|monitor/i;
 
 export const isBot = ua => !ua || BOT.test(ua);
