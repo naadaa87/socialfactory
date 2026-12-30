@@ -152,7 +152,7 @@
       + '<div class="acts">' + toggle + '<button class="btn btn-light btn-sm" type="button" data-cmm-act="edit" data-id="' + p.id + '">편집</button>'
       + (p.board === "free" ? '<button class="btn btn-light btn-sm" type="button" data-cmm-act="pin" data-on="' + (p.pinned ? 1 : 0) + '" data-id="' + p.id + '">' + (p.pinned ? "고정 풀기" : "맨 위 고정") + "</button>" : "")
       + (p.board === "groups" ? '<button class="btn btn-light btn-sm" type="button" data-cmm-act="feature" data-on="' + (p.featured ? 1 : 0) + '" data-id="' + p.id + '">' + (p.featured ? "추천 빼기" : "추천 모임") + "</button>" : "")
-      + '<a class="btn btn-light btn-sm" href="' + esc(p.url) + '" target="_blank" rel="noopener">홈페이지에서 보기 ↗</a><button class="btn btn-danger btn-sm" type="button" data-cmm-act="purge" data-id="' + p.id + '">완전 삭제</button></div>'
+      + '<a class="btn btn-light btn-sm" href="' + esc(p.url) + '" target="_blank" rel="noopener">홈페이지에서 보기</a><button class="btn btn-danger btn-sm" type="button" data-cmm-act="purge" data-id="' + p.id + '">완전 삭제</button></div>'
       + '<div class="card cmm-v-meta"><div><span>작성자</span><b>' + esc(p.author.name) + "</b>" + (m ? "<small>" + esc(m.name) + " · " + esc(m.email || "") + " · " + esc(m.phone || "") + (m.banned ? ' · <b class="cmm-red">글쓰기 제한</b>' : "") + "</small>" : (p.authorKind === "admin" ? "<small>운영자 글</small>" : "<small>탈퇴한 회원</small>")) + "</div>"
       + "<div><span>올린 때</span><b>" + esc(day(p.createdAt)) + "</b>" + (p.updatedAt ? "<small>수정 " + esc(day(p.updatedAt)) + "</small>" : "") + "</div><div><span>조회 · 관심 · 댓글</span><b>" + num(p.views) + " · " + num(p.likes) + " · " + num(p.comments) + "</b></div></div>"
       + (info.length ? '<table class="tbl cmm-info">' + info.map(function (r) { return "<tr><th>" + esc(r[0]) + "</th><td>" + linkify(r[1]) + "</td></tr>"; }).join("") + "</table>" : "")
@@ -308,7 +308,7 @@
           + '<ul class="cmm-rlist">' + g.reports.map(function (r) { return "<li><b>" + esc(r.reasonName) + "</b> · " + esc(r.reporter) + " · " + esc(day(r.createdAt)) + (r.detail ? "<p>" + esc(r.detail) + "</p>" : "") + "</li>"; }).join("") + "</ul>"
           + '<div class="acts">' + (open && t ? (t.status === "published" ? '<button class="btn btn-danger btn-sm" type="button" data-cmm-act="r-hide" data-type="' + g.type + '" data-id="' + g.targetId + '">숨기기</button>' : "")
             + '<button class="btn btn-light btn-sm" type="button" data-cmm-act="r-dismiss" data-type="' + g.type + '" data-id="' + g.targetId + '">문제 없음</button>' : "")
-          + (t ? '<button class="btn btn-light btn-sm" type="button" data-cmm-open="' + (g.type === "post" ? t.id : t.postId) + '">글 자세히</button><a class="btn btn-light btn-sm" href="' + esc(t.url) + '" target="_blank" rel="noopener">홈페이지에서 보기 ↗</a>' : "") + "</div></div>";
+          + (t ? '<button class="btn btn-light btn-sm" type="button" data-cmm-open="' + (g.type === "post" ? t.id : t.postId) + '">글 자세히</button><a class="btn btn-light btn-sm" href="' + esc(t.url) + '" target="_blank" rel="noopener">홈페이지에서 보기</a>' : "") + "</div></div>";
       }).join("") : A.emptyMsg(status === "open" ? "처리할 신고가 없습니다." : "신고 기록이 없습니다.");
     }).catch(function (e) { if (!A.guard(e)) box.innerHTML = A.emptyMsg(e.message); });
   }

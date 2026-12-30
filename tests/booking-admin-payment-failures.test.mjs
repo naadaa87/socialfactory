@@ -173,7 +173,7 @@ test('admin failure markup escapes injected values and ignores unsupported failu
   await h.A.LOAD.booking();const markup=h.node('#booking-request-list').innerHTML;
   assert.match(markup,/&lt;img src=x onerror=alert\(1\)&gt;/);assert(!markup.includes('<img'));assert(!markup.includes('<script>'));assert(!markup.includes('<svg'));
   assert(!markup.includes('DO_NOT_RENDER'));
-  assert.match(read('admin.html'),/admin-bookings\.js\?v=booking-payment-reminder-20261213/);
+  assert.match(read('admin.html'),/admin-bookings\.js\?v=52e1670462f4/);
 });
 
 test('only the exact released system memo is corrected for display while original rows and customer requests remain unchanged',async()=>{

@@ -91,7 +91,7 @@
       if(which==='start'){
         var view=safeView(j.live_view_url);
         if(j.purpose!==selectedPurpose || !view || typeof j.login_id!=='string' || !j.expires_at || j.expires_at<=Date.now())throw new Error('invalid-login-response');
-        loginId=j.login_id;loginPurpose=selectedPurpose;link.href=view;link.textContent=purposeName(loginPurpose)+' 로그인 화면 열기 ↗';deadline(j.expires_at);
+        loginId=j.login_id;loginPurpose=selectedPurpose;link.href=view;link.textContent=purposeName(loginPurpose)+' 로그인 화면 열기';deadline(j.expires_at);
         message.textContent='아래 로그인 화면 열기를 눌러 '+(loginPurpose==='guest'?'카카오로 로그인한 뒤':'스페이스클라우드 호스트 계정에 로그인한 뒤')+', 이 관리자 화면으로 돌아와 로그인 저장을 눌러 주세요. 비밀번호와 인증번호를 채팅에 보내지 마세요.';
       }else if(j.pending){message.textContent=j.message || '복원 상태 확인을 진행하고 있습니다. 상태 다시 확인으로 결과를 확인해 주세요.';}
       else if(which==='cancel'){clearLogin();message.textContent='로그인 화면을 종료했습니다. 보관한 상태가 있으면 저장 상태 재확인을 이용할 수 있습니다.';}

@@ -86,24 +86,22 @@ export async function attachCalendarPayments(env, rows, { adminSourceRows, sourc
   await ensureSpacecloudSales(env);
   if (includeAdminNames) await ensureSpacecloudAdminNames(env);
   const payments = new Map(), names = new Map();
-  const lookups = [...ids.map(value => ({field:'reservation_id',value})), ...localCodes.map(value => ({field:'linked_code',value}))];
-  for (let i = 0; i < lookups.length; i += 100) {
-    const chunk = lookups.slice(i, i + 100);
-    const paymentWhere = chunk.map((item,n) => item.field + '=?' + (n+1)).join(' OR ');
-    const selectPayments = `SELECT reservation_id,use_date,end_date,paid_at,amount,refund_amount,linked_code,space`;
-    // The optional admin-name union keeps full names out of shared calendar
-    // caches while reading names and payment links in the same bounded query.
-    const directNames = chunk.flatMap((item,n) => item.field === 'reservation_id' ? ['reservation_id=?' + (n+1)] : []);
-    const nameWhere = directNames.concat(`reservation_id IN (SELECT reservation_id FROM spacecloud_sales WHERE ${paymentWhere})`).join(' OR ');
-    const sql = includeAdminNames
-      ? `${selectPayments},NULL AS admin_name,NULL AS name_space FROM spacecloud_sales WHERE ${paymentWhere}
-        UNION ALL SELECT reservation_id,NULL,NULL,NULL,NULL,NULL,NULL,NULL,name,space FROM spacecloud_admin_names WHERE ${nameWhere}`
-      : `${selectPayments} FROM spacecloud_sales WHERE ${paymentWhere}`;
-    const found = (await env.DB.prepare(sql).bind(...chunk.map(item => item.value)).all()).results || [];
-    for (const value of found) {
-      if (value.admin_name) names.set(value.name_space + '|' + value.reservation_id, value.admin_name);
-      else payments.set(value.reservation_id, value);
-    }
+  // D1 rejects a condition deeper than 100 terms, so never join lookups with OR:
+  // a month with about 100 external bookings would fail the whole calendar.
+  const paymentWhere = 'reservation_id IN (SELECT value FROM json_each(?1)) OR linked_code IN (SELECT value FROM json_each(?2))';
+  const selectPayments = `SELECT reservation_id,use_date,end_date,paid_at,amount,refund_amount,linked_code,space`;
+  // The optional admin-name union keeps full names out of shared calendar
+  // caches while reading names and payment links in the same query.
+  const sql = includeAdminNames
+    ? `${selectPayments},NULL AS admin_name,NULL AS name_space FROM spacecloud_sales WHERE ${paymentWhere}
+      UNION ALL SELECT reservation_id,NULL,NULL,NULL,NULL,NULL,NULL,NULL,name,space FROM spacecloud_admin_names
+      WHERE reservation_id IN (SELECT value FROM json_each(?1))
+        OR reservation_id IN (SELECT reservation_id FROM spacecloud_sales WHERE ${paymentWhere})`
+    : `${selectPayments} FROM spacecloud_sales WHERE ${paymentWhere}`;
+  const found = (await env.DB.prepare(sql).bind(JSON.stringify(ids), JSON.stringify(localCodes)).all()).results || [];
+  for (const value of found) {
+    if (value.admin_name) names.set(value.name_space + '|' + value.reservation_id, value.admin_name);
+    else payments.set(value.reservation_id, value);
   }
   return rows.map((row, index) => {
     let source = sources[index];
