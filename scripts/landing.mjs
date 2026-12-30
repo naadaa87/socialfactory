@@ -339,7 +339,7 @@ ${cta('어떤 방이 맞을지 <br>고민되시나요', '일자 · 시간 · 인
     <span class="eyebrow">소셜팩토리 건대 · 24시간 · 50석</span>
     <h1 class="mt-16">${esc(c.h1)}</h1>
     <p class="lead">${esc(c.lead)}</p>
-    <div class="actions"><a class="btn btn-primary btn-lg" href="#pass">이용권 보기</a><a class="btn btn-outline btn-lg" href="/guide#location">오시는 길</a>${kk('코워킹 카톡 문의')}</div>
+    <div class="actions"><a class="btn btn-primary btn-lg" href="/pass">휴대폰으로 이용권 구매</a><a class="btn btn-outline btn-lg" href="#pass">이용권 보기</a>${kk('코워킹 카톡 문의')}</div>
     ${facts(c.facts)}
   </div>
 </section>

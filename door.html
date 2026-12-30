@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+  <title>출입 안내 | 소셜팩토리 건대</title>
+  <link rel="stylesheet" href="/css/style.css?v=select-spacing-20261107">
+  <style>
+    .door { max-width: 520px; margin: 56px auto; padding: 28px 22px; }
+    .door h1 { font-size: clamp(24px, 6vw, 32px); margin: 18px 0 10px; }
+    .door p { line-height: 1.75; }
+    .door-hours { background: #f4f6f8; border-radius: 16px; padding: 18px 20px; margin: 22px 0; }
+    .door-hours dt { font-size: 13px; color: #637083; margin-top: 12px; }
+    .door-hours dt:first-child { margin-top: 0; }
+    .door-hours dd { margin: 4px 0 0; font-weight: 600; }
+    .door-code { margin: 22px 0; padding: 24px 20px; border: 2px solid var(--navy, #1b2a4a); border-radius: 18px; text-align: center; }
+    .door-code small { display: block; color: #637083; font-size: 13px; }
+    .door-code strong { display: block; margin: 8px 0; font-size: clamp(40px, 13vw, 56px); letter-spacing: .14em; font-variant-numeric: tabular-nums; }
+    .door-actions { display: grid; gap: 10px; margin-top: 22px; }
+    .door-actions .btn { width: 100%; justify-content: center; min-height: 50px; }
+    .door-actions[hidden], .door-code[hidden] { display: none; }
+    .door-note { color: #637083; font-size: 14px; }
+    .door-buy { margin-top: 22px; padding: 18px; border: 1px solid var(--line, #dde2e8); border-radius: 18px; display: grid; gap: 10px; }
+    .door-buy img { width: 100%; height: auto; border-radius: 12px; display: block; }
+    .door-buy h2 { font-size: 20px; margin: 4px 0 0; }
+    .door-buy .btn { width: 100%; justify-content: center; min-height: 50px; }
+    .door-passes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+    .door-passes li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 12px; background: #f4f6f8; border-radius: 10px; font-size: 14.5px; }
+    .door-passes a { font-weight: 600; }
+    .door-passes b { white-space: nowrap; }
+    #door-guest[hidden] { display: none; }
+  </style>
+</head>
+<body>
+<main class="door">
+  <a href="/" aria-label="소셜팩토리 홈">SOCIAL FACTORY</a>
+  <h1 id="door-title">출입 안내</h1>
+  <p id="door-message" role="status" aria-live="polite">소셜팩토리 건대 출입 방법을 안내해 드립니다.</p>
+  <div class="door-code" id="door-code" hidden>
+    <small>출입문 비밀번호</small>
+    <strong id="door-code-value"></strong>
+    <small id="door-code-until"></small>
+  </div>
+  <dl class="door-hours">
+    <dt>10:00 ~ 18:00</dt><dd>출입문이 열려 있어 자유롭게 입장하실 수 있습니다.</dd>
+    <dt>18:00 ~ 다음 날 10:00</dt><dd>출입문 비밀번호를 입력하고 입장해 주세요.</dd>
+  </dl>
+  <div id="door-guest">
+    <p class="door-note">비밀번호는 이용권을 구매했거나 공간대관이 확정된 분께만 안내합니다. 휴대폰으로 결제하면 결제 완료 화면에서 바로 비밀번호를 확인할 수 있습니다.</p>
+    <section class="door-buy" aria-labelledby="door-cowork">
+      <img src="/images/space/35-cowork-sage-sm.webp" alt="세이지색 벽을 따라 놓인 1인 좌석과 공용 데스크" width="800" height="500" loading="lazy">
+      <h2 id="door-cowork">코워킹 · 스터디카페</h2>
+      <p class="door-note">50석 자유석 · 24시간. 결제한 시각부터 바로 이용합니다.</p>
+      <ul class="door-passes" id="door-passes"></ul>
+      <a class="btn btn-primary" href="/pass">이용권 구매하고 입장하기</a>
+    </section>
+    <section class="door-buy" aria-labelledby="door-room">
+      <img src="/images/space/09-meeting-a-sm.webp" alt="회의 테이블이 놓인 소셜팩토리 룸" width="800" height="500" loading="lazy">
+      <h2 id="door-room">공간대관 (룸 1~5)</h2>
+      <p class="door-note">회의 · 스터디 · 강의용 룸을 시간 단위로 예약합니다. 결제와 예약 확정 후 예약 상세에서 비밀번호를 확인합니다.</p>
+      <a class="btn btn-outline" href="/booking">공간대관 예약하기</a>
+    </section>
+    <div class="door-actions"><a class="btn btn-outline" href="/guest-orders">이미 구매했어요 · 구매·예약 내역에서 확인</a></div>
+  </div>
+  <div class="door-actions">
+    <a class="btn btn-kakao" href="https://pf.kakao.com/_uTiFX/chat" target="_blank" rel="noopener noreferrer">카카오톡으로 문의</a>
+  </div>
+</main>
+<script src="/js/door.js?v=door-20261224"></script>
+</body>
+</html>
