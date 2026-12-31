@@ -911,7 +911,7 @@ html[data-status="open"] .notice-bar .tag { background: #1D8A4E; }
 }
 
 @media (max-width: 600px) { .table-stack td .cell { display: block; min-width: 0; } }
-.checks li a, .rd-block a:not(.btn), .rd-specs a, .form-done a, .channels-empty a, .lead a { display: inline-block; padding: 8px 0; margin: -8px 0; color: var(--blue); font-weight: 700; }
+.checks li a, .rd-block a:not(.btn), .rd-specs a, .form-done a:not(.btn), .channels-empty a, .lead a { display: inline-block; padding: 8px 0; margin: -8px 0; color: var(--blue); font-weight: 700; }
 .compare td.strong a { display: inline-block; padding: 8px 0; margin: -8px 0; }
 table.compare { min-width: 840px; }
 .compare td.strong, .compare .cap { white-space: nowrap; }
