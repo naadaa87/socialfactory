@@ -22,7 +22,7 @@ export function parseHostMonth(raw,scope,{checkoutMarker}={}){
  const first=Date.parse(scope.month+'-01T00:00:00Z'),last=new Date(first);last.setUTCMonth(last.getUTCMonth()+1);last.setUTCDate(0);
  const start=first-new Date(first).getUTCDay()*86400000,days=Math.ceil((last.getTime()-start+86400000)/604800000)*7;
  if(raw.length!==days)throw fail('host-calendar-days');
- const events=[],seen=new Set(),paidIds=new Set();
+ const events=[],seen=new Set(),paidIds=new Set(),confirmedIds=new Set();
  for(let i=0;i<raw.length;i++){
   const cell=raw[i],date=new Date(start+i*86400000).toISOString().slice(0,10);
   if(!cell || !Array.isArray(cell.reservations) || !Array.isArray(cell.external_schedules))throw fail('host-calendar-cell');
@@ -31,6 +31,7 @@ export function parseHostMonth(raw,scope,{checkoutMarker}={}){
    const id=String(row.id);
    if(!/^[0-9]{1,20}$/.test(id))throw fail('host-calendar-paid-identity');
    paidIds.add(id);
+   if(row.rsv_stat_cd==='RSCMP')confirmedIds.add(id);
    // A multi-day layout we cannot interpret stays protected by its observed ID.
    // Never infer cancellation merely because its geometry is unsupported.
    const dateOfBooking=iso(row.symd),sh=Number(row.shour),eh=Number(row.ehour);
@@ -63,7 +64,7 @@ export function parseHostMonth(raw,scope,{checkoutMarker}={}){
    events.push({id:String(row.id),date,start_min,end_min,title:row.name.normalize('NFC').trim(),...(memo===undefined?{}:{memo})});
   }
  }
- return {...scope,events,paid_ids:[...paidIds]};
+ return {...scope,events,paid_ids:[...paidIds],confirmed_ids:[...confirmedIds]};
 }
 export async function collectHostCalendar(context,plan,live=()=>{}){
  if(!Array.isArray(plan?.scopes)||!plan.scopes.length||plan.scopes.length>180)throw fail('host-calendar-plan');

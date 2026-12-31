@@ -7,7 +7,10 @@ const TABLE=`CREATE TABLE IF NOT EXISTS cloud_board_names (reservation_id TEXT P
 const diagnostic=(code,detail={})=>console.info('spacecloud-board-names',code,detail);
 const DAY=86400000,TTL=10000,FUTURE_TTL=300000,ARCHIVE_TTL=3600000,FAILURE_TTL=60000,LIMIT=6;
 
-export async function enrichBoardNames(env,snapshots,state,{fetcher=fetch,now=Date.now(),live=()=>{}}={}) {
+export async function enrichBoardNames(env,snapshots,state,{fetcher=fetch,now=Date.now(),live=()=>{},contactIds=[],contacts=[]}={}) {
+  // contacts receives only the numbers the site asked for, only for completed
+  // payments. They stay in memory for this run and are never cached or logged.
+  const wanted=new Set(contactIds),confirmed=new Set(snapshots.flatMap(scope=>scope.confirmed_ids||[]));
   // The shared snapshots/cache remain masked. Return verified full names
   // separately for the signed ingestion endpoint and authenticated admin UI.
   const privateNames=[];
@@ -61,7 +64,7 @@ export async function enrichBoardNames(env,snapshots,state,{fetcher=fetch,now=Da
     const currentPriority=(a,b)=>Number(onBoard(candidates.get(b)))-Number(onBoard(candidates.get(a)))
       || Number(nearby(candidates.get(b)))-Number(nearby(candidates.get(a)))
       || (cached.get(a)?.checked_at||0)-(cached.get(b)?.checked_at||0) || a.localeCompare(b);
-    const namesDue=allowed.filter(id=>refreshAt(id)<=now).sort(currentPriority);
+    const namesDue=allowed.filter(id=>refreshAt(id)<=now).sort((a,b)=>Number(wanted.has(b))-Number(wanted.has(a)) || currentPriority(a,b));
     const metadataDue=allowed.filter(id=>(details.get(id)?.retry_at||0)<=now)
       .sort((a,b)=>(details.get(a)?.attempted_at||0)-(details.get(b)?.attempted_at||0) || currentPriority(a,b));
     // Four slots keep board names responsive. Two independently scheduled slots
@@ -94,6 +97,8 @@ export async function enrichBoardNames(env,snapshots,state,{fetcher=fetch,now=Da
               fullName=spacecloudAdminName(detail.user_info?.name);
               if(fullName)privateNames.push({space:event.space,reservation_id:id,name:fullName});
               metadata=reservationDetails(detail);
+              const phone=String(detail.user_info?.phone||'').replace(/[\s-]/g,'');
+              if(wanted.has(id) && confirmed.has(id) && /^01[016789]\d{7,8}$/.test(phone))contacts.push({space:event.space,reservation_id:id,phone});
             }
             if(name || fullName)retryAt=now+ttl(event);
             else diagnostic('detail-name-unavailable',{identity_matches:!!detail});

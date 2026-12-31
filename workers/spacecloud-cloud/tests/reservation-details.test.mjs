@@ -123,3 +123,13 @@ test('provider backoff preserves occupancy and the successful metadata timestamp
 test('cache unavailability leaves the source occupancy untouched',async()=>{
   const rows=snapshots(),before=JSON.stringify(rows);await enrichBoardNames({STATE_DB:{prepare(){throw Error('cache-unavailable');}}},rows,state,{now,fetcher:async()=>{throw Error('must not fetch');}});assert.equal(JSON.stringify(rows),before);
 });
+
+test('contacts are returned only for requested bookings with a completed payment and are never cached',async t=>{
+  const {env,sqlite}=fixture(t),fetcher=async url=>{const id=url.split('/').pop();return Response.json(detail(id,{user_info:{name:'김민수',phone:id==='4'?'010-****-5678':'010-1234-5678'}}));};
+  const rows=[{...snapshots(['1','2','3','4'].map(id=>event(id)))[0],confirmed_ids:['1','3','4']}],contacts=[];
+  await enrichBoardNames(env,rows,state,{fetcher,now,contacts,contactIds:['1','2','4']});
+  assert.deepEqual(contacts,[{space:'r1',reservation_id:'1',phone:'01012345678'}]);
+  const stored=JSON.stringify(rows)+['cloud_reservation_details','cloud_board_names'].map(name=>JSON.stringify(sqlite.prepare('SELECT * FROM '+name).all())).join('');
+  assert(!stored.includes('01012345678'));assert(!stored.includes('010-1234'));
+  const none=[];await enrichBoardNames(env,[{...snapshots([event('1')])[0],confirmed_ids:['1']}],state,{fetcher,now:now+20000,contacts:none});assert.deepEqual(none,[]);
+});

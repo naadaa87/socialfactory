@@ -294,9 +294,9 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
     await ensureStore(env);
     const config=queueConfig(env),readToken=await lockCalendar(env,now());
     if(!readToken)return {ok:true,busy:true};
-    let token,plan,budget,delegated=false;
+    let token,plan,door_contact_ids,budget,delegated=false;
     try {
-      ({plan}=await requestCalendar(config,{action:'begin'}));
+      ({plan,door_contact_ids}=await requestCalendar(config,{action:'begin'}));
       if(!plan)return {ok:true,idle:true};
       const saved=await loadVersionedHostState(env),storageState=saved?.state;
       if(!storageState)throw problem('login-required','클라우드 호스트 로그인이 필요합니다.',503);
@@ -306,11 +306,12 @@ export function createRunner({launch,connect,Queue=QueueClient,Driver=Spacecloud
       catch(error){if(error.code!=='host-calendar-login')throw error;}
       if(direct){
         live();
-        const admin_names=await enrichBoardNames(env,direct.snapshots,direct.state,{now:now(),live});
+        const door_contacts=[],admin_names=await enrichBoardNames(env,direct.snapshots,direct.state,{now:now(),live,contacts:door_contacts,
+          contactIds:Array.isArray(door_contact_ids)?door_contact_ids:[]});
         live();
         if(direct.changed)await saveRefreshedHostState(env,direct.state,saved.version,{guard:live});
         live();
-        return await requestCalendar(config,{action:'sync',complete:true,observed_at:plan.observed_at,snapshots:direct.snapshots,admin_names,transport:'api'});
+        return await requestCalendar(config,{action:'sync',complete:true,observed_at:plan.observed_at,snapshots:direct.snapshots,admin_names,...(door_contacts.length?{door_contacts}:{}),transport:'api'});
       }
       live();configured(env);
       token=await lockRunner(env,{duration:240000,now:now()});

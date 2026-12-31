@@ -110,6 +110,7 @@ test('normal paid reservations use host status and ID so cancelled copies cannot
  ];
  const snapshot=parseHostMonth(raw,scope);
  assert.deepEqual(snapshot.paid_ids,['123','125']);
+ assert(snapshot.confirmed_ids.includes('123'));
  assert.deepEqual(snapshot.events,[{id:'123',date:'2026-11-13',start_min:600,end_min:780,title:'예약자*',kind:'reservation'}]);
  assert(!JSON.stringify(snapshot).includes('PRIVATE_PHONE'));
 });
