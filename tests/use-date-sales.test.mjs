@@ -15,7 +15,7 @@ async function fixture(t){
  const env={DB,ADMIN_KEY:'admin',PAYAPP_USERID:'seller',PAYAPP_LINKKEY:'key',PAYAPP_LINKVAL:'val',PAYAPP_REQUESTKEY:'req',TOSS_PLACE_MERCHANT_ID:'42'};
  await ensurePayappSales(env);await ensureTossSales(env);
  const req=path=>new Request('https://example.test'+path,{headers:{authorization:'Bearer admin'}});
- const get=async extra=>{const r=await sales({env,request:req('/api/admin/sales?year='+year+'&part=summary'+(extra||''))});assert.equal(r.status,200);return r.json();};
+ const get=async extra=>{const q=new URLSearchParams({year,part:'summary'});for(const [k,v] of new URLSearchParams(extra||''))q.set(k,v);const r=await sales({env,request:req('/api/admin/sales?'+q)});assert.equal(r.status,200);return r.json();};
  return {db,env,req,get};
 }
 function seed(f){
@@ -35,7 +35,8 @@ test('all channels default to use dates; undated direct and terminal payments re
  assert.equal(d.basis,'use');assert.equal(m.total,98000);assert.equal(d.thisMonth.total,98000);
  assert.deepEqual(d.unassigned,{n:2,amount:109000});assert.equal(d.allTime.total,207000);
  assert.equal(m.byMethod.kiosk,30000);assert.equal(m.byMethod.office_payapp,40000);assert.equal(m.byMethod.toss_terminal,0);assert.equal(m.byMethod.payapp_direct,0);
- const paid=await f.get('&basis=paid');assert.equal(paid.months.find(m=>m.ym===prev).total,207000);assert.deepEqual(paid.unassigned,{n:0,amount:0});
+ // 1월에는 지난달이 작년이므로 지난달이 속한 해를 조회합니다.
+ const paid=await f.get('&basis=paid&year='+prev.slice(0,4));assert.equal(paid.months.find(m=>m.ym===prev).total,207000);assert.deepEqual(paid.unassigned,{n:0,amount:0});
  const dash=await(await dashboard({env:f.env,request:f.req('/api/admin/dashboard')})).json();assert.equal(dash.month.total,d.thisMonth.total);assert.deepEqual(dash.unassigned,d.unassigned);
  const filtered=await f.get('&provider=payapp');assert.equal(filtered.basis,'use');assert.equal(filtered.thisMonth.total,40000);assert.deepEqual(filtered.unassigned,{n:1,amount:49000});
  assert.equal((await f.get('&provider=payapp&basis=paid')).allTime.total,89000);
@@ -48,8 +49,9 @@ test('bundle sessions span use months and refund allocation preserves the exact 
  f.db.exec("UPDATE booking_payapp_requests SET status='partial_refund',refund_amount=1001 WHERE code='BUNDLE'");
  const allocated=f.db.prepare('SELECT * '+bundleUseSalesSource()+' ORDER BY use_date').all();
  assert.deepEqual(allocated.map(s=>s.amount-s.refund_amount),[3000,5999]);assert.equal(allocated.reduce((n,s)=>n+s.refund_amount,0),1001);
- const d=await f.get();assert.equal(d.months[10].byMethod.room_bundle,3000);assert.equal(d.months[11].byMethod.room_bundle,5999);assert.equal(d.allTime.total,8999);assert.equal(d.allTime.n,1);
- const p=await f.get('&provider=payapp');assert.equal(p.months[10].total,3000);assert.equal(p.months[11].total,5999);assert.equal(p.allTime.total,8999);assert.equal(p.allTime.n,1);
+ // 회차 날짜가 2026년으로 고정돼 있어 조회 연도도 2026년으로 고정합니다.
+ const d=await f.get('&year=2026');assert.equal(d.months[10].byMethod.room_bundle,3000);assert.equal(d.months[11].byMethod.room_bundle,5999);assert.equal(d.allTime.total,8999);assert.equal(d.allTime.n,1);
+ const p=await f.get('&provider=payapp&year=2026');assert.equal(p.months[10].total,3000);assert.equal(p.months[11].total,5999);assert.equal(p.allTime.total,8999);assert.equal(p.allTime.n,1);
 });
 test('parking revenue and margin follow vehicle visit date rather than payment date without multiplying a multi-vehicle payment',async t=>{
  const f=await fixture(t);
