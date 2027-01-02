@@ -1,5 +1,5 @@
 import {approvedWebsiteTemplate} from './aligo.js';
-import {DOOR_BUTTON,doorTemplate,approvedDoor} from './door.js';
+import {DOOR_NOTICE,DOOR_BUTTON,doorTemplate,approvedDoor} from './door.js';
 const details = 'https://socialfactory.co.kr/booking-status?code=#{예약번호}&t=#{조회키}';
 const webButton = (name, url) => ({button:[{name,linkType:'WL',linkMo:url,linkPc:url}]});
 const buttons = webButton('예약 상세 보기', details);
@@ -31,6 +31,10 @@ export const BOOKING_DOOR_TEMPLATES = {
 };
 /** 버튼에 출입키가 들어가는 템플릿인지 */
 export const usesDoorKey = template => JSON.stringify(template.buttons).includes('#{출입키}');
+
+// 스페이스클라우드 예약자용 출입 안내. 홍보 문구·예약 유도 버튼은 넣지 않습니다(스페이스클라우드 운영 정책).
+export const SPACECLOUD_DOOR_TEMPLATE = template('출입 안내','소셜팩토리_스페이스클라우드_출입안내_v2','BOOKING_ALIMTALK_SPACECLOUD_DOOR','',
+  '스페이스클라우드에서 예약하신 공간의 출입 방법을 안내해 드립니다.\n\n'+schedule+'\n\n'+DOOR_NOTICE,{button:[DOOR_BUTTON]});
 
 /** 보낼 템플릿: 출입 안내판이 승인돼 있으면 그것, 아니면 기존 승인본. 기존 승인본도 승인 전이면 null. */
 export async function bookingDeliveryTemplate(env, kind) {

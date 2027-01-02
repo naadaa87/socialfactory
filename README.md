@@ -479,8 +479,12 @@ Preview에는 운영 키를 복사하지 않습니다. 키가 누락되거나 �
 - 링크가 보이는 곳: 출입 안내 알림톡의 [출입 비밀번호 보기], 홈페이지 결제 완료 화면(`order-complete`), 공간대관 예약 상세(`booking-status`). 홈페이지 구매와 대관 확정은 지금 승인된 알림톡의 주문·예약 확인 버튼을 거쳐서도 비밀번호 화면까지 갈 수 있습니다.
 - 출입문 QR은 `https://socialfactory.co.kr/door`(키 없음)로 연결합니다. 이 화면은 비밀번호를 보여주지 않고 출입 시간, 이용권 구매(`/shop`), 구매·예약 내역 조회(`/guest-orders`), 카카오톡 문의를 안내합니다. 처음 온 고객은 휴대폰으로 결제한 뒤 결제 완료 화면에서 바로 비밀번호를 확인합니다.
 - 출입 안내 알림톡 3종은 카카오 검수 후 사용합니다. 승인 코드를 Pages 환경변수 `ALIMTALK_TPL_PURCHASE_DOOR_V3`(토스프론트 구매), `ALIMTALK_TPL_WEBSITE_PURCHASE_DOOR_V3`(홈페이지 구매), `BOOKING_ALIMTALK_CONFIRMED_DOOR_V3`(대관 확정)에 넣습니다. V3가 승인되기 전에는 이전 승인본(`_V3` 없는 변수의 `UQ_1515`·`UQ_1516`·`UQ_1517`)을 계속 쓰므로 그 변수는 지우지 않습니다. 알리고 승인본의 본문·버튼이 코드와 정확히 같을 때만 자동으로 바뀌며, 그 전에는 기존 `UM_9903`·`UN_2929`·`UN_4601`로 계속 보냅니다. 승인 상태는 관리자 출입문 비밀번호 칸에서 확인합니다. 검수 문구는 `functions/_lib/notify.js`의 `DOOR_TEMPLATES`와 `functions/_lib/booking-templates.js`의 `BOOKING_DOOR_TEMPLATES`입니다.
-- 스페이스클라우드에서 들어온 예약은 이 서버가 고객 알림톡을 보내지 않으므로 출입 링크가 가지 않습니다. 스페이스클라우드의 자체 안내 문구로 따로 안내해야 합니다.
-- 검증: `node --test tests/door.test.mjs`
+- **스페이스클라우드 예약자 출입 안내**: 결제가 끝난 예약(`RSCMP`)에 이용 전날 10:00(그 뒤에 들어온 예약은 바로) 출입 안내 알림톡을 예약마다 한 번 보냅니다. 2026-12-31 운영자가 스페이스클라우드에 문의해 가능하다는 답을 받았습니다. 홍보 문구나 홈페이지 예약 유도는 넣지 않습니다.
+  - 켜는 법: 카카오 승인 코드를 Pages 환경변수 `BOOKING_ALIMTALK_SPACECLOUD_DOOR`에 넣고 Pages와 `workers/spacecloud-cloud` Worker를 모두 배포합니다. 코드가 없거나 승인본이 `SPACECLOUD_DOOR_TEMPLATE`(`functions/_lib/booking-templates.js`)과 다르면 연락처를 요청하지도, 보내지도 않습니다. 출입문 비밀번호 등록과 `BOOKING_NOTIFY_LIVE=1`, `BOOKING_NOTIFY_CUSTOMER=1`도 필요합니다.
+  - 연락처: Pages가 `door_contact_ids`로 지정한 예약만 Worker가 기존 예약 상세 조회에서 번호를 읽어 전달합니다. 번호는 어느 쪽 DB에도 저장하지 않고, `spacecloud_door_notices`에 예약번호·끝 4자리·발송 상태만 남긴 뒤 이용 종료 7일 후 지웁니다. 업체가 거절한 건만 최대 3번 시도하고 결과가 불확실한 건은 다시 보내지 않습니다.
+  - 출입키 종류는 `s`(스페이스클라우드 예약번호)입니다. 최근 호스트 달력에 남은 예약만 유효해서 취소되면 링크가 막히고, 시간이 바뀌면 바뀐 시간을 따릅니다.
+  - 발송 건수는 관리자 출입문 비밀번호 칸에서 봅니다. 꺼 두었거나 실패한 예약은 스페이스클라우드 채팅으로 직접 안내합니다.
+- 검증: `node --test tests/door.test.mjs tests/spacecloud-door-notify.test.mjs`, Worker는 해당 폴더의 `npm test`
 
 ## 5. 운영 상태 바꾸기
 

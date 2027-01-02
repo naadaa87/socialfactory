@@ -875,6 +875,18 @@ test('a full calendar API audit continues with zero browser allowance and does n
  assert.equal(f.counters.launches,0);assert.equal(f.sqlite.prepare('SELECT COUNT(*) n FROM cloud_budget_reservations').get().n,0);assert.equal(lock(f).token,null);
 });
 
+test('a requested guest contact travels from the reservation detail to the sync request and nowhere else',async t=>{
+ const f=await ready(fixture({SPACECLOUD_CLOUD_CALENDAR:'true'})),calls=[],date=new Date(CLOCK+9*3600000).toISOString().slice(0,10);
+ await saveState(f.env,{cookies:[],origins:[{origin:'https://partner.spacecloud.kr',localStorage:[{name:'spacecloud__userInfo',value:JSON.stringify({accessToken:'PRIVATE_AUTH'})}]}]});
+ const plan={observed_at:CLOCK,scopes:[{space:'r1',month:date.slice(0,7),product_id:'140236'}]};
+ t.mock.method(globalThis,'fetch',async()=>Response.json({id:77,space:{space_name:'소셜팩토리 건대 (초특가)',product_name:'1번룸 (최대 36명)'},user_info:{name:'김민수',phone:'01012345678'},options:[],note:''}));
+ const run=async ids=>{calls.length=0;f.sqlite.exec('DROP TABLE IF EXISTS cloud_board_names');await createRunner({...f.deps,
+  requestCalendar:async(config,body)=>{calls.push(body);return body.action==='begin'?{plan,...ids}:{ok:true};},
+  collectCalendarAPI:async state=>({state,snapshots:[{...plan.scopes[0],paid_ids:['77'],confirmed_ids:['77'],events:[{id:'77',date,start_min:1140,end_min:1320,title:'김**',kind:'reservation'}]}]})}).runCalendar(f.env);return calls[1];};
+ assert.deepEqual((await run({door_contact_ids:['77']})).door_contacts,[{space:'r1',reservation_id:'77',phone:'01012345678'}]);
+ const quiet=await run({});assert.equal(quiet.door_contacts,undefined);assert(!JSON.stringify(quiet).includes('01012345678'));
+});
+
 test('fast server polling rechecks during the minute without a browser or monopolizing the booking queue',async()=>{
  const f=await ready(fixture({SPACECLOUD_CLOUD_CALENDAR:'true',SPACECLOUD_CALENDAR_FAST_POLL:'true',ENABLED:'false'})),times=[],pauses=[];
  const runner=createRunner({...f.deps,pause:async ms=>{pauses.push(ms);f.advance(ms);},

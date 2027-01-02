@@ -32,7 +32,7 @@ export async function approvedDoor(env, template, approved) {
 }
 
 const CODE_PATTERN = /^[0-9*#]{4,16}$/;
-const KEY_PATTERN = /^([pqb])([A-Za-z0-9-]{1,40})\.([A-Za-z0-9_-]{22})$/;
+const KEY_PATTERN = /^([pqbs])([A-Za-z0-9-]{1,40})\.([A-Za-z0-9_-]{22})$/;
 const SCHEMA = "CREATE TABLE IF NOT EXISTS door_settings (id INTEGER PRIMARY KEY CHECK(id=1), code TEXT NOT NULL, updated_at TEXT NOT NULL)";
 
 export async function ensureDoor(env) {
@@ -63,10 +63,10 @@ async function sign(env, type, id) {
   return b64url(mac.slice(0, 16));
 }
 
-/** 이용권(p) · 공간대관(q) · 일괄 대관(b)의 출입키. 서버 비밀값이 없으면 빈 값 → 출입 안내 템플릿을 쓰지 않습니다. */
+/** 이용권(p) · 공간대관(q) · 일괄 대관(b) · 스페이스클라우드 예약(s)의 출입키. 서버 비밀값이 없으면 빈 값 → 출입 안내 템플릿을 쓰지 않습니다. */
 export async function doorKey(env, type, id) {
   const value = String(id ?? "");
-  if (!doorSecret(env) || !["p", "q", "b"].includes(type) || !/^[A-Za-z0-9-]{1,40}$/.test(value)) return "";
+  if (!doorSecret(env) || !["p", "q", "b", "s"].includes(type) || !/^[A-Za-z0-9-]{1,40}$/.test(value)) return "";
   return type + value + "." + await sign(env, type, value);
 }
 export async function readDoorKey(env, key) {
@@ -107,6 +107,16 @@ async function bundleWindows(env, code) {
   return { label: bundle.room.slice(1) + "번룸 공간대관", windows: results.map(r => ({ from: slotMs(r.date, r.start_min), to: slotMs(r.date, r.end_min) })) };
 }
 
+// 최근 호스트 달력에 남아 있는 예약만 유효합니다. 취소되면 달력에서 빠지고, 시간이 바뀌면 바뀐 시간을 따릅니다.
+async function spacecloudWindows(env, id) {
+  if (!/^\d{1,20}$/.test(id)) return null;
+  const { results } = await env.DB.prepare("SELECT space, events_json FROM spacecloud_host_calendars WHERE instr(events_json, ?1) > 0")
+    .bind('"reservation_id":"' + id + '"').all();
+  const found = results.flatMap(row => JSON.parse(row.events_json).filter(e => e.reservation_id === id).map(e => ({ ...e, space: row.space })));
+  if (!found.length) return null;
+  return { label: found[0].space.slice(1) + "번룸 공간대관", windows: found.map(e => ({ from: slotMs(e.date, e.start_min), to: slotMs(e.date, e.end_min) })) };
+}
+
 /**
  * 출입키로 지금 비밀번호를 보여줘도 되는지 판단합니다.
  * state: ok(비밀번호 표시) · early(아직 이름) · ended(이용 종료) · invalid(잘못된 링크·취소) · unset(비밀번호 미등록)
@@ -118,6 +128,7 @@ export async function doorAccess(env, key, now = kstNow()) {
   try {
     found = parsed.type === "p" ? await passWindows(env, parsed.id)
       : parsed.type === "q" ? await bookingWindows(env, parsed.id)
+      : parsed.type === "s" ? await spacecloudWindows(env, parsed.id)
       : await bundleWindows(env, parsed.id);
   } catch { found = null; }   // 아직 표가 없는 환경(대관 기능 미사용 등)
   if (!found || !found.windows.length) return { state: "invalid" };

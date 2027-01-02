@@ -105,7 +105,7 @@ test('관리자 비밀번호 저장은 로그인과 형식을 확인', async t =
   const saved = await (await adminPut({ request: req('PUT', { code: '1234#' }), env })).json();
   assert.equal(saved.code, '1234#');
   const got = await (await adminGet({ request: req('GET'), env })).json();
-  assert.equal(got.code, '1234#'); assert.equal(got.templates.length, 3);
+  assert.equal(got.code, '1234#'); assert.equal(got.templates.length, 4);
   assert(got.templates.every(x => x.approved === false && x.code === ''));
 });
 
