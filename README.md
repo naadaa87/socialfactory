@@ -862,3 +862,8 @@ Preview에는 운영 키를 복사하지 않습니다. 키가 누락되거나 �
 - 문의는 소셜팩토리에 저장하지 않고 메가스팟 `https://megaspot.kr/univ/?ref=…` 양식으로 보내, 메가스팟 문의함 한 곳에 모읍니다.
 - 배너 꼬리표: 홈 `sf-home`, 공간 안내 `sf-space`, 요금 `sf-pricing`, 대관 신청(인원 30명 이상 입력 시) `sf-booking`. 안내 페이지로 바로 들어오면 `sf-univ`. 들어온 `?ref=sf-…`는 문의 링크에 그대로 넘어갑니다.
 - 배너 모양은 `css/style.css`의 `.univ-band`.
+
+## 공간 안내 페이지(/space) 구성 기준
+- 역할은 "방 고르기" 하나입니다. 순서: 인원으로 고르기 → 룸 카드 5개 → 한눈에 비교 → 배치 → 평면도 → 코워킹·독립사무실 링크 → 오시는 길.
+- 크기·장비·시간당 요금은 `#compare` 비교표 한 곳에만 둡니다. 룸별 사진과 자세한 설명은 `/rooms/1`~`/rooms/5`(원본 `content/landing/rooms.mjs`)에 적습니다.
+- `#rooms` `#room-1`~`#room-5` `#equipment` `#pricing` `#layouts` `#floorplan` `#coworking` `#office` `#tour` `#location`은 다른 페이지가 링크하는 주소라 지우지 않습니다.
