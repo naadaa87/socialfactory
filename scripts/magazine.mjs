@@ -262,6 +262,7 @@ export function loadTemplate() {
     style: '/' + style[1],
     fonts: fonts ? fonts[1] : 'https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css',
     magCss: `/css/magazine.css?v=${hash(magCss)}`,
+    landingStyle: `/css/style.css?v=${hash(read('css/style.css'))}`, // 안내 페이지는 내용이 바뀌면 버전값도 바로 바뀝니다
     landingCss: `/css/landing.css?v=${hash(read('css/landing.css'))}`,
     header: absolutize(t.slice(bodyStart + '<body>'.length, mainStart)).trim(),
     footer: absolutize(t.slice(mainEnd + '</main>'.length, bodyEnd)).trim()
@@ -554,7 +555,7 @@ function renderPage(tpl, page, posts) {
     const fill = list.length < 3 ? posts.filter((p) => p.category !== 'story').slice(0, 3 - list.length) : [];
     return `<div class="mz-grid">${[...list, ...fill].map((p) => card(p)).join('')}</div>`;
   });
-  return pageShell(tpl, { title: page.meta.title, description: page.meta.description, canonical: page.url, image: page.meta.image, imageAlt: page.meta.imageAlt,
+  return pageShell(page.landing ? { ...tpl, style: tpl.landingStyle } : tpl, { title: page.meta.title, description: page.meta.description, canonical: page.url, image: page.meta.image, imageAlt: page.meta.imageAlt,
     ogType: page.meta.ogType || 'website', ld: page.meta.ld, main, source: page.file, css: page.landing ? [tpl.landingCss] : [] });
 }
 
