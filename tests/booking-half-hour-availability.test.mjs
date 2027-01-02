@@ -8,6 +8,8 @@ import {onRequestPost as submit} from '../functions/api/booking/requests.js';
 import {addDaysIso} from '../functions/_lib/admin.js';
 
 const origin='https://example.test',date='2027-06-07';
+// 이용일이 고정돼 있으므로 '현재'도 이용일 며칠 전으로 고정합니다. 실제 날짜가 이용일을 지나도 결과가 같습니다.
+const beforeUseDate=t=>t.mock.method(Date,'now',()=>Date.parse('2027-06-01T10:00:00+09:00'));
 async function fixture(t,{automatic=true}={}) {
   const sqlite=new DatabaseSync(':memory:');sqlite.exec(readFileSync(new URL('../schema.sql',import.meta.url),'utf8'));t.after(()=>sqlite.close());
   let tail=Promise.resolve();const DB={prepare(sql){let args=[];const q={bind(...values){args=values;return q;},async first(){return sqlite.prepare(sql).get(...args)||null;},
@@ -42,6 +44,7 @@ const send=async(env,body)=>{
 };
 
 test('automatic half-hour submission retains the exact customer interval and half-hour price while its hold covers full hours',async t=>{
+  beforeUseDate(t);
   const f=await fixture(t),calls=network(t),body=input(),result=await send(f.env,body);
   assert.equal(result.response.status,200);assert.equal(result.body.amount,30000);
   const booking=await getBooking(f.env,result.body.code),hold=f.sqlite.prepare('SELECT * FROM spacecloud_blocks').get();
@@ -100,6 +103,7 @@ test('a duplicate of an already-held booking stays accessible when the padded st
 });
 
 test('padded external conflict checks reject unsafe adjacency while the explicit manual path remains exact',async t=>{
+  beforeUseDate(t);
   const f=await fixture(t);f.remote(date,570,630);
   const booking={room:'r3',date,start_min:630,end_min:750};
   assert.equal(await externalBookingConflict(f.env,booking),false);
@@ -110,6 +114,7 @@ test('padded external conflict checks reject unsafe adjacency while the explicit
 });
 
 test('bundle checks use the existing hourly reservation cover without changing quote amounts or the manual path',async t=>{
+  beforeUseDate(t);
   network(t);const bundle=quoteBookingBundle({room:'r3',dates:[date],start_min:630,end_min:750,people:4,laptop:false});
   assert.equal(bundle.total,22500);assert.equal(bundle.total,calculateBookingAmount({room:'r3',date,start_min:630,end_min:750}));
   for(const remote of [false,true])for(const automatic of [false,true]) {
