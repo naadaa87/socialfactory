@@ -6,7 +6,7 @@ import { syncEnabled } from './booking-spacecloud-sync.js';
 import { reconcileAdminReservations,adminReservationSyncStatus } from './admin-spacecloud-sync.js';
 import { wakeCloudRunner } from './spacecloud-runner.js';
 import { renderAligoMessage,sendAligo } from './aligo.js';
-import { bookingDeliveryTemplate } from './booking-templates.js';
+import { bookingDeliveryTemplate,usesDoorKey } from './booking-templates.js';
 import { doorKey } from './door.js';
 import {ensureBundleOperatorNotices,notifyBundleOperators} from './booking-bundle-operator-notify.js';
 import {bookingStaffSmsSettings} from './booking-notify.js';
@@ -159,7 +159,7 @@ async function sendConfirmation(env,code,{recoverSkipped=false}={}) {
     await env.DB.prepare("UPDATE booking_bundle_notifications SET state='skipped',updated_at=datetime('now','+9 hours') WHERE code=?1 AND state='queued'").bind(code).run();
     return {accepted:0,skipped:true};
   }
-  const message=confirmationMessage(row,proof.bundle,template,template.env.endsWith('_DOOR') ? await doorKey(env,'b',row.code) : undefined);
+  const message=confirmationMessage(row,proof.bundle,template,usesDoorKey(template) ? await doorKey(env,'b',row.code) : undefined);
   if(message.text.length>1000)throw paymentError('BUNDLE_MESSAGE','전체 일정이 알림톡 허용 길이를 초과합니다. 담당자가 안내 내용을 확인해 주세요.');
   if(recovering) {
     // Only an explicit admin send may resume a never-submitted, unchanged notice.

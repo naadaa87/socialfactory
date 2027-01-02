@@ -288,7 +288,7 @@
     $("#door-status").textContent = (j.code ? "등록됨 · 마지막 변경 " + short(j.updatedAt) : "아직 등록되지 않았습니다. 고객 화면에는 '카카오톡으로 문의'가 보입니다.")
       + (j.secretReady ? "" : " · SESSION_SECRET 설정이 없어 출입 링크를 만들 수 없습니다.");
     $("#door-templates").innerHTML = (j.templates || []).map(function (t) {
-      return "<li>" + esc(t.label) + " (" + esc(t.name) + "): " + (t.approved ? "<b>승인 확인 · 출입 안내판으로 발송</b>" : t.code ? "템플릿 " + esc(t.code) + " 승인 대기 또는 본문 불일치 · 기존 알림톡으로 발송" : "<code>" + esc(t.env) + "</code> 미설정 · 기존 알림톡으로 발송") + "</li>";
+      return "<li>" + esc(t.label) + " (" + esc(t.name) + "): " + (t.approved ? "<b>승인 확인 · 출입 안내판으로 발송</b>" : t.code ? "템플릿 " + esc(t.code) + " 승인 대기 또는 본문 불일치" : "<code>" + esc(t.env) + "</code> 미설정") + (t.approved ? "" : t.previous ? " · 이전 출입 안내판(평일·주말 구분 없음)으로 발송" : " · 기존 알림톡으로 발송") + "</li>";
     }).join("");
   }
   function loadDoor() {
