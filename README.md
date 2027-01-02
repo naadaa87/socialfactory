@@ -869,3 +869,8 @@ Preview에는 운영 키를 복사하지 않습니다. 키가 누락되거나 �
 - 역할은 "방 고르기" 하나입니다. 순서: 인원으로 고르기 → 룸 카드 5개 → 한눈에 비교 → 배치 → 평면도 → 코워킹·독립사무실 링크 → 오시는 길.
 - 크기·장비·시간당 요금은 `#compare` 비교표 한 곳에만 둡니다. 룸별 사진과 자세한 설명은 `/rooms/1`~`/rooms/5`(원본 `content/landing/rooms.mjs`)에 적습니다.
 - `#rooms` `#room-1`~`#room-5` `#equipment` `#pricing` `#layouts` `#floorplan` `#coworking` `#office` `#tour` `#location`은 다른 페이지가 링크하는 주소라 지우지 않습니다.
+
+## 이용 요금(/pricing) · 룸별 페이지(/rooms/1~5) 구성 기준
+- 요금 페이지 순서: 룸별 시간당 요금표 → 예상 금액 계산 → 포함된 것과 옵션 → 코워킹 · 독립사무실 → 취소 · 환불과 예약 전 확인. 장비 비교는 `/space#equipment`에만 둡니다.
+- `#estimate` `#options` `#coworking` `#office` `#refund`와 `?room=r1#estimate`, `?mode=cowork|office#estimate`는 사이트 곳곳에서 링크하므로 지우지 않습니다.
+- 룸별 페이지는 사진 → 요금 → 맞는 모임 → 질문 → 다른 방 순서입니다. 크기 · 배치 · 예약 순서는 접어 둡니다. 화면 첫 줄은 `content/landing/rooms.mjs`의 `intro`, 검색용 설명은 `lead`입니다. 사진은 6장까지 보입니다.

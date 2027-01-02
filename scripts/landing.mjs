@@ -10,14 +10,14 @@
    따로 실행하지 않습니다. `node scripts/magazine.mjs` 가 이 파일을 불러 함께 만듭니다.
    머리글 · 바닥글은 매거진과 같이 about.html 에서 가져오고, 요금 · 인원은 js/booking-rates.js · js/site-config.js 값으로 채웁니다.
    ========================================================================== */
-import { ROOMS, LAYOUTS } from '../content/landing/rooms.mjs';
+import { ROOMS } from '../content/landing/rooms.mjs';
 import { USES } from '../content/landing/uses.mjs';
 import { COWORKING, OFFICE } from '../content/landing/work.mjs';
 
 const SITE = 'https://socialfactory.co.kr';
 const SRC = 'content/landing';
 /* 내용을 크게 고치면 이 날짜를 바꿉니다 (사이트맵 · RSS 의 수정일) */
-export const LANDING_LASTMOD = '2026-11-27';
+export const LANDING_LASTMOD = '2027-01-02';
 
 /* 매거진 본문에서 링크할 수 있는 주소 (scripts/magazine.mjs 의 검사 목록에 더해집니다) */
 export const LANDING_ROUTES = [
@@ -82,14 +82,14 @@ export function landingPages(data, posts, h) {
     return `<img src="/${sm}" alt="${esc(alt)}" width="${dim.w}" height="${dim.h}" loading="lazy" decoding="async">`;
   };
   const crumbs = (trail) => `<div class="crumbs"><a href="/">Home</a>${trail.map(([label, href]) => ` / ${href ? `<a href="${href}">${esc(label)}</a>` : esc(label)}`).join('')}</div>`;
-  const facts = (rows) => `<dl class="lp-facts">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
-  const gallery = (photos, note = '사진을 누르면 크게 볼 수 있습니다. 가구 배치는 모임에 맞춰 바꿔 쓸 수 있습니다.') => {
-    const [first, ...rest] = photos; const side = rest.slice(0, 3);
-    return `<div class="lp-gallery"><a class="lg-main" href="/${first[0]}" data-lightbox>${img(first[0], first[1], { sizes: '(max-width: 760px) 100vw, 700px', eager: true })}</a><div class="lg-side${side.length === 3 ? ' three' : ''}">${side.map(([rel, alt]) => `<a href="/${rel}" data-lightbox>${thumb(rel, alt)}</a>`).join('')}</div></div>
+  const facts = (rows, cls = '') => `<dl class="lp-facts${cls ? ` ${cls}` : ''}">${rows.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>`;
+  const gallery = (photos, note = '사진을 누르면 크게 볼 수 있습니다. 가구 배치는 모임에 맞춰 바꿔 쓸 수 있습니다.', most = 3) => {
+    const [first, ...rest] = photos; const side = rest.slice(0, most);
+    return `<div class="lp-gallery"><a class="lg-main" href="/${first[0]}" data-lightbox>${img(first[0], first[1], { sizes: '(max-width: 760px) 100vw, 700px', eager: true })}</a><div class="lg-side${{ 3: ' three', 4: ' four', 5: ' five' }[side.length] || ''}">${side.map(([rel, alt]) => `<a href="/${rel}" data-lightbox>${thumb(rel, alt)}</a>`).join('')}</div></div>
     <p class="note lp-gallery-note">${note}</p>`;
   };
   const fits = (list) => `<ul class="lp-fits">${list.map(([t, d]) => `<li><strong>${esc(t)}</strong><span>${esc(d)}</span></li>`).join('')}</ul>`;
-  const faq = (list) => `<div class="faq lp-faq">${list.map(([q, a], i) => `<details${i === 0 ? ' open' : ''}><summary>${esc(q)}</summary><div class="a">${esc(a)}</div></details>`).join('')}</div>`;
+  const faq = (list, firstOpen = true) => `<div class="faq lp-faq">${list.map(([q, a], i) => `<details${firstOpen && i === 0 ? ' open' : ''}><summary>${esc(q)}</summary><div class="a">${esc(a)}</div></details>`).join('')}</div>`;
   const faqLd = (url, list) => ({ '@type': 'FAQPage', '@id': `${url}#faq`, mainEntity: list.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) });
   const crumbLd = (url, trail) => ({ '@type': 'BreadcrumbList', '@id': `${url}#breadcrumb`, itemListElement: [['홈', `${SITE}/`], ...trail].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })) });
   const pageLd = (url, p, about, image) => ({ '@type': 'WebPage', '@id': `${url}#webpage`, url, name: p.title, description: p.description, inLanguage: 'ko-KR',
@@ -106,12 +106,6 @@ export function landingPages(data, posts, h) {
         <div class="hd"><span class="k">주말 · 공휴일 오전 · 심야</span><span class="v">{{rate.${k}.hdEarly}}원</span><span class="t">07~12시 · 24~07시</span></div>
         <div class="peak"><span class="k">주말 · 공휴일 오후 · 저녁</span><span class="v">{{rate.${k}.hdStd}}원</span><span class="t">12~24시</span></div>
       </div>`;
-  const bookingSteps = `<div class="steps">
-      <div class="step"><h3>방과 일정 고르기</h3><p>예약 신청 화면에서 방, 날짜, 시간, 인원을 고릅니다. 최소 {{booking.minHours}}시간부터 {{booking.stepMinutes}}분 단위로 예약합니다.</p></div>
-      <div class="step"><h3>시간 확보와 결제</h3><p>신청한 시간이 다른 예약과 겹치지 않는지 확인한 뒤 결제를 안내합니다. 신청만으로는 예약이 확정되지 않습니다.</p></div>
-      <div class="step"><h3>확정과 출입 안내</h3><p>결제가 확인되면 예약이 확정되고, 출입 방법과 층 안내를 문자나 메신저로 보내 드립니다.</p></div>
-      <div class="step"><h3>이용과 정리</h3><p>방 안의 QR(룸 가이드)에서 와이파이와 화면 연결 방법을 봅니다. 퇴실 전에 책상과 의자를 원래대로 돌려놓습니다.</p></div>
-    </div>`;
   const cta = (title, text, actions) => `<section class="section tight bg">
   <div class="container">
     <div class="cta-band">
@@ -140,97 +134,72 @@ export function landingPages(data, posts, h) {
     const url = `${SITE}/rooms/${r.n}`; const rate = data.rate[r.key];
     const prices = [rate.wdEarly, rate.wdStd, rate.hdEarly, rate.hdStd];
     const specs = [['크기', `${r.size} · ${r.area}`], ...(r.ceiling ? [['천장 높이', r.ceiling]] : []), ['위치', r.where], ['가능한 배치', r.layouts.join(' · ')]];
+    const others = ROOMS.filter((x) => x.key !== r.key);
+    const reads = r.posts.map((slug) => posts.find((p) => p.slug === slug)).filter(Boolean);
     const main = `<section class="page-hero lp-hero">
   <div class="container">
     ${crumbs([['Space', '/space'], [`${r.n}번룸`]])}
-    <span class="eyebrow">소셜팩토리 건대 · ${esc(r.use)}</span>
     <h1 class="mt-16">${esc(r.h1)}</h1>
-    <p class="lead">${esc(r.lead)}</p>
-    <div class="actions"><a class="btn btn-primary btn-lg" href="/booking?room=${r.key}">${r.n}번룸 예약 신청</a><a class="btn btn-outline btn-lg" href="/pricing?room=${r.key}#estimate">예상 금액 계산</a>${kk('카카오톡 문의')}</div>
-    ${facts([['최대 인원', `{{rate.${r.key}.max}}명`], ['면적', r.area], ['화면 · 판서', r.screen], ['시간당 요금', `{{rate.${r.key}.wdEarly}}~{{rate.${r.key}.hdStd}}원`], ['예약', `24시간 · 최소 {{booking.minHours}}시간`], ['위치', '건대입구역 1번 출구 도보 5분 · 4층']])}
+    <p class="lead">${esc(r.intro)}</p>
+    <div class="actions lp-pair"><a class="btn btn-primary btn-lg" href="/booking?room=${r.key}">예약하기</a><a class="btn btn-outline btn-lg" href="/pricing?room=${r.key}#estimate">금액 계산</a></div>
+    ${facts([['최대 인원', `{{rate.${r.key}.max}}명`], ['면적', r.area], ['화면 · 판서', r.screen], ['시간당 요금', `{{rate.${r.key}.wdEarly}}~{{rate.${r.key}.hdStd}}원`]], 'four')}
   </div>
 </section>
 <section class="section tight" id="photos">
   <div class="container">
     <h2 class="sr-only">${r.n}번룸 사진</h2>
-    ${gallery(r.photos)}
+    ${gallery(r.photos, '사진을 누르면 크게 볼 수 있습니다. 배치는 바꿔 쓸 수 있습니다.', 5)}
+  </div>
+</section>
+<section class="section tight bg lp-rate" id="price">
+  <div class="container">
+    <h2 class="h3">시간당 요금</h2>
+    ${rateGrid(r.key)}
+    <p class="note mt-16">부가세 포함, 인원 추가 요금 없음. 최소 {{booking.minHours}}시간부터 {{booking.stepMinutes}}분 단위로 예약합니다. 심야는 전날과 그날이 모두 주말 · 공휴일일 때만 주말 요금입니다.</p>
+    <details class="sp-more mt-16"><summary>이렇게 쓰면 얼마인가요</summary>
+      <ul class="sp-calc">${r.examples.map(([name, time, expr, people]) => `<li><span>${esc(name)}<small>${esc(time)} · 1인당 {{= (${expr}) / ${people} }}원</small></span><b>{{= ${expr} }}원</b></li>`).join('')}</ul>
+      <p class="note mt-16">모임 시간만 계산한 금액입니다. 배치를 바꾸는 날은 준비와 정리 시간을 더해 예약해 주세요.</p>
+    </details>
+    <p class="lp-links"><a href="/pricing#refund">취소 · 환불 기준 →</a><a href="/pricing">전체 요금표 →</a></p>
   </div>
 </section>
 <section class="section tight" id="about">
-  <div class="container lp-two">
-    <div class="lp-copy">
-      <h2 class="h3">${esc(r.shapeTitle)}</h2>
-      ${r.shape.map((t) => `<p>${esc(t)}</p>`).join('\n      ')}
+  <div class="container">
+    <h2 class="h3">이런 모임에 맞습니다</h2>
+    <div class="lp-fits-grid mt-16">${fits(r.fits)}</div>
+    <ul class="gear-chips mt-24">${r.gear.map(([ic, n]) => `<li class="g-main"><span class="g-ic g-${ic}" aria-hidden="true"></span>${esc(n)}</li>`).join('')}<li>와이파이</li><li>테이블 · 의자</li><li>냉난방</li></ul>
+    <details class="sp-more mt-24" id="layout"><summary>크기 · 위치 · 배치 자세히</summary>
       <dl class="rd-specs">${specs.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-      <p class="lp-links"><a href="/space#floorplan">4층 평면도에서 위치 보기 →</a><a href="/tour">3D로 둘러보기 →</a></p>
-    </div>
-    <aside class="lp-side">
-      <h2>${r.n}번룸은 이런 모임에 맞습니다</h2>
-      ${fits(r.fits)}
-    </aside>
-  </div>
-</section>
-<section class="section tight bg" id="layout">
-  <div class="container lp-two even">
-    <div>
-      <h2 class="h3">쓸 수 있는 배치</h2>
-      <p class="lead" style="margin-top:12px;font-size:16px;">배치는 이용하는 분이 직접 바꾸고, 퇴실 전에 원래대로 돌려놓습니다. 책상을 쓰는 배치에서는 최대 인원보다 적게 앉습니다.</p>
-      <ul class="lp-layouts mt-24">${r.layouts.map((n) => `<li><strong>${esc(n)}</strong><span>${esc(LAYOUTS[n])}</span></li>`).join('')}</ul>
-      <p class="lp-links"><a href="/space#layouts">배치 사진으로 보기 →</a></p>
-    </div>
-    <div>
-      <h2 class="h3">갖춘 장비</h2>
-      <ul class="gear-chips mt-24">${r.gear.map(([ic, n]) => `<li class="g-main"><span class="g-ic g-${ic}" aria-hidden="true"></span>${esc(n)}</li>`).join('')}<li>와이파이</li><li>테이블 · 의자</li><li>냉난방</li></ul>
-      <p class="mt-16" style="color:var(--navy-80);font-size:15.5px;">위 장비는 모두 기본 요금에 들어 있습니다. 노트북은 대당 {{cfg.pricing.options.0.price}}원에 빌릴 수 있습니다. 같은 건물 밍글카페와 제휴한 음료 · 다과도 신청할 수 있습니다.</p>
-      <p class="lp-links"><a href="/pricing#options">옵션 자세히 보기 →</a></p>
-    </div>
-  </div>
-</section>
-<section class="section tight lp-rate" id="price">
-  <div class="container">
-    <div class="section-head">
-      <h2 class="h2">${r.n}번룸 대관 요금</h2>
-      <p class="lead">${r.n}번룸은 시간당 {{rate.${r.key}.wdEarly}}~{{rate.${r.key}.hdStd}}원입니다. 부가세 포함이고, 인원 추가 요금 없이 룸과 시간으로 받습니다. 최소 {{booking.minHours}}시간부터 {{booking.stepMinutes}}분 단위로 예약합니다.</p>
-    </div>
-    ${rateGrid(r.key)}
-    <h3 class="lp-sub">이렇게 쓰면 얼마인가요</h3>
-    ${exampleTable(r.examples)}
-    <p class="note mt-16">모임 시간만 계산한 금액입니다. 배치를 바꾸는 날은 준비와 정리 시간을 더해 예약해 주세요. 자정부터 아침 7시까지는 전날과 그날이 모두 주말 · 공휴일일 때만 주말 요금입니다.</p>
-    <p class="lp-links"><a href="/pricing?room=${r.key}#estimate">날짜와 시간을 넣어 계산하기 →</a><a href="/pricing#refund">취소 · 환불 기준 →</a><a href="/pricing">전체 요금표 →</a></p>
-  </div>
-</section>
-<section class="section tight bg" id="how">
-  <div class="container">
-    <div class="section-head"><h2 class="h2">예약은 이렇게 진행됩니다</h2></div>
-    ${bookingSteps}
-    <div class="actions"><a class="btn btn-primary" href="/booking?room=${r.key}">${r.n}번룸 날짜 · 시간 고르기</a><a class="btn btn-outline" href="/guide#rules">이용 원칙 보기</a></div>
-  </div>
-</section>
-<section class="section tight" id="compare">
-  <div class="container">
-    <div class="section-head"><h2 class="h2">다른 방과 비교</h2><p class="lead">인원이 늘거나 진행 방식이 바뀌면 다른 방이 더 맞을 수 있습니다. 룸마다 최대 인원이 있어 넘기면 이용이 중단될 수 있습니다.</p></div>
-    ${xHint}<div class="table-wrap lp-table wide"><table class="table"><thead><tr><th>룸</th><th>최대 인원</th><th>면적</th><th>화면 · 판서</th><th class="num">평일 시간당</th><th class="num">주말 · 공휴일 시간당</th></tr></thead><tbody>${ROOMS.map((x) => `<tr${x.key === r.key ? ' class="is-here"' : ''}><td class="strong">${x.key === r.key ? `${x.n}번룸 (지금 보는 방)` : `<a href="/rooms/${x.n}">${x.n}번룸 · ${esc(x.kind)}</a>`}</td><td>{{rate.${x.key}.max}}명</td><td>${esc(x.area)}</td><td>${esc(x.screen)}</td><td class="num">{{rate.${x.key}.wdEarly}}~{{rate.${x.key}.wdStd}}원</td><td class="num">{{rate.${x.key}.hdEarly}}~{{rate.${x.key}.hdStd}}원</td></tr>`).join('')}</tbody></table></div>
-    <p class="note mt-16">{{stat.maxCap}}명이 넘는 행사는 여러 룸을 나눠 쓰거나, 같은 건물 2층의 대형 행사장 <a href="https://megaspot.kr" target="_blank" rel="noopener" style="color:var(--blue);font-weight:700;">메가스팟</a>(최대 200명)을 살펴보세요.</p>
+      <h3 class="mt-24">${esc(r.shapeTitle)}</h3>
+      ${r.shape.map((t) => `<p>${esc(t)}</p>`).join('\n      ')}
+      <p>배치는 이용하는 분이 직접 바꾸고, 퇴실 전에 원래대로 돌려놓습니다. 책상을 쓰는 배치에서는 최대 인원보다 적게 앉습니다.</p>
+      <p class="lp-links"><a href="/space#layouts">배치 사진 →</a><a href="/space#floorplan">4층 평면도 →</a><a href="/tour">3D로 둘러보기 →</a></p>
+    </details>
+    <details class="sp-more mt-16" id="how"><summary>예약은 이렇게 진행됩니다</summary>
+      <ol class="lp-how"><li><b>방과 일정 고르기</b>방, 날짜, 시간, 인원을 고릅니다.</li><li><b>시간 확보와 결제</b>다른 예약과 겹치지 않는지 확인한 뒤 결제를 안내합니다. 신청만으로는 확정되지 않습니다.</li><li><b>확정과 출입 안내</b>결제가 확인되면 출입 방법을 문자나 메신저로 보내 드립니다.</li><li><b>이용과 정리</b>방 안의 QR에서 와이파이와 화면 연결 방법을 보고, 퇴실 전에 가구를 원래대로 돌려놓습니다.</li></ol>
+      <p class="lp-links"><a href="/guide#rules">이용 원칙 보기 →</a></p>
+    </details>
   </div>
 </section>
 <section class="section tight bg" id="faq">
   <div class="container">
-    <div class="section-head"><h2 class="h2">${r.n}번룸 자주 묻는 질문</h2></div>
-    ${faq(r.faq)}
-    <p class="lp-links"><a href="/guide#faq">이용 안내의 전체 질문 보기 →</a></p>
+    <h2 class="h3">${r.n}번룸 자주 묻는 질문</h2>
+    <div class="mt-16">${faq(r.faq, false)}</div>
   </div>
 </section>
-<section class="section tight" id="more">
+<section class="section tight" id="compare">
   <div class="container">
-    <div class="lp-head"><h2 class="h3">${r.n}번룸을 쓰기 전에 읽어 보면 좋은 글</h2><a class="btn btn-ghost" href="/magazine">매거진 전체 보기 →</a></div>
-    ${postCards(r.posts)}
-    <div class="lp-next">
-      <h3>모임 종류로 찾아보기</h3>
-      <div class="use-grid">${r.uses.map((s) => useCard(USES.find((u) => u.slug === s))).join('')}</div>
+    <h2 class="h3">다른 방 보기</h2>
+    <div class="lp-others mt-16">${others.map((x) => `<a href="/rooms/${x.n}"><b>${x.n}번룸</b><span>최대 {{rate.${x.key}.max}}명</span><small>${esc(x.use)}</small></a>`).join('')}</div>
+    <p class="note mt-16">{{stat.maxCap}}명이 넘는 행사는 같은 건물 2층의 <a href="https://megaspot.kr" target="_blank" rel="noopener">메가스팟</a>(최대 200명)을 살펴보세요.</p>
+    <p class="lp-links"><a href="/space#compare">방 5개 한눈에 비교 →</a></p>
+    <div class="lp-reads mt-24" id="more">
+      <h3>함께 보면 좋은 안내</h3>
+      <ul>${r.uses.map((s) => USES.find((u) => u.slug === s)).map((u) => `<li><a href="/for/${u.slug}">${esc(u.name)} 안내</a></li>`).join('')}${reads.map((p) => `<li><a href="/magazine/${p.slug}">${esc(p.meta?.title || p.title)}</a></li>`).join('')}</ul>
     </div>
   </div>
 </section>
-${cta(`${r.n}번룸이 맞는지 <br>아직 고민되시나요`, '일자 · 시간 · 인원 · 모임 유형 네 가지만 알려 주시면 맞는 방과 예상 금액, 예약할 수 있는 시간을 안내해 드립니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/booking?room=${r.key}">예약 신청</a><a class="btn btn-outline btn-lg" href="/space#rooms">방 5개 한눈에 보기</a>`)}`;
+${cta(`${r.n}번룸이 맞는지 <br>고민되시나요`, '일자, 시간, 인원, 모임 유형을 알려 주시면 맞는 방을 안내해 드립니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/booking?room=${r.key}">예약하기</a>`)}`;
     const ld = [
       pageLd(url, r, { '@id': `${url}#room` }, r.photos[0][0]),
       { '@type': 'MeetingRoom', '@id': `${url}#room`, name: `소셜팩토리 건대 ${r.n}번룸`, alternateName: r.h1, description: r.lead, url,
