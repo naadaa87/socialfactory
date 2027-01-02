@@ -1663,3 +1663,58 @@
     flex-wrap: nowrap;
   }
 }
+
+/* ==========================================================================
+   휴대폰 메인 줄이기 (760px 이하에서만 적용, PC·태블릿은 그대로)
+   - .m-off : 휴대폰에서 감추는 구역. 같은 내용이 다른 페이지에 있고 '더 둘러보기'에서 연결됩니다.
+   - .m-only: 휴대폰에서만 보이는 요소
+   ========================================================================== */
+.m-only { display: none !important; }
+@media (max-width: 760px) {
+  .sf-front .m-off { display: none !important; }
+  .sf-front .m-only { display: block !important; }
+  .sf-front .m-only.m-textlink { display: inline-flex !important; align-items: center; min-height: 44px; margin-top: 12px; font-weight: 700; color: var(--blue); }
+  main.sf-front .section { padding-block: 40px; }
+
+  /* 공간 3종: 큰 사진 3장 → 사진과 글이 나란한 줄 */
+  .sf-front .sf-spaces .categories { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .sf-front .sf-spaces .category { display: grid; grid-template-columns: 124px minmax(0, 1fr); column-gap: 14px; align-content: center; }
+  .sf-front .sf-spaces .category .photo { grid-row: 1 / 3; width: 124px; height: 93px; aspect-ratio: auto; margin: 0; }
+  .sf-front .sf-spaces .category .photo img { width: 100%; height: 100%; object-fit: cover; }
+  .sf-front .sf-spaces .category .tag { display: none; }
+  .sf-front .sf-spaces .category-name { display: flex; flex-direction: column; align-items: flex-start; align-self: end; gap: 2px; margin: 0; }
+  .sf-front .sf-spaces .category-name span { margin: 0; }
+  .sf-front .sf-spaces .cate-price { align-self: start; margin: 4px 0 0; }
+
+  /* 목적별 추천: 설명 카드 9개 → 이름만 있는 버튼 6개 */
+  .sf-front #uses .section-head { margin-bottom: 16px; }
+  .sf-front #uses .section-head .lead { display: none; }
+  .sf-front #uses .use-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .sf-front #uses .use-card { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; min-height: 56px; padding: 10px 14px; }
+  .sf-front #uses .use-card > :is(.uc-tag, p, .uc-more) { display: none; }
+  .sf-front #uses .use-card h3 { margin: 0; font-size: 15px; line-height: 1.4; }
+  .sf-front #uses .use-card:nth-child(n + 7) { display: none; }
+
+  /* 브랜드: 사진·숫자·링크만 */
+  .sf-front #brand .section-head { margin-bottom: 18px; }
+  .sf-front #brand .section-head .lead { display: none; }
+
+  /* 자주 묻는 질문: 먼저 볼 4개만 (나머지는 '질문 더 보기') */
+  .sf-front #visit .faq details:nth-of-type(n + 5) { display: none; }
+
+  /* 더 둘러보기 */
+  .sf-front .m-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+  .sf-front .m-links a { display: flex; flex-direction: column; justify-content: center; gap: 2px; height: 100%; min-height: 60px; padding: 10px 14px; border-radius: 12px; background: #fff; }
+  .sf-front .m-links b { font-size: 15px; color: var(--navy); }
+  .sf-front .m-links span { font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+
+  /* 하단 메뉴: 눌러서 펼치기 (home.js가 버튼을 넣었을 때만 접힘) */
+  .site-footer .foot-fold { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 48px; padding: 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--navy); font: inherit; font-weight: 750; text-align: left; }
+  .site-footer .foot-fold::after { content: "+"; font-size: 20px; font-weight: 500; }
+  .site-footer .foot-fold[aria-expanded="true"]::after { content: "−"; }
+  .site-footer .foot-fold[aria-expanded="false"] + ul,
+  .site-footer .ff-head:has(.foot-fold[aria-expanded="false"]) ~ .ff-list { display: none; }
+  .site-footer h4:has(+ .foot-fold) { display: none; }
+  .site-footer .ff-head:has(.foot-fold) > a { display: none; }
+}
+@media (min-width: 761px) { .foot-fold { display: none; } }
