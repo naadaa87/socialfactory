@@ -560,3 +560,21 @@
   $('.sf-comparison').addEventListener('click', handle);
   finder();
 })();
+
+/* 휴대폰 메인: 길게 늘어진 하단 메뉴를 눌러서 펼치게 합니다 (PC에서는 버튼이 보이지 않고 늘 펼쳐져 있음) */
+(() => {
+  const fold = (heading, label) => {
+    if (!heading) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'foot-fold';
+    button.textContent = label;
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => {
+      button.setAttribute('aria-expanded', String(button.getAttribute('aria-expanded') !== 'true'));
+    });
+    heading.after(button);
+  };
+  fold(document.querySelector('.site-footer .footer-grid > div:nth-child(2) > h4'), '전체 메뉴');
+  fold(document.querySelector('.site-footer .ff-head > h4'), '패밀리 사이트');
+})();
