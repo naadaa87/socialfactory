@@ -23,7 +23,7 @@
         $("door-code").hidden = false;
         $("door-code-value").textContent = j.code;
         $("door-code-until").textContent = j.until + "까지 이용";
-        say("출입 비밀번호", label + "18:00 이후에는 아래 비밀번호를 출입문에 입력하고 입장해 주세요. 다른 분께 알려 주지 마세요.");
+        say("출입 비밀번호", label + "출입문이 잠겨 있으면 아래 비밀번호를 입력하고 입장해 주세요. 다른 분께 알려 주지 마세요.");
       } else if (j.state === "early") {
         $("door-guest").hidden = true;
         say("이용 시작 전입니다", label + "비밀번호는 " + j.opensAt + "부터 이 화면에서 확인할 수 있습니다.");

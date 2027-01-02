@@ -14,7 +14,7 @@ import { expiryEndpoints } from "./kiosk.js";
 import {orderToken} from "./shop.js";
 import {phoneDigits} from "./auth.js";
 import { sendAligo,approvedWebsiteTemplate } from "./aligo.js";
-import { DOOR_NOTICE, DOOR_BUTTON, doorKey } from "./door.js";
+import { DOOR_BUTTON, doorKey, doorTemplate, approvedDoor } from "./door.js";
 
 export const TEMPLATES = {
   website_purchase: {
@@ -42,27 +42,21 @@ export const TEMPLATES = {
   }
 };
 
-// 출입 비밀번호 안내를 넣은 구매 완료 알림. 카카오 승인 후 템플릿 코드(ALIMTALK_TPL_*_DOOR)를 넣으면
+// 출입 비밀번호 안내를 넣은 구매 완료 알림. 카카오 승인 후 템플릿 코드(ALIMTALK_TPL_*_DOOR_V3)를 넣으면
 // 승인 본문·버튼이 일치하는 것을 확인한 뒤에만 자동으로 바꿔 보냅니다. 그 전에는 기존 승인본을 그대로 씁니다.
 const guide = { name: "이용 안내", linkType: "WL", linkMo: "https://socialfactory.co.kr/guide", linkPc: "https://socialfactory.co.kr/guide" };
 export const DOOR_TEMPLATES = {
-  purchase: {
-    title: "구매 완료", env: "ALIMTALK_TPL_PURCHASE_DOOR", code: "", name: "소셜팩토리_이용권_구매완료_출입안내_v2",
-    text: "[소셜팩토리 건대] 이용권 구매 완료\n\n이용권이 정상적으로 등록되었습니다.\n\n■ 구매 상품: #{이용권}\n■ 결제 금액: #{금액}원\n■ 이용 시작: #{시작일시}\n■ 이용 종료: #{종료일시}\n\n" + DOOR_NOTICE + "\n\n공간 이용 방법과 시설 안내는 아래 이용 안내를 통해 확인 부탁드립니다.",
+  purchase: doorTemplate({
+    title: "구매 완료", env: "ALIMTALK_TPL_PURCHASE_DOOR", code: "", name: "소셜팩토리_이용권_구매완료_출입안내",
     buttons: { button: [DOOR_BUTTON, guide] }
-  },
-  website_purchase: {
-    title: "구매 완료", env: "ALIMTALK_TPL_WEBSITE_PURCHASE_DOOR", code: "", name: "소셜팩토리_홈페이지_구매완료_출입안내_v2",
-    text: "[소셜팩토리 건대] 이용권 구매 완료\n\n이용권이 정상적으로 등록되었습니다.\n\n■ 주문번호: #{주문번호}\n■ 구매 상품: #{이용권}\n■ 결제 금액: #{금액}원\n■ 이용 시작: #{시작일시}\n■ 이용 종료: #{종료일시}\n\n" + DOOR_NOTICE + "\n\n아래 버튼에서 주문을 확인하고 이용 시작 전에 시간을 변경할 수 있습니다.\n공간 이용 방법은 이용 안내 버튼에서 확인해 주세요.",
+  }, notice => "[소셜팩토리 건대] 이용권 구매 완료\n\n이용권이 정상적으로 등록되었습니다.\n\n■ 구매 상품: #{이용권}\n■ 결제 금액: #{금액}원\n■ 이용 시작: #{시작일시}\n■ 이용 종료: #{종료일시}\n\n" + notice + "\n\n공간 이용 방법과 시설 안내는 아래 이용 안내를 통해 확인 부탁드립니다."),
+  website_purchase: doorTemplate({
+    title: "구매 완료", env: "ALIMTALK_TPL_WEBSITE_PURCHASE_DOOR", code: "", name: "소셜팩토리_홈페이지_구매완료_출입안내",
     buttons: { button: [TEMPLATES.website_purchase.buttons.button[0], DOOR_BUTTON, guide] }
-  }
+  }, notice => "[소셜팩토리 건대] 이용권 구매 완료\n\n이용권이 정상적으로 등록되었습니다.\n\n■ 주문번호: #{주문번호}\n■ 구매 상품: #{이용권}\n■ 결제 금액: #{금액}원\n■ 이용 시작: #{시작일시}\n■ 이용 종료: #{종료일시}\n\n" + notice + "\n\n아래 버튼에서 주문을 확인하고 이용 시작 전에 시간을 변경할 수 있습니다.\n공간 이용 방법은 이용 안내 버튼에서 확인해 주세요.")
 };
 /** 승인 확인된 출입 안내 템플릿 (코드가 없거나 출입키를 만들 수 없으면 확인하지 않음). */
-export async function approvedDoorTemplate(env, kind) {
-  const t = DOOR_TEMPLATES[kind];
-  if (!t || !String(env[t.env] || t.code || "").trim() || !String(env.SESSION_SECRET || "")) return null;
-  return (await approvedWebsiteTemplate(env, t)) ? t : null;
-}
+export const approvedDoorTemplate = (env, kind) => approvedDoor(env, DOOR_TEMPLATES[kind], approvedWebsiteTemplate);
 
 // 이미 쌓인 대기열(시작/만료/금액)과 제안 문구의 변수명(시작일시/종료일시/결제금액)을 함께 지원합니다.
 function templateVars(vars = {}) {

@@ -1,5 +1,5 @@
 import {approvedWebsiteTemplate} from './aligo.js';
-import {DOOR_NOTICE,DOOR_BUTTON} from './door.js';
+import {DOOR_NOTICE,DOOR_BUTTON,doorTemplate,approvedDoor} from './door.js';
 const details = 'https://socialfactory.co.kr/booking-status?code=#{예약번호}&t=#{조회키}';
 const webButton = (name, url) => ({button:[{name,linkType:'WL',linkMo:url,linkPc:url}]});
 const buttons = webButton('예약 상세 보기', details);
@@ -22,22 +22,24 @@ export const BOOKING_TEMPLATES = {
   partial:template('공간대관 부분환불 안내','소셜팩토리_공간대관_부분환불_v1','BOOKING_ALIMTALK_PARTIAL','UN_4603','부분환불이 처리되었습니다. 아래 일정의 예약은 유지됩니다.\n\n'+schedule+'\n누적 환불금액: #{환불금액}원\n남은 결제금액: #{남은금액}원\n\n'+timing)
 };
 
-// 출입 비밀번호 안내를 넣은 예약 확정 알림. 카카오 승인 후 BOOKING_ALIMTALK_CONFIRMED_DOOR 에 코드를 넣으면
+// 출입 비밀번호 안내를 넣은 예약 확정 알림. 카카오 승인 후 BOOKING_ALIMTALK_CONFIRMED_DOOR_V3 에 코드를 넣으면
 // 승인 본문·버튼 일치를 확인한 뒤에만 자동으로 바꿔 보냅니다. 그 전에는 기존 승인본(UN_4601)을 그대로 씁니다.
 export const BOOKING_DOOR_TEMPLATES = {
-  confirmed:template('공간대관 예약 확정','소셜팩토리_공간대관_예약확정_출입안내_v2','BOOKING_ALIMTALK_CONFIRMED_DOOR','',
-    '결제가 완료되어 예약이 확정되었습니다.\n\n'+schedule+'\n이용 인원: #{인원}명\n결제금액: #{결제금액}원\n\n'+DOOR_NOTICE+'\n\n입실 및 이용 안내는 예약 상세에서 확인해 주세요.',
-    {button:[buttons.button[0],DOOR_BUTTON]})
+  confirmed:doorTemplate({title:'공간대관 예약 확정',name:'소셜팩토리_공간대관_예약확정_출입안내',env:'BOOKING_ALIMTALK_CONFIRMED_DOOR',code:'',
+    buttons:{button:[buttons.button[0],DOOR_BUTTON]}},
+    notice=>'[소셜팩토리 건대] 공간대관 예약 확정\n\n결제가 완료되어 예약이 확정되었습니다.\n\n'+schedule+'\n이용 인원: #{인원}명\n결제금액: #{결제금액}원\n\n'+notice+'\n\n입실 및 이용 안내는 예약 상세에서 확인해 주세요.')
 };
+/** 버튼에 출입키가 들어가는 템플릿인지 */
+export const usesDoorKey = template => JSON.stringify(template.buttons).includes('#{출입키}');
 
 // 스페이스클라우드 예약자용 출입 안내. 홍보 문구·예약 유도 버튼은 넣지 않습니다(스페이스클라우드 운영 정책).
-export const SPACECLOUD_DOOR_TEMPLATE = template('출입 안내','소셜팩토리_스페이스클라우드_출입안내_v1','BOOKING_ALIMTALK_SPACECLOUD_DOOR','',
+export const SPACECLOUD_DOOR_TEMPLATE = template('출입 안내','소셜팩토리_스페이스클라우드_출입안내_v2','BOOKING_ALIMTALK_SPACECLOUD_DOOR','',
   '스페이스클라우드에서 예약하신 공간의 출입 방법을 안내해 드립니다.\n\n'+schedule+'\n\n'+DOOR_NOTICE,{button:[DOOR_BUTTON]});
 
 /** 보낼 템플릿: 출입 안내판이 승인돼 있으면 그것, 아니면 기존 승인본. 기존 승인본도 승인 전이면 null. */
 export async function bookingDeliveryTemplate(env, kind) {
-  const door=BOOKING_DOOR_TEMPLATES[kind];
-  if(door && String(env[door.env]||'').trim() && String(env.SESSION_SECRET||'') && await approvedWebsiteTemplate(env,door))return door;
+  const door=await approvedDoor(env,BOOKING_DOOR_TEMPLATES[kind],approvedWebsiteTemplate);
+  if(door)return door;
   const base=BOOKING_TEMPLATES[kind];
   return base && String(env[base.env]||base.code||'').trim() && await approvedWebsiteTemplate(env,base) ? base : null;
 }

@@ -5,7 +5,7 @@ import {prepareBookings,kstTimestamp} from './booking.js';
 import {validPayappUrl} from './booking-payapp.js';
 import {bookingPaymentDeadline,bookingPaymentOpen} from './booking-checkout.js';
 import {assertCloudAdmission,HOST_LOGIN_REQUIRED} from './booking-cloud-admission.js';
-import {BOOKING_TEMPLATES,BOOKING_DOOR_TEMPLATES,bookingDeliveryTemplate} from './booking-templates.js';
+import {BOOKING_TEMPLATES,usesDoorKey,bookingDeliveryTemplate} from './booking-templates.js';
 import {doorKey} from './door.js';
 import {selectedBookingOptions} from './booking-options.js';
 import {formatBookingStaffSms} from './booking-staff-sms.js';
@@ -219,7 +219,7 @@ const won = amount => Number(amount).toLocaleString('ko-KR');
 
 // 출입 안내판(BOOKING_DOOR_TEMPLATES)은 이용권처럼 예약번호로 서명한 출입키가 필요합니다.
 async function withDoorKey(env,booking,template) {
-  return Object.values(BOOKING_DOOR_TEMPLATES).includes(template) ? {...booking,door_key:await doorKey(env,'q',booking.code)} : booking;
+  return usesDoorKey(template) ? {...booking,door_key:await doorKey(env,'q',booking.code)} : booking;
 }
 
 export function bookingCustomerNotice(env, booking, kind, template) {

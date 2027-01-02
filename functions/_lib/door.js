@@ -1,7 +1,7 @@
 /**
  * 출입문 비밀번호 안내
  * ------------------------------------------------------------------
- *  - 10:00~18:00에는 출입문이 열려 있고, 그 외 시간에는 비밀번호로 입장합니다.
+ *  - 평일 10:00~18:00에는 출입문이 열려 있고, 그 외 시간과 주말·공휴일에는 비밀번호로 입장합니다.
  *  - 비밀번호는 관리자 화면(고객 · 이용권 › 알림톡)에서 바꾸며 D1 door_settings 한 줄에만 둡니다.
  *  - 알림톡에는 비밀번호를 넣지 않고 /door?k=출입키 링크만 넣습니다.
  *    출입키는 이용권·예약마다 서버 비밀값(SESSION_SECRET)으로 서명한 값이라 추측하거나 바꿔 쓸 수 없습니다.
@@ -10,12 +10,26 @@
 import { kstNow } from "./admin.js";
 import { toMs, fromMs } from "./kiosk.js";
 
-export const DOOR_HOURS = { open: "10:00", close: "18:00" };
+export const DOOR_HOURS = { open: "10:00", close: "18:00" };   // 평일에 문이 열려 있는 시간
 export const DOOR_EARLY_MINUTES = 60;
 export const DOOR_URL = "https://socialfactory.co.kr/door?k=#{출입키}";
 export const DOOR_BUTTON = { name: "출입 비밀번호 보기", linkType: "WL", linkMo: DOOR_URL, linkPc: DOOR_URL };
 // 알림톡 본문에 들어가는 고정 안내 (변수 없음). 카카오 승인본과 글자 하나까지 같아야 합니다.
-export const DOOR_NOTICE = "■ 출입 안내\n10:00~18:00에는 출입문이 열려 있어 자유롭게 입장하실 수 있습니다.\n\n그 외 시간(18:00~다음 날 10:00)에는 아래 [출입 비밀번호 보기]에서 비밀번호를 확인하고 입장해 주세요.\n\n비밀번호는 이용 시작 1시간 전부터 이용 종료 시각까지 확인하실 수 있습니다.";
+export const DOOR_NOTICE = "■ 출입 안내\n평일 10:00~18:00에는 출입문이 열려 있어 자유롭게 입장하실 수 있습니다.\n\n그 외 시간과 주말·공휴일에는 아래 [출입 비밀번호 보기]에서 비밀번호를 확인하고 입장해 주세요.\n\n비밀번호는 이용 시작 1시간 전부터 이용 종료 시각까지 확인하실 수 있습니다.";
+// 2026-12-31 승인본(v2)의 안내. 새 문구가 승인될 때까지 이어서 쓰는 용도이며 새로 신청하지 않습니다.
+export const DOOR_NOTICE_V2 = "■ 출입 안내\n10:00~18:00에는 출입문이 열려 있어 자유롭게 입장하실 수 있습니다.\n\n그 외 시간(18:00~다음 날 10:00)에는 아래 [출입 비밀번호 보기]에서 비밀번호를 확인하고 입장해 주세요.\n\n비밀번호는 이용 시작 1시간 전부터 이용 종료 시각까지 확인하실 수 있습니다.";
+
+/** 새 안내(V3)와, 승인 전까지 이어서 쓸 이전 승인본(V2)을 한 문구에서 만듭니다. */
+export function doorTemplate(base, text) {
+  return { ...base, env: base.env + "_V3", name: base.name + "_v3", text: text(DOOR_NOTICE),
+    previous: { ...base, name: base.name + "_v2", text: text(DOOR_NOTICE_V2) } };
+}
+/** 승인된 출입 안내 템플릿: V3 → V2 순서. 코드가 없거나 본문·버튼이 승인본과 다르면 건너뜁니다. */
+export async function approvedDoor(env, template, approved) {
+  if (!template || !String(env.SESSION_SECRET || "")) return null;
+  for (const t of [template, template.previous]) if (t && String(env[t.env] || "").trim() && await approved(env, t)) return t;
+  return null;
+}
 
 const CODE_PATTERN = /^[0-9*#]{4,16}$/;
 const KEY_PATTERN = /^([pqbs])([A-Za-z0-9-]{1,40})\.([A-Za-z0-9_-]{22})$/;
