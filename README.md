@@ -874,3 +874,4 @@ Preview에는 운영 키를 복사하지 않습니다. 키가 누락되거나 �
 - 요금 페이지 순서: 룸별 시간당 요금표 → 예상 금액 계산 → 포함된 것과 옵션 → 코워킹 · 독립사무실 → 취소 · 환불과 예약 전 확인. 장비 비교는 `/space#equipment`에만 둡니다.
 - `#estimate` `#options` `#coworking` `#office` `#refund`와 `?room=r1#estimate`, `?mode=cowork|office#estimate`는 사이트 곳곳에서 링크하므로 지우지 않습니다.
 - 룸별 페이지는 사진 → 요금 → 맞는 모임 → 질문 → 다른 방 순서입니다. 크기 · 배치 · 예약 순서는 접어 둡니다. 화면 첫 줄은 `content/landing/rooms.mjs`의 `intro`, 검색용 설명은 `lead`입니다. 사진은 6장까지 보입니다.
+- 코워킹(/coworking) · 독립사무실(/office)도 같은 틀입니다(원본 `content/landing/work.mjs`). `/coworking#how` `/coworking#pass`는 다른 페이지가 링크하므로 지우지 않습니다. 독립사무실의 "계약 전에 알아 두세요"(사업자등록 주소 미제공 등)는 접지 않고 항상 보이게 둡니다.

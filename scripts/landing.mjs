@@ -98,6 +98,11 @@ export function landingPages(data, posts, h) {
     const list = slugs.map((s) => posts.find((p) => p.slug === s)).filter(Boolean);
     return list.length ? `<div class="mz-grid">${list.map((p) => card(p)).join('')}</div>` : '';
   };
+  const h1Text = (t) => esc(t).replace(/ · /g, '&nbsp;· '); // 줄이 바뀌어도 가운뎃점이 줄 앞에 오지 않게
+  const readLinks = (links, slugs) => `<div class="lp-reads mt-24">
+      <h3>함께 보면 좋은 안내</h3>
+      <ul>${links.map(([href, label]) => `<li><a href="${href}">${esc(label)}</a></li>`).join('')}${slugs.map((slug) => posts.find((p) => p.slug === slug)).filter(Boolean).map((p) => `<li><a href="/magazine/${p.slug}">${esc(p.meta?.title || p.title)}</a></li>`).join('')}</ul>
+    </div>`;
   const xHint = '<p class="x-hint">표는 좌우로 밀어서 볼 수 있습니다.</p>';
   const exampleTable = (rows, { roomCol = false } = {}) => `${xHint}<div class="table-wrap lp-table"><table class="table"><thead><tr><th>모임</th><th>${roomCol ? '방 · 이용 시간' : '이용 시간'}</th><th class="num">대관료</th><th class="num">1인당</th></tr></thead><tbody>${rows.map(([name, time, expr, people]) => `<tr><td class="strong">${esc(name)}</td><td>${esc(time)}</td><td class="num">{{= ${expr} }}원</td><td class="num">${people ? `{{= (${expr}) / ${people} }}원` : '–'}</td></tr>`).join('')}</tbody></table></div>`;
   const rateGrid = (k) => `<div class="rate-grid">
@@ -135,11 +140,10 @@ export function landingPages(data, posts, h) {
     const prices = [rate.wdEarly, rate.wdStd, rate.hdEarly, rate.hdStd];
     const specs = [['크기', `${r.size} · ${r.area}`], ...(r.ceiling ? [['천장 높이', r.ceiling]] : []), ['위치', r.where], ['가능한 배치', r.layouts.join(' · ')]];
     const others = ROOMS.filter((x) => x.key !== r.key);
-    const reads = r.posts.map((slug) => posts.find((p) => p.slug === slug)).filter(Boolean);
     const main = `<section class="page-hero lp-hero">
   <div class="container">
     ${crumbs([['Space', '/space'], [`${r.n}번룸`]])}
-    <h1 class="mt-16">${esc(r.h1)}</h1>
+    <h1 class="mt-16">${h1Text(r.h1)}</h1>
     <p class="lead">${esc(r.intro)}</p>
     <div class="actions lp-pair"><a class="btn btn-primary btn-lg" href="/booking?room=${r.key}">예약하기</a><a class="btn btn-outline btn-lg" href="/pricing?room=${r.key}#estimate">금액 계산</a></div>
     ${facts([['최대 인원', `{{rate.${r.key}.max}}명`], ['면적', r.area], ['화면 · 판서', r.screen], ['시간당 요금', `{{rate.${r.key}.wdEarly}}~{{rate.${r.key}.hdStd}}원`]], 'four')}
@@ -193,10 +197,7 @@ export function landingPages(data, posts, h) {
     <div class="lp-others mt-16">${others.map((x) => `<a href="/rooms/${x.n}"><b>${x.n}번룸</b><span>최대 {{rate.${x.key}.max}}명</span><small>${esc(x.use)}</small></a>`).join('')}</div>
     <p class="note mt-16">{{stat.maxCap}}명이 넘는 행사는 같은 건물 2층의 <a href="https://megaspot.kr" target="_blank" rel="noopener">메가스팟</a>(최대 200명)을 살펴보세요.</p>
     <p class="lp-links"><a href="/space#compare">방 5개 한눈에 비교 →</a></p>
-    <div class="lp-reads mt-24" id="more">
-      <h3>함께 보면 좋은 안내</h3>
-      <ul>${r.uses.map((s) => USES.find((u) => u.slug === s)).map((u) => `<li><a href="/for/${u.slug}">${esc(u.name)} 안내</a></li>`).join('')}${reads.map((p) => `<li><a href="/magazine/${p.slug}">${esc(p.meta?.title || p.title)}</a></li>`).join('')}</ul>
-    </div>
+    <div id="more">${readLinks(r.uses.map((slug) => USES.find((u) => u.slug === slug)).map((u) => [`/for/${u.slug}`, `${u.name} 안내`]), r.posts)}</div>
   </div>
 </section>
 ${cta(`${r.n}번룸이 맞는지 <br>고민되시나요`, '일자, 시간, 인원, 모임 유형을 알려 주시면 맞는 방을 안내해 드립니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/booking?room=${r.key}">예약하기</a>`)}`;
@@ -233,7 +234,7 @@ ${cta(`${r.n}번룸이 맞는지 <br>고민되시나요`, '일자, 시간, 인�
   <div class="container">
     ${crumbs([['Space', '/space'], [u.name]])}
     <span class="eyebrow">용도별 안내 · ${u.tag}</span>
-    <h1 class="mt-16">${esc(u.h1)}</h1>
+    <h1 class="mt-16">${h1Text(u.h1)}</h1>
     <p class="lead">${esc(u.lead)}</p>
     <div class="actions"><a class="btn btn-primary btn-lg" href="/booking">방과 일정 골라 예약 신청</a><a class="btn btn-outline btn-lg" href="/pricing#estimate">예상 금액 계산</a>${kk('카카오톡 문의')}</div>
     <div class="hero-media img-wrap">${img(u.hero[0], u.hero[1], { sizes: '(max-width: 1180px) 100vw, 1180px', eager: true })}</div>
@@ -301,15 +302,13 @@ ${cta('어떤 방이 맞을지 <br>고민되시나요', '일자 · 시간 · 인
   {
     const c = COWORKING; const url = `${SITE}/coworking`; const passes = data.cfg.pricing.coworkingPasses;
     const passTime = ['결제한 시각부터 2시간', '결제한 시각부터 24시간', '다음 달 같은 날 같은 시각까지'];
-    const passFor = ['모임 전후, 잠깐 들르는 날', '하루 종일 공부하거나 일하는 날', `한 달에 {{= ceil(cfg.pricing.coworkingPasses.2.price / cfg.pricing.coworkingPasses.1.price) }}일 이상 오는 분`];
     const main = `<section class="page-hero lp-hero">
   <div class="container">
     ${crumbs([['Space', '/space'], ['코워킹 · 스터디카페']])}
-    <span class="eyebrow">소셜팩토리 건대 · 24시간 · 50석</span>
-    <h1 class="mt-16">${esc(c.h1)}</h1>
-    <p class="lead">${esc(c.lead)}</p>
-    <div class="actions"><a class="btn btn-primary btn-lg" href="/pass">휴대폰으로 이용권 구매</a><a class="btn btn-outline btn-lg" href="#pass">이용권 보기</a>${kk('코워킹 카톡 문의')}</div>
-    ${facts(c.facts)}
+    <h1 class="mt-16">${h1Text(c.h1)}</h1>
+    <p class="lead">${esc(c.intro)}</p>
+    <div class="actions lp-pair"><a class="btn btn-primary btn-lg" href="/pass">이용권 구매</a><a class="btn btn-outline btn-lg" href="#pass">요금 보기</a></div>
+    ${facts(c.facts, 'four')}
   </div>
 </section>
 <section class="section tight" id="photos">
@@ -318,52 +317,43 @@ ${cta('어떤 방이 맞을지 <br>고민되시나요', '일자 · 시간 · 인
     ${gallery(c.photos, '사진을 누르면 크게 볼 수 있습니다.')}
   </div>
 </section>
-<section class="section tight lp-rate" id="pass">
+<section class="section tight bg" id="pass">
   <div class="container">
-    <div class="section-head"><h2 class="h2">이용권과 요금</h2><p class="lead">2시간만 들르는 날부터 한 달 내내 쓰는 정기권까지 세 가지입니다. 모두 부가세 포함이고, 현장 무인 키오스크에서 결제합니다.</p></div>
-    ${xHint}<div class="table-wrap lp-table wide"><table class="table"><thead><tr><th>이용권</th><th class="num">금액</th><th>이용 시간</th><th>이런 날에</th></tr></thead><tbody>${passes.map((p, i) => `<tr><td class="strong">${esc(p.name)}</td><td class="num">{{cfg.pricing.coworkingPasses.${i}.price}}원</td><td>${passTime[i]}</td><td>${passFor[i]}</td></tr>`).join('')}</tbody></table></div>
-    <div class="lp-copy mt-32" style="max-width:860px;">${c.passNote.map((t) => `<p>${esc(t)}</p>`).join('')}</div>
-    <p class="lp-links"><a href="/pricing?mode=cowork#estimate">이용권 금액 계산하기 →</a><a href="/magazine/exam-prep-study-spot-routine">시험 기간 이용권 계산 예시 →</a></p>
+    <h2 class="h3">이용권 요금</h2>
+    <div class="sp-table-wrap mt-16"><table class="sp-table is-passes"><caption class="sr-only">코워킹 이용권 요금</caption><tbody>${passes.map((p, i) => `<tr><th scope="row">${esc(p.name)}<small>${passTime[i]}</small></th><td><b>{{cfg.pricing.coworkingPasses.${i}.price}}원</b></td></tr>`).join('')}</tbody></table></div>
+    <p class="note mt-16">부가세 포함. 남은 이용권이 있을 때 새로 결제하면 기존 이용권이 끝나는 시각부터 이어집니다.</p>
+    <details class="sp-more mt-16"><summary>어떤 이용권이 맞을까요</summary>${c.passNote.map((t) => `<p>${esc(t)}</p>`).join('')}</details>
+    <p class="lp-links"><a href="/pass">휴대폰으로 구매 →</a><a href="/pricing?mode=cowork#estimate">금액 계산 →</a></p>
   </div>
 </section>
-<section class="section tight bg" id="how">
-  <div class="container">
-    <div class="section-head"><h2 class="h2">예약 없이, 키오스크에서 바로</h2></div>
-    <div class="steps lp-steps three">${c.steps.map(([t, d]) => `<div class="step"><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('')}</div>
-  </div>
-</section>
-<section class="section tight" id="seats">
-  <div class="container lp-two">
-    <div class="lp-copy">
-      <h2 class="h3">${esc(c.seatsTitle)}</h2>
-      ${c.seats.map((t) => `<p>${esc(t)}</p>`).join('\n      ')}
-      <h3 class="lp-sub">${esc(c.mannerTitle)}</h3>
-      <ul class="lp-plain">${c.manners.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-      <p class="lp-links"><a href="/magazine/coworking-etiquette-six-habits">코워킹 매너 여섯 가지 →</a><a href="/rooms/3">3번룸 · 스터디룸 보기 →</a></p>
+<section class="section tight" id="how">
+  <div class="container sp-two">
+    <div>
+      <h2 class="h3">예약 없이 바로 씁니다</h2>
+      <ol class="lp-how mt-16">${c.steps.map(([t, d]) => `<li><b>${esc(t)}</b>${esc(d)}</li>`).join('')}</ol>
     </div>
-    <aside class="lp-side">
-      <h2>이런 분께 맞습니다</h2>
-      ${fits(c.fits)}
-    </aside>
-  </div>
-</section>
-<section class="section tight bg" id="faq">
-  <div class="container">
-    <div class="section-head"><h2 class="h2">코워킹 자주 묻는 질문</h2></div>
-    ${faq(c.faq)}
-  </div>
-</section>
-<section class="section tight" id="more">
-  <div class="container">
-    <div class="lp-head"><h2 class="h3">코워킹을 쓰기 전에 읽어 보면 좋은 글</h2><a class="btn btn-ghost" href="/magazine#work">일과 공부 글 모아 보기 →</a></div>
-    ${postCards(c.posts)}
-    <div class="lp-next">
-      <h3>함께 보면 좋은 안내</h3>
-      <div class="use-grid"><a class="use-card" href="/office"><span class="uc-tag">1~3인 · 월 단위</span><h3>독립사무실</h3><p>문을 닫고 쓰는 내 자리가 필요하다면, 같은 층의 1~3인 독립사무실을 살펴보세요.</p><span class="uc-more">독립사무실 안내 보기 →</span></a>${useCard(USES.find((u) => u.slug === 'study'))}<a class="use-card" href="/magazine/coworking-vs-private-office"><span class="uc-tag">비교</span><h3>코워킹 자유석과 1인 사무실</h3><p>오는 날 수와 짐, 통화 빈도에 따라 어느 쪽이 맞는지 정리한 글입니다.</p><span class="uc-more">비교 글 읽기 →</span></a></div>
+    <div>
+      <h2 class="h3">이것만 지켜 주세요</h2>
+      <ul class="lp-plain mt-16">${c.manners.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+      <p class="lp-links"><a href="/rooms/3">3번룸 · 스터디룸 보기 →</a></p>
     </div>
   </div>
 </section>
-${cta('처음 오시나요', '건물 입구에서 4층으로 올라오면 복도 입구에 소셜팩토리 안내가 있습니다. 길을 찾기 어려우면 카카오톡으로 알려 주세요.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/guide#location">오시는 길</a><a class="btn btn-outline btn-lg" href="/parking">주차 안내</a>`)}`;
+<section class="section tight bg" id="seats">
+  <div class="container">
+    <h2 class="h3">이런 분께 맞습니다</h2>
+    <div class="lp-fits-grid mt-16">${fits(c.fits)}</div>
+    <details class="sp-more mt-24"><summary>좌석 구성 자세히</summary>${c.seats.map((t) => `<p>${esc(t)}</p>`).join('')}</details>
+  </div>
+</section>
+<section class="section tight" id="faq">
+  <div class="container">
+    <h2 class="h3">코워킹 자주 묻는 질문</h2>
+    <div class="mt-16">${faq(c.faq, false)}</div>
+    <div id="more">${readLinks([['/office', '독립사무실 안내 (1~3인 · 월 단위)'], ['/for/study', '스터디 모임 안내']], c.posts)}</div>
+  </div>
+</section>
+${cta('처음 오시나요', '건물 4층 복도 입구에 소셜팩토리 안내가 있습니다. 찾기 어려우면 카카오톡으로 알려 주세요.', `${kk('카카오톡 문의')}<a class="btn btn-outline btn-lg" href="/guide#location">오시는 길</a>`)}`;
     const ld = [
       pageLd(url, c, { '@id': `${url}#service` }, c.photos[0][0]),
       { '@type': 'Service', '@id': `${url}#service`, name: '소셜팩토리 건대 코워킹 · 스터디카페', serviceType: '코워킹 스페이스 · 스터디카페', description: c.lead, url, provider: place,
@@ -385,67 +375,53 @@ ${cta('처음 오시나요', '건물 입구에서 4층으로 올라오면 복도
     const main = `<section class="page-hero lp-hero">
   <div class="container">
     ${crumbs([['Space', '/space'], ['독립사무실']])}
-    <span class="eyebrow">소셜팩토리 건대 · 1~3인 · 월 단위</span>
-    <h1 class="mt-16">${esc(o.h1)}</h1>
-    <p class="lead">${esc(o.lead)}</p>
-    <div class="actions">${kk('카카오톡으로 사무실 문의')}<a class="btn btn-primary btn-lg" href="/contact?purpose=office#inquiry">문의 남기기</a><a class="btn btn-outline btn-lg" href="/pricing?mode=office#estimate">계약 기간별 금액 계산</a></div>
-    ${facts(o.facts)}
+    <h1 class="mt-16">${h1Text(o.h1)}</h1>
+    <p class="lead">${esc(o.intro)}</p>
+    <div class="actions lp-pair">${kk('카카오톡 문의')}<a class="btn btn-outline btn-lg" href="/contact?purpose=office#inquiry">문의 남기기</a></div>
+    ${facts(o.facts, 'four')}
   </div>
 </section>
 <section class="section tight" id="rooms">
   <div class="container">
-    <div class="section-head"><h2 class="h2">사무실 네 곳</h2><p class="lead">${esc(o.roomsNote)}</p></div>
-    <div class="lp-rooms four">${o.rooms.map(([name, people, size, i, rel, alt]) => `<article class="lp-room"><a class="lr-media" href="/${rel}" data-lightbox>${thumb(rel, alt)}</a><div class="lr-body"><span class="lr-when">${esc(people)}</span><h3>${esc(name)}</h3><p>${esc(size)}</p><span class="lr-price">${m(i)}원<small>월 · 부가세 별도</small></span></div></article>`).join('')}</div>
-    <p class="note mt-16">사진을 누르면 크게 볼 수 있습니다. 호실의 위치는 <a href="/space#floorplan" style="color:var(--blue);font-weight:700;">4층 평면도</a>에서 확인할 수 있습니다.</p>
+    <h2 class="h3">사무실 네 곳</h2>
+    <div class="lp-offices mt-16">${o.rooms.map(([name, people, size, , rel, alt]) => `<a href="/${rel}" data-lightbox>${thumb(rel, alt)}<b>${esc(name)} <small>${esc(people)}</small></b><span>${esc(size)}</span></a>`).join('')}</div>
+    <p class="note mt-16">사진을 누르면 크게 볼 수 있습니다. 코워킹 옆 전용 복도를 따라 나란히 있습니다.</p>
   </div>
 </section>
-<section class="section tight bg lp-rate" id="price">
+<section class="section tight bg" id="price">
   <div class="container">
-    <div class="section-head"><h2 class="h2">계약 기간별 월 이용료</h2><p class="lead">월 단위로 이용하고, ${disc[0].months}개월 계약은 ${disc[0].rate}%, ${disc[1].months}개월 계약은 ${disc[1].rate}% 낮은 월 이용료가 적용됩니다. 아래 금액은 모두 부가세 별도입니다.</p></div>
-    ${xHint}<div class="table-wrap lp-table wide"><table class="table"><thead><tr><th>호실</th><th>인원</th><th class="num">1개월</th><th class="num">${disc[0].months}개월 계약 · 월</th><th class="num">${disc[1].months}개월 계약 · 월</th></tr></thead><tbody>${rooms.map((r, i) => `<tr><td class="strong">${esc(r.name)}</td><td>${esc(r.people)}</td><td class="num">${m(i)}원</td><td class="num">${m(i, 0)}원</td><td class="num">${m(i, 1)}원</td></tr>`).join('')}</tbody></table></div>
-    <p class="note mt-16">할인 금액은 계약 기간 동안의 월 이용료입니다. 여러 실을 함께 쓰거나 안내된 기간 외의 계약은 따로 문의해 주세요.</p>
-    <p class="lp-links"><a href="/pricing?mode=office#estimate">호실과 기간을 바꿔 계산하기 →</a><a href="/magazine/solo-founder-office-checklist">계약 전에 확인할 다섯 가지 →</a></p>
+    <h2 class="h3">월 이용료</h2>
+    <div class="sp-table-wrap mt-16"><table class="sp-table is-office"><caption class="sr-only">독립사무실 계약 기간별 월 이용료(원)</caption><thead><tr><th scope="col"><span class="sr-only">호실</span></th><th scope="col">1개월</th>${disc.slice(0, 2).map((d) => `<th scope="col">${d.months}개월<small>${d.rate}% 할인</small></th>`).join('')}</tr></thead><tbody>${rooms.map((r, i) => `<tr><th scope="row">${esc(r.name)}<small>${esc(r.people)}</small></th><td>${m(i)}</td><td>${m(i, 0)}</td><td>${m(i, 1)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="note mt-16">단위 원 · 계약 기간 동안의 월 이용료 · 부가세 별도. 여러 실을 함께 쓰거나 다른 기간을 원하면 문의해 주세요.</p>
+    <p class="lp-links"><a href="/pricing?mode=office#estimate">금액 계산 →</a></p>
   </div>
 </section>
 <section class="section tight" id="included">
-  <div class="container lp-two">
-    <div class="lp-copy">
-      <h2 class="h3">${esc(o.includedTitle)}</h2>
-      <ul class="lp-incl mt-24">${o.included.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-      <h3 class="lp-sub">계약 전에 알아 두세요</h3>
-      <ul class="lp-plain">${o.notIncluded.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-      <p class="lp-links"><a href="/rooms/3">3번룸 · 회의실 보기 →</a><a href="/coworking">코워킹 안내 보기 →</a></p>
+  <div class="container sp-two">
+    <div>
+      <h2 class="h3">월 이용료에 포함</h2>
+      <ul class="lp-incl mt-16">${o.included.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
     </div>
-    <aside class="lp-side">
-      <h2>이런 분께 맞습니다</h2>
-      ${fits(o.fits)}
-    </aside>
+    <div>
+      <h2 class="h3">계약 전에 알아 두세요</h2>
+      <ul class="lp-plain mt-16">${o.notIncluded.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    </div>
   </div>
 </section>
-<section class="section tight bg" id="ask">
+<section class="section tight bg" id="fit">
   <div class="container">
-    <div class="section-head"><h2 class="h2">${esc(o.askTitle)}</h2></div>
-    <div class="steps lp-steps three">${o.ask.map(([t, d]) => `<div class="step"><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join('')}</div>
-    <div class="actions">${kk('카카오톡으로 사무실 문의', 'btn btn-kakao')}<a class="btn btn-outline" href="/contact?purpose=office#inquiry">문의 폼으로 남기기</a></div>
+    <h2 class="h3">이런 분께 맞습니다</h2>
+    <div class="lp-fits-grid mt-16">${fits(o.fits)}</div>
   </div>
 </section>
 <section class="section tight" id="faq">
   <div class="container">
-    <div class="section-head"><h2 class="h2">독립사무실 자주 묻는 질문</h2></div>
-    ${faq(o.faq)}
+    <h2 class="h3">독립사무실 자주 묻는 질문</h2>
+    <div class="mt-16">${faq(o.faq, false)}</div>
+    <div id="more">${readLinks([['/coworking', '코워킹 · 스터디카페 안내 (50석 · 24시간)'], ['/space#floorplan', '4층 평면도에서 위치 보기'], ['/rooms/3', '3번룸 · 회의실 안내']], o.posts)}</div>
   </div>
 </section>
-<section class="section tight bg" id="more">
-  <div class="container">
-    <div class="lp-head"><h2 class="h3">사무실을 고르기 전에 읽어 보면 좋은 글</h2><a class="btn btn-ghost" href="/magazine#work">일과 공부 글 모아 보기 →</a></div>
-    ${postCards(o.posts)}
-    <div class="lp-next">
-      <h3>함께 보면 좋은 안내</h3>
-      <div class="use-grid"><a class="use-card" href="/coworking"><span class="uc-tag">50석 · 24시간</span><h3>코워킹 · 스터디카페</h3><p>매일 나올지 아직 모르겠다면 자유석 이용권으로 먼저 써 보세요. 2시간권 {{cfg.pricing.coworkingPasses.0.price}}원부터입니다.</p><span class="uc-more">코워킹 안내 보기 →</span></a>${useCard(USES.find((u) => u.slug === 'meeting'))}<a class="use-card" href="/space#floorplan"><span class="uc-tag">4층 전체 약 250평</span><h3>4층 평면도</h3><p>독립사무실과 코워킹, 룸 5개, 휴게 · 대기 공간이 한 층에 어떻게 놓여 있는지 볼 수 있습니다.</p><span class="uc-more">평면도 보기 →</span></a></div>
-    </div>
-  </div>
-</section>
-${cta('입주 시기와 인원을 <br>알려 주세요', '지금 이용할 수 있는 호실과 계약 기간별 조건을 확인해 드립니다. 이용 기간이 정해지지 않았어도 괜찮습니다.', `${kk('카카오톡 문의')}<a class="btn btn-primary btn-lg" href="/contact?purpose=office#inquiry">문의 남기기</a><a class="btn btn-outline btn-lg" href="/guide#location">오시는 길</a>`)}`;
+${cta('지금 비어 있는 호실을 <br>확인해 드립니다', '입주 시기, 인원, 이용 기간을 알려 주세요. 기간이 정해지지 않았어도 괜찮습니다.', `${kk('카카오톡 문의')}<a class="btn btn-outline btn-lg" href="/contact?purpose=office#inquiry">문의 남기기</a>`)}`;
     const ld = [
       pageLd(url, o, { '@id': `${url}#service` }, o.rooms[0][4]),
       { '@type': 'Service', '@id': `${url}#service`, name: '소셜팩토리 건대 독립사무실', serviceType: '1인 사무실 · 소규모 사무실 이용', description: o.lead, url, provider: place,
