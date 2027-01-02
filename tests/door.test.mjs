@@ -2,9 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
-import { doorKey, readDoorKey, doorAccess, setDoorCode, DOOR_NOTICE } from '../functions/_lib/door.js';
+import { createHash } from 'node:crypto';
+import { doorKey, readDoorKey, doorAccess, setDoorCode, DOOR_NOTICE, DOOR_NOTICE_V2 } from '../functions/_lib/door.js';
 import { runQueue, DOOR_TEMPLATES, TEMPLATES } from '../functions/_lib/notify.js';
-import { BOOKING_TEMPLATES, BOOKING_DOOR_TEMPLATES, bookingDeliveryTemplate } from '../functions/_lib/booking-templates.js';
+import { BOOKING_TEMPLATES, BOOKING_DOOR_TEMPLATES, bookingDeliveryTemplate, usesDoorKey } from '../functions/_lib/booking-templates.js';
 import { onRequestGet as doorApi } from '../functions/api/door.js';
 import { onRequestGet as adminGet, onRequestPut as adminPut } from '../functions/api/admin/door.js';
 
@@ -130,7 +131,7 @@ function mockAligo(t, approved) {
     const form = new URLSearchParams(o.body);
     if (String(url).includes('template/list')) {
       const code = form.get('tpl_code'); lookups.push(code);
-      const tpl = Object.values({ ...DOOR_TEMPLATES, ...BOOKING_DOOR_TEMPLATES }).find(x => o && approved[code] === x.env) || null;
+      const tpl = Object.values({ ...DOOR_TEMPLATES, ...BOOKING_DOOR_TEMPLATES }).flatMap(x => [x, x.previous]).find(x => o && approved[code] === x.env) || null;
       return Response.json({ code: 0, list: tpl ? [{ templtCode: code, inspStatus: 'APR', status: 'A', templtContent: tpl.text, buttons: tpl.buttons.button }] : [] });
     }
     sent.push(form);
@@ -157,8 +158,8 @@ test('출입 안내 템플릿 코드가 없으면 승인 조회 없이 기존 �
 test('승인된 출입 안내 템플릿이 있으면 서명된 출입 링크와 함께 보냄', async t => {
   const { sqlite, env } = fixture(t);
   aligoEnv(env, 'door-approved');
-  env.ALIMTALK_TPL_PURCHASE_DOOR = 'UN_DOOR1';
-  const { sent } = mockAligo(t, { UN_DOOR1: 'ALIMTALK_TPL_PURCHASE_DOOR' });
+  env.ALIMTALK_TPL_PURCHASE_DOOR_V3 = 'UN_DOOR1';
+  const { sent } = mockAligo(t, { UN_DOOR1: 'ALIMTALK_TPL_PURCHASE_DOOR_V3' });
   queuePurchase(sqlite);
   assert.equal((await runQueue(env)).sent, 1);
   const form = sent[0];
@@ -169,6 +170,30 @@ test('승인된 출입 안내 템플릿이 있으면 서명된 출입 링크와 
   assert.deepEqual(await readDoorKey(env, key), { type: 'p', id: '1' });
   assert(form.get('fmessage_1').includes('/door?k=' + key));
   assert(!form.get('message_1').includes('#{'));
+});
+
+test('새 안내(V3)가 승인되기 전에는 이전 출입 안내판(V2)을 이어서 보냄', async t => {
+  const { sqlite, env } = fixture(t);
+  aligoEnv(env, 'door-v2');
+  Object.assign(env, { ALIMTALK_TPL_PURCHASE_DOOR: 'UN_OLD', ALIMTALK_TPL_PURCHASE_DOOR_V3: 'UN_NEW' });
+  const { sent } = mockAligo(t, { UN_OLD: 'ALIMTALK_TPL_PURCHASE_DOOR' });
+  queuePurchase(sqlite);
+  assert.equal((await runQueue(env)).sent, 1);
+  assert.equal(sent[0].get('tpl_code'), 'UN_OLD');
+  assert(sent[0].get('message_1').includes(DOOR_NOTICE_V2)); assert(!sent[0].get('message_1').includes('#{'));
+  const booking = { SESSION_SECRET: 's', ALIGO_SENDER_KEY: 'door-v2-booking', BOOKING_ALIMTALK_CONFIRMED_DOOR: 'UN_OLD_B' };
+  t.mock.restoreAll(); mockAligo(t, { UN_OLD_B: 'BOOKING_ALIMTALK_CONFIRMED_DOOR' });
+  const chosen = await bookingDeliveryTemplate(booking, 'confirmed');
+  assert.equal(chosen, BOOKING_DOOR_TEMPLATES.confirmed.previous); assert(usesDoorKey(chosen)); assert(!usesDoorKey(BOOKING_TEMPLATES.confirmed));
+});
+
+test('새 안내는 평일 낮만 열려 있다고 알리고, 이전 승인본 문구는 그대로 보존', () => {
+  assert.match(DOOR_NOTICE, /평일 10:00~18:00에는 출입문이 열려 있어/); assert.match(DOOR_NOTICE, /그 외 시간과 주말·공휴일에는/);
+  const hash = text => createHash('sha256').update(text).digest('hex').slice(0, 16);
+  // 2026-12-29 카카오에 신청해 승인받은 본문의 해시. 바뀌면 지금 나가는 출입 안내가 멈춥니다.
+  assert.equal(hash(DOOR_TEMPLATES.website_purchase.previous.text), 'f5c3d48a4e4462be');
+  assert.equal(hash(DOOR_TEMPLATES.purchase.previous.text), 'af398877011a448c');
+  assert.equal(hash(BOOKING_DOOR_TEMPLATES.confirmed.previous.text), 'd543320bfb4acf9d');
 });
 
 test('승인 대기·본문 불일치면 기존 템플릿을 유지', async t => {
@@ -183,7 +208,7 @@ test('승인 대기·본문 불일치면 기존 템플릿을 유지', async t =>
 });
 
 test('공간대관 확정은 출입 안내판 승인 후에만 바꾸고, 아니면 기존 UN_4601', async t => {
-  const env = { SESSION_SECRET: 'test-only-session-secret', ALIGO_SENDER_KEY: 'door-booking', BOOKING_ALIMTALK_CONFIRMED_DOOR: 'UN_DOOR3' };
+  const env = { SESSION_SECRET: 'test-only-session-secret', ALIGO_SENDER_KEY: 'door-booking', BOOKING_ALIMTALK_CONFIRMED_DOOR_V3: 'UN_DOOR3' };
   let approveDoor = false;
   t.mock.method(globalThis, 'fetch', async (_url, o) => {
     const code = new URLSearchParams(o.body).get('tpl_code');

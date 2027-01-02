@@ -15,7 +15,8 @@ const LABELS = [["토스프론트 이용권 구매 완료", DOOR_TEMPLATES.purch
 async function templates(env) {
   return Promise.all(LABELS.map(async ([label, t]) => {
     const code = String(env[t.env] || "").trim();
-    return { label, name: t.name, env: t.env, code, approved: code ? await approvedWebsiteTemplate(env, t) : false };
+    const approved = code ? await approvedWebsiteTemplate(env, t) : false, old = t.previous;
+    return { label, name: t.name, env: t.env, code, approved, previous: !approved && !!old && !!String(env[old.env] || "").trim() && await approvedWebsiteTemplate(env, old) };
   }));
 }
 const view = async (env, setting) => ({ ok: true, code: setting?.code || "", updatedAt: setting?.updated_at || "", secretReady: !!env.SESSION_SECRET, templates: await templates(env) });
