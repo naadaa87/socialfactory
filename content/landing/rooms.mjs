@@ -23,7 +23,9 @@ export const ROOMS = [
       ['images/space/room-1-03-lecture-front.webp', '1번룸 중앙 통로 양옆으로 책상을 줄지어 배치한 강의형 전경, 정면의 칠판과 연단'],
       ['images/space/room-1-01-lecture-rear.webp', '소셜팩토리 건대 1번룸 — 강의형 책상 배치와 중앙 통로, 창문과 냉난방기가 있는 뒤쪽 전경'],
       ['images/space/room-1-02-u-shape.webp', '1번룸 칠판과 연단을 향해 책상을 ㄷ자로 배치한 모습'],
-      ['images/space/room-1-20261030-01.webp', '소셜팩토리 건대 1번룸 — 입구에서 바라본 강의형 테이블과 이동식 모니터']
+      ['images/space/room-1-20261030-01.webp', '소셜팩토리 건대 1번룸 — 입구에서 바라본 강의형 테이블과 이동식 모니터'],
+      ['images/space/room-1-20261030-02.webp', '1번룸 — 이동식 모니터와 강의형 테이블을 옆에서 바라본 전경'],
+      ['images/space/room-1-20261030-03.webp', '1번룸 — 강의형 책상 배열과 창가 쪽 전경']
     ],
     shapeTitle: '긴 직사각형이라 앞을 보는 수업에 맞습니다',
     shape: [
@@ -65,7 +67,8 @@ export const ROOMS = [
       ['images/space/room-2-02-lecture-front.webp', '2번룸 중앙 통로 양옆의 책상과 의자, 영상을 투사한 스크린이 보이는 정면 전경'],
       ['images/space/room-2-01-lecture-angle.webp', '소셜팩토리 건대 2번룸 — 빔프로젝터 스크린과 칠판을 향한 책상 강의형 배치'],
       ['images/space/room-2-03-u-shape.webp', '2번룸 스크린과 칠판을 향해 책상을 ㄷ자로 배치한 회의형 전경'],
-      ['images/space/room-2-20261030-01.webp', '소셜팩토리 건대 2번룸 — 빔프로젝터 스크린과 강의형 책상 배치']
+      ['images/space/room-2-20261030-01.webp', '소셜팩토리 건대 2번룸 — 빔프로젝터 스크린과 강의형 책상 배치'],
+      ['images/space/room-2-20261030-02.webp', '2번룸 — 강의형 테이블과 실내 전경']
     ],
     shapeTitle: '한 화면을 함께 보는 방입니다',
     shape: [
@@ -148,7 +151,8 @@ export const ROOMS = [
       ['images/space/room-4-01-lecture-angle.webp', '소셜팩토리 건대 4번룸 — 빔프로젝터 스크린과 칠판을 향한 책상 강의형 배치'],
       ['images/space/room-4-02-lecture-front.webp', '4번룸 스크린과 칠판을 향해 세 줄로 책상을 놓은 강의형 정면 전경'],
       ['images/space/room-4-03-theater.webp', '4번룸 조명을 낮추고 스크린을 향해 의자를 배치한 의자 강의형 전경'],
-      ['images/space/room-4-20261030-01.webp', '소셜팩토리 건대 4번룸 — 강의형 테이블과 빔프로젝터가 보이는 전경']
+      ['images/space/room-4-20261030-01.webp', '소셜팩토리 건대 4번룸 — 강의형 테이블과 빔프로젝터가 보이는 전경'],
+      ['images/space/room-4-20261030-02.webp', '4번룸 — 강의형 테이블과 창가 쪽 전경']
     ],
     shapeTitle: '폭이 넓어 테이블을 나눠 놓을 수 있습니다',
     shape: [

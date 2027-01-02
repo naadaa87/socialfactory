@@ -232,7 +232,7 @@
     var actionText = "상담 후 결제 안내받기", shortText = "상담 후 결제", disabled = false;
     var paymentNote = "독립사무실은 입주 가능 여부와 계약 조건을 상담한 뒤 페이앱 결제를 안내합니다.";
     if (mode === "cowork") {
-      actionUrl = "/space#cowork-kiosk"; actionText = "현장 키오스크 결제 안내"; shortText = "키오스크 안내";
+      actionUrl = "/coworking#how"; actionText = "현장 키오스크 결제 안내"; shortText = "키오스크 안내";
       paymentNote = "코워킹은 방문 후 무인 키오스크에서 결제합니다. 새 이용권은 결제 시각부터 시작하고, 남은 좌석 이용권이 있으면 기존 만료 시각부터 이어서 연장됩니다.";
     } else if (mode === "room") {
       var s = readRoom(), booking = new URLSearchParams();
