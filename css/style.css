@@ -3170,3 +3170,11 @@ main .lp-hero .lp-facts.four > div:nth-child(n+3) { border-top-width: 1px; }
   main .lp-gallery .lg-side.five a { grid-column: span 2; }
   main .lp-gallery .lg-side.five a:nth-child(-n+2) { grid-column: span 3; }
 }
+.lp-offices { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.lp-offices a { display: grid; gap: 2px; color: var(--navy); }
+.lp-offices img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r-card); margin-bottom: 8px; }
+.lp-offices small { font-size: 13px; font-weight: 600; color: var(--blue); }
+.lp-offices span { font-size: 13.5px; color: var(--muted); }
+.lp-hero + #rooms { padding-top: 40px; }
+@media (max-width: 760px) { .lp-offices { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; } }
+#how .lp-how { margin-top: 16px; }
