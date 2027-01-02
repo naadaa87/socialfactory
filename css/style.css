@@ -3046,7 +3046,6 @@ main.payment-result .payment-input input {font-size:16px;min-width:0;border-radi
 .sp-table tbody:last-child tr:last-child > * { border-bottom: 0; }
 .sp-table .yes { color: var(--blue); }
 .sp-table .no { color: var(--muted); }
-.sp-table .peak td { font-weight: 700; color: var(--blue); }
 .sp-more { background: #fff; border-radius: var(--r-card); padding: 0 20px; }
 .sp-more > summary { min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; font-weight: 700; color: var(--navy); list-style: none; }
 .sp-more > summary::-webkit-details-marker { display: none; }
@@ -3096,6 +3095,11 @@ main.payment-result .payment-input input {font-size:16px;min-width:0;border-radi
 .sp-more > h3 { font-size: 16px; }
 #time .bands { margin-top: 16px; }
 .sp-table .sp-book td { padding-inline: 3px; }
+/* 휴대폰에서는 위쪽 '예약하기' 버튼이 늘 보이므로 표 안의 룸별 예약 버튼을 감춥니다. */
+@media (max-width: 760px) {
+  .sp-table .sp-book { display: none; }
+  .sp-table tr:has(+ .sp-book) > * { border-bottom: 0; }
+}
 .sp-book a { display: inline-flex; align-items: center; justify-content: center; width: 100%; max-width: 88px; min-height: 44px; border-radius: 10px; background: var(--blue); color: #fff; font-weight: 700; }
 .sp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
 .sp-two > * { min-width: 0; scroll-margin-top: 90px; }
